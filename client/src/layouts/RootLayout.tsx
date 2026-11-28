@@ -39,6 +39,7 @@ function RootLayout({ children }: { children: ReactNode }) {
       // a page sized between the two viewports and snap it back to the top.
       className="flex flex-col min-h-svh bg-primary print:min-h-0"
     >
+      {/* Before the page: a link's scroll to the top must come before the page's jump. */}
       <ScrollToTop />
       <Navbar />
       {/* Spacer for the out-of-flow fixed navbar, plus the gap above the footer,
