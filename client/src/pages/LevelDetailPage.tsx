@@ -20,7 +20,7 @@ import { useHashJump } from '../hooks/useHashJump'
 import { usePageLightbox, levelPageGalleries } from '../hooks/usePageLightbox'
 import { ogImageUrl } from '../utils/image'
 import { scrollToCard } from '../utils/scrollToElement'
-import { slugifyPlace } from '../utils/slugify'
+import { levelSectionId } from '../utils/pageAnchors'
 import SEO from '../components/SEO';
 import StructuredData from '../components/StructuredData';
 import { SECTION_LABELS } from '../constants/sections'
@@ -153,14 +153,14 @@ function LevelDetailPage() {
     [filteredLocationData]);
 
   const firstSectionId = filteredLocationData.length > 0
-    ? `#${slugifyPlace(filteredLocationData[0].location_name)}`
+    ? `#${levelSectionId(filteredLocationData[0].location_name)}`
     : '#';
 
   const tocLinks = [{
     mainLink: firstSectionId,
     title: displayLevelName,
     subLinks: filteredLocationData.map(loc => ({
-      href: `#${slugifyPlace(loc.location_name)}`,
+      href: `#${levelSectionId(loc.location_name)}`,
       title: loc.location_name
     }))
   }];
@@ -379,9 +379,10 @@ function LevelDetailPage() {
               <MobileBackToTop onScrollToTop={resetActiveSection} />
             </div>
 
-            {/* Collectible sections, in the order usePageLightbox walks them (levelPageGalleries) */}
+            {/* Collectible sections, in the order usePageLightbox walks them (levelPageGalleries)
+                and levelPageAnchors lists their ids (utils/pageAnchors.ts) */}
             {filteredLocationData.map((location, index) => {
-              const sectionId = slugifyPlace(location.location_name);
+              const sectionId = levelSectionId(location.location_name);
 
               return (
                 <CollectibleSection

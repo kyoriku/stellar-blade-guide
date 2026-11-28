@@ -7,6 +7,7 @@ import { parseDescription } from '../utils/parseDescription'
 import { textBlocks } from '../utils/textBlocks'
 import { cycleLabel } from '../constants/cycleLabels'
 import type { ImageClickHandler } from '../hooks/usePageLightbox'
+import { levelCardId } from '../utils/pageAnchors'
 
 // CollectibleTypeDetailPage augments collectibles with presentation-only
 // fields: a pre-deduped anchor slug, and (in A–Z sort) origin level/location.
@@ -96,7 +97,7 @@ function CollectibleSection({
         {collectibles.map((collectible) => (
           <article
             key={collectible.id}
-            id={collectible._slug ?? `collectible-${collectible.id}`}
+            id={collectible._slug ?? levelCardId(collectible.id)}
             className="group relative bg-secondary rounded-lg p-3 md:p-6 border border-gray-800 scroll-anchor"
           >
             <div className="relative">

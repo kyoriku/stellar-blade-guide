@@ -3,8 +3,8 @@ import { api, type LevelWithLocations, type LocationWithCollectibles, type Walkt
 import { buildSlugMap } from '../utils/slugify'
 import { buildSrcSet, gallerySizes } from '../utils/image'
 import { loadedUrlCache } from '../utils/imageCache'
+import { CARDS_IN_VIEW, levelLandingCards } from '../utils/pageAnchors'
 
-const ABOVE_FOLD_PREFETCH_COUNT = 3;
 const WALKTHROUGH_ABOVE_FOLD_COUNT = 2;
 const prefetchedImageUrls = new Set<string>();
 // Held until each image settles so nothing can be collected mid-flight. The
@@ -41,6 +41,17 @@ function warmImage(url: string, sizes: string) {
   inFlightImages.add(img);
 }
 
+// A card without images still counts toward the cards in view; it just has nothing to warm.
+function warmCards(cards: { images: { url: string; alt: string }[] }[]) {
+  for (const card of cards) {
+    if (!card.images.length) continue;
+    const sizes = gallerySizes(card.images);
+    for (const image of card.images) {
+      warmImage(image.url, sizes);
+    }
+  }
+}
+
 function prefetchImage(anchor: string | undefined, collectibles: { id: number; title: string; images: { url: string; alt: string }[] }[]) {
   let targets: typeof collectibles;
   if (anchor) {
@@ -49,16 +60,9 @@ function prefetchImage(anchor: string | undefined, collectibles: { id: number; t
     if (!match) return;
     targets = [match];
   } else {
-    targets = collectibles.slice(0, ABOVE_FOLD_PREFETCH_COUNT);
+    targets = collectibles.slice(0, CARDS_IN_VIEW);
   }
-
-  for (const collectible of targets) {
-    if (!collectible.images.length) continue;
-    const sizes = gallerySizes(collectible.images);
-    for (const image of collectible.images) {
-      warmImage(image.url, sizes);
-    }
-  }
+  warmCards(targets);
 }
 
 function prefetchWalkthroughImages(walkthrough: Walkthrough) {
@@ -88,7 +92,8 @@ export function usePrefetch() {
       queryFn: () => api.getLevelCollectibles(levelName),
     })
     const data = queryClient.getQueryData<LocationWithCollectibles[]>(queryKey);
-    prefetchImage(anchor, data?.flatMap(loc => loc.collectibles) ?? []);
+    // What the link lands on: the section or card its anchor names, or the page's top.
+    if (data) warmCards(levelLandingCards(data, anchor));
   }
 
   const prefetchCollectiblesByType = async (typeName: string, category: string = 'collectibles', anchor?: string) => {
