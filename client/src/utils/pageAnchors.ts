@@ -60,3 +60,19 @@ export function levelLandingCards<C extends { id: number }>(
   const cards = locations.flatMap(location => location.collectibles)
   return landingCards(cards, landingStart(levelPageAnchors(locations), anchor))
 }
+
+/**
+ * What a level page renders under `id`, by the name it shows: a section's place or a card's
+ * title, the first in render order, as getElementById finds it. Null when it renders nothing.
+ */
+export function levelAnchorName(
+  locations: readonly LocationLike<{ id: number; title: string }>[],
+  id: string | null,
+): string | null {
+  for (const location of locations) {
+    if (levelSectionId(location.location_name) === id) return location.location_name
+    const card = location.collectibles.find(c => levelCardId(c.id) === id)
+    if (card) return card.title
+  }
+  return null
+}

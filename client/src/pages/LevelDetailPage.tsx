@@ -20,7 +20,8 @@ import { useHashJump } from '../hooks/useHashJump'
 import { usePageLightbox, levelPageGalleries } from '../hooks/usePageLightbox'
 import { ogImageUrl } from '../utils/image'
 import { scrollToCard } from '../utils/scrollToElement'
-import { levelSectionId } from '../utils/pageAnchors'
+import { hashTarget } from '../utils/hashTarget'
+import { levelAnchorName, levelSectionId } from '../utils/pageAnchors'
 import SEO from '../components/SEO';
 import StructuredData from '../components/StructuredData';
 import { SECTION_LABELS } from '../constants/sections'
@@ -32,6 +33,7 @@ import { descriptionPlainText } from '../utils/descriptionText'
 import { cycleLabel } from '../constants/cycleLabels'
 import { DEFAULT_FILTERS, offeredFilters, readFilters, rememberFilters } from '../utils/entryFilters'
 import { setTo } from '../utils/setTo'
+import { REVEAL_COPY } from '../constants/revealCopy'
 
 // A selected pill or an on toggle. Forced colours replace its tint, so there it gets a
 // 2px Highlight border, with a pixel less padding so its size doesn't change (the
@@ -109,16 +111,27 @@ function LevelDetailPage() {
   // the entry's filter. Chained, so each pass sees what the last one set.
   const [navFor, setNavFor] = useState(location);
   const [filtersFor, setFiltersFor] = useState(levelName);
+  const [revealNote, setRevealNote] = useState('');
   if (location !== navFor) {
     setNavFor(location);
     if (levelName !== filtersFor) {
       setFiltersFor(levelName);
       setActiveSection('');
     }
+    let note = '';
     if (levelName !== filtersFor || navigationType === NavigationType.Pop) {
       const { cycle } = readFilters(location.state, location.pathname);
       if (cycle !== cycleFilter) setCycleFilter(cycle);
+    } else {
+      // A link within the level shows the section or card it names, though the filter hides it.
+      const id = hashTarget(location.hash);
+      const name = levelAnchorName(locationData, id);
+      if (name !== null && levelAnchorName(filteredLocationData, id) === null) {
+        setCycleFilter('All');
+        note = REVEAL_COPY.shown(name);
+      }
     }
+    if (note !== revealNote) setRevealNote(note);
   } else if (locationData.length > 0) {
     // A cycle the loaded level doesn't offer goes back to All: one kept from before a
     // content change.
@@ -279,6 +292,8 @@ function LevelDetailPage() {
 
   return (
     <div className="flex-1 bg-primary">
+      {/* Says when a link put the filter back to All, until the next navigation or pill press. */}
+      <span className="sr-only" aria-live="polite">{revealNote}</span>
       {seo}
       <StructuredData
         type="CollectionPage"
@@ -348,7 +363,7 @@ function LevelDetailPage() {
                     {['All', ...availableCycles].map(cycle => (
                       <button
                         key={cycle}
-                        onClick={() => setCycleFilter(cycle)}
+                        onClick={() => { setCycleFilter(cycle); setRevealNote(''); }}
                         // Says which pill is selected, which the tint alone can't.
                         aria-pressed={cycleFilter === cycle}
                         title={`Show ${cycle === 'All' ? 'all' : cycleLabel(cycle)} collectibles`}

@@ -4,11 +4,13 @@ import { holdRoute } from '../helpers/route';
 import { buildSlugMap } from '../../client/src/utils/slugify';
 import { cycleLabel } from '../../client/src/constants/cycleLabels';
 import { REVEAL_COPY } from '../../client/src/constants/revealCopy';
+import { levelSectionId } from '../../client/src/utils/pageAnchors';
 
 // A link or a search result to a card on its type page shows the card though a filter hides
 // it: each filter that hides it goes back to All, A-Z stays, the page lands on the card and a
 // screen reader hears why. Back puts back the filter the link was followed from; Back and
-// Forward never reveal. Back and Forward check state, never offsets.
+// Forward never reveal. Back and Forward check state, never offsets. A link within a level
+// page does the same for the section or card it names.
 
 const TYPE = '/cosmetics/nano-suits';
 const DOCUMENTS = '/collectibles/documents';
@@ -279,5 +281,68 @@ test.describe('links to hidden cards, phone', () => {
     await page.locator(`#mobile-menu a[href="${TYPE}#${anchor}"]`).click();
     await pressed(page, 'All');
     await expect(page.locator(`article[id="${anchor}"] h2`)).toBeFocused();
+  });
+});
+
+const LEVEL = '/levels/xion';
+
+type LevelCard = { id: number; cycle: string; description: { type: string; content?: string } };
+type Place = { location_name: string; collectibles: LevelCard[] };
+
+// Xion, with a link to the first section `pick` chooses added to the first text description of
+// a card outside Base, whose cycle the tests filter by.
+async function levelLink(page: Page, pick: (place: Place, cycle: string) => boolean) {
+  const res = await page.request.get(`/api${LEVEL}`);
+  expect(res.status()).toBe(200);
+  const places = (await res.json()) as Place[];
+  const source = places.flatMap(p => p.collectibles).find(c => c.cycle !== 'Base' && c.description.type === 'text');
+  expect(source, `a ${LEVEL} card outside Base has a text description`).toBeTruthy();
+  const place = places.find(p => pick(p, source!.cycle));
+  expect(place, `${LEVEL} has the section the test needs`).toBeTruthy();
+  const id = levelSectionId(place!.location_name);
+  await page.route(`**/api${LEVEL}`, async route => {
+    const response = await route.fetch();
+    const data = (await response.json()) as Place[];
+    const card = data.flatMap(p => p.collectibles).find(c => c.id === source!.id)!;
+    card.description.content += ` [[levels/xion#${id}|E2E section]]`;
+    await route.fulfill({ response, json: data });
+  });
+  return { cycle: source!.cycle, place: place!, id };
+}
+
+test.describe('links to hidden sections on a level page, desktop', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test.beforeEach(async ({ context }) => {
+    await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: nextTestIp() });
+  });
+
+  test('a link to a section the cycle filter hides puts the pills back to All and lands on it', async ({ page }) => {
+    const { cycle, place, id } = await levelLink(page, (p, c) => p.collectibles.every(card => card.cycle !== c));
+    await page.goto(LEVEL);
+    await page.locator(CARDS).first().waitFor();
+    await pill(page, cycleLabel(cycle)).click();
+    await expect(page.locator(`section[id="${id}"]`)).toHaveCount(0);
+
+    // A real click, which focuses the link as a reader's does.
+    await page.getByRole('link', { name: 'E2E section', exact: true }).click();
+    await pressed(page, 'All');
+    await expectLanded(page, id);
+    await expect(note(page)).toHaveText(REVEAL_COPY.shown(place.location_name));
+    await expect(page.locator(`[id="${id}"] > [data-location-heading]`)).toBeFocused();
+    // A pill press clears it, so the next reveal reads out again.
+    await pill(page, cycleLabel(cycle)).click();
+    await expect(note(page)).toHaveCount(0);
+  });
+
+  test('a link to a section the filter shows changes nothing', async ({ page }) => {
+    const { cycle, id } = await levelLink(page, (p, c) => p.collectibles.some(card => card.cycle === c));
+    await page.goto(LEVEL);
+    await page.locator(CARDS).first().waitFor();
+    await pill(page, cycleLabel(cycle)).click();
+    await page.getByRole('link', { name: 'E2E section', exact: true }).click();
+    await expectLanded(page, id);
+    await pressed(page, cycleLabel(cycle));
+    await expect(note(page)).toHaveCount(0);
   });
 });
