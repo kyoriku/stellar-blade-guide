@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { readFixtures } from '../helpers/db';
 import { buildSlugMap } from '../../client/src/utils/slugify';
@@ -154,5 +154,72 @@ test.describe('the warm a link with an anchor gives', () => {
     const row = page.locator('.animate-drop-in a').first();
     await expect(row).toBeVisible();
     await expectWarms(page, seen, 'the Halibut result', expected, () => row.hover());
+  });
+});
+
+// A search result the keyboard rests on warms as a hovered one does: the bar's arrow keys, or Tab
+// in the phone menu, whose field takes no arrow keys. It waits until the keyboard has rested on
+// the result a moment, so held keys warm only the result they stop on. The page's clock holds
+// that wait, so a test can pass one result and rest on the next.
+const KEYBOARD_RESULTS = {
+  query: 'e2e',
+  total: 2,
+  results: [
+    { kind: 'walkthrough', id: -502017, title: 'Halibut', snippet: null,
+      navigation_url: '/walkthroughs/fishing/all-fish#halibut', score: 4 },
+    { kind: 'level', id: 3, title: 'Xion', snippet: null, navigation_url: '/levels/xion', score: 4 },
+  ],
+};
+
+// Both results shown, then the page's clock held from there.
+async function holdOnResults(page: Page, rows: Locator) {
+  await expect(rows).toHaveCount(2);
+  await page.clock.pauseAt(Date.now() + 1000);
+}
+
+test.describe('the warm a search result gives from the keyboard', () => {
+  test.beforeEach(async ({ page, context }) => {
+    await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: nextTestIp() });
+    await page.route('**/api/search/**', route => route.fulfill({ json: KEYBOARD_RESULTS }));
+  });
+
+  test('the arrow keys warm the result they rest on, not one they pass', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const xion = files((await levelCards(page, 'xion')).cards.slice(0, 3));
+    await page.clock.install();
+    const seen = await openWithLinks(page, '');
+    await page.mouse.move(5, 700);
+    await page.keyboard.press('Control+k');
+    await page.getByPlaceholder('Search…').fill('e2e');
+    const rows = page.locator('.animate-drop-in a');
+    await holdOnResults(page, rows);
+    await expectWarms(page, seen, 'the Xion result', xion, async () => {
+      await page.keyboard.press('ArrowDown');
+      await expect(rows.nth(0)).toHaveAttribute('data-active', 'true');
+      await page.clock.runFor(100);
+      await page.keyboard.press('ArrowDown');
+      await expect(rows.nth(1)).toHaveAttribute('data-active', 'true');
+      await page.clock.runFor(150);
+    });
+  });
+
+  test('Tab in the phone menu warms the result it rests on, not one it passes', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const xion = files((await levelCards(page, 'xion')).cards.slice(0, 3));
+    await page.clock.install();
+    const seen = await openWithLinks(page, '');
+    await page.getByRole('button', { name: 'Toggle menu' }).click();
+    await page.locator('#mobile-menu input[name="text"]').fill('e2e');
+    const rows = page.locator('#mobile-menu').getByRole('link').filter({ has: page.locator('p') });
+    await holdOnResults(page, rows);
+    await expectWarms(page, seen, 'the Xion result', xion, async () => {
+      await page.keyboard.press('Tab'); // Clear search
+      await page.keyboard.press('Tab');
+      await expect(rows.nth(0)).toBeFocused();
+      await page.clock.runFor(100);
+      await page.keyboard.press('Tab');
+      await expect(rows.nth(1)).toBeFocused();
+      await page.clock.runFor(150);
+    });
   });
 });
