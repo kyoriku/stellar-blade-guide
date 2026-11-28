@@ -272,7 +272,8 @@ function WalkthroughDetailPage() {
               <MobileBackToTop />
             </div>
 
-            {/* Content sections, in the order usePageLightbox walks them (walkthroughGalleries) */}
+            {/* Content sections, in the order usePageLightbox walks them (walkthroughGalleries) and
+                walkthroughPageAnchors lists their ids (utils/pageAnchors.ts) */}
             <section className="mb-8 space-y-8">
               {walkthrough.content.map((content, index) => (
                 <div

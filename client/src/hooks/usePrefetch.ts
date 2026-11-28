@@ -2,9 +2,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { api, type LevelWithLocations, type LocationWithCollectibles, type Walkthrough } from '../services/api'
 import { buildSrcSet, gallerySizes } from '../utils/image'
 import { loadedUrlCache } from '../utils/imageCache'
-import { levelLandingCards, typeLandingCards } from '../utils/pageAnchors'
+import { levelLandingCards, typeLandingCards, walkthroughLandingSections } from '../utils/pageAnchors'
 
-const WALKTHROUGH_ABOVE_FOLD_COUNT = 2;
 const prefetchedImageUrls = new Set<string>();
 // Held until each image settles so nothing can be collected mid-flight. The
 // load handler is the only writer to loadedUrlCache.
@@ -51,17 +50,13 @@ function warmCards(cards: { images: { url: string; alt: string }[] }[]) {
   }
 }
 
-function prefetchWalkthroughImages(walkthrough: Walkthrough) {
-  let sectionCount = 0;
-  for (const section of walkthrough.content) {
-    if (sectionCount >= WALKTHROUGH_ABOVE_FOLD_COUNT) break;
-    const sectionImages = section.images ?? [];
-    if (!sectionImages.length) continue;
-    const sizes = gallerySizes(sectionImages);
-    for (const image of sectionImages) {
+// Sections with images only, as walkthroughLandingSections gives them.
+function warmSections(sections: Walkthrough['content']) {
+  for (const section of sections) {
+    const sizes = gallerySizes(section.images);
+    for (const image of section.images) {
       warmImage(image.url, sizes);
     }
-    sectionCount++;
   }
 }
 
@@ -107,14 +102,14 @@ export function usePrefetch() {
     })
   }
 
-  const prefetchWalkthroughBySlug = async (type: string, slug: string) => {
+  const prefetchWalkthroughBySlug = async (type: string, slug: string, anchor?: string) => {
     const queryKey = ['walkthrough', type, slug] as const;
     await queryClient.prefetchQuery({
       queryKey,
       queryFn: () => api.getWalkthroughBySlug(type, slug),
     })
     const data = queryClient.getQueryData<Walkthrough>(queryKey);
-    if (data) prefetchWalkthroughImages(data);
+    if (data) warmSections(walkthroughLandingSections(data, anchor));
   }
 
   return {

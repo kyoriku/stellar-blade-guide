@@ -3,12 +3,12 @@ import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { readFixtures } from '../helpers/db';
 import { buildSlugMap } from '../../client/src/utils/slugify';
 
-// A hover on a link in seed text warms the page's data and the images of what the link lands
-// on (usePrefetch): three cards from the section, level, or card its anchor names on a level or
-// type page, or the page's first three when it names nothing, since the page then opens at its
-// top. The links sit on the fixture walkthrough, which shows no images, so every image request
-// is a warm. The expected cards come from the page's own data here, not from the client's
-// resolver.
+// A hover on a link in seed text or a search result warms the page's data and the images of
+// what the link lands on (usePrefetch): three cards from the section, level, or card its anchor
+// names on a level or type page, three sections with images from a walkthrough's section on, or
+// the page's top when it names nothing, since the page then opens there. The links sit on the
+// fixture walkthrough, which shows no images, so every image request is a warm. What each warms
+// is worked out here from the page's own data, not by the client's resolver.
 
 type Card = { id: number; title: string; images: { url: string }[] };
 type Location = { location_name: string; collectibles: Card[] };
@@ -47,6 +47,17 @@ async function typeCards(page: Page, path: string) {
   return { cards, firstOf };
 }
 
+// The files of the first three sections with images from a walkthrough's section `title` on.
+async function sectionFiles(page: Page, path: string, title: string): Promise<string[]> {
+  const res = await page.request.get(`/api/walkthroughs/${path}`);
+  expect(res.status()).toBe(200);
+  const { content } = (await res.json()) as { content: { section_title?: string; images: { url: string }[] }[] };
+  const at = content.findIndex(section => section.section_title === title);
+  expect(at, `${path} has ${title}, past its first three sections`).toBeGreaterThan(2);
+  return content.slice(at).filter(section => section.images.length > 0).slice(0, 3)
+    .flatMap(section => section.images.map(image => image.url));
+}
+
 // The fixture walkthrough with these links after its first step, and every image request
 // recorded and aborted.
 async function openWithLinks(page: Page, links: string): Promise<Set<string>> {
@@ -68,13 +79,15 @@ async function openWithLinks(page: Page, links: string): Promise<Set<string>> {
   return seen;
 }
 
-// Hovers the link, waits for `expected`, then hovers the sentinel and waits for its files:
-// whatever the first hover warmed was asked for before them, so what has arrived by then is
-// exactly what the two hovers warmed.
-async function expectWarms(page: Page, seen: Set<string>, name: string, expected: string[]) {
+// Hovers the link (or runs `hover`), waits for `expected`, then hovers the sentinel and waits
+// for its files: whatever the first hover warmed was asked for before them, so what has arrived
+// by then is exactly what the two hovers warmed.
+async function expectWarms(page: Page, seen: Set<string>, name: string, expected: string[],
+  hover = () => page.getByRole('link', { name, exact: true }).hover()) {
   const sentinel = files((await levelCards(page, 'wasteland')).cards.slice(0, 3));
-  await page.getByRole('link', { name, exact: true }).hover();
+  await hover();
   await expect.poll(() => missing(seen, expected), `${name} warms what it lands on`).toEqual([]);
+  await page.keyboard.press('Escape');
   await page.mouse.move(5, 700);
   await page.getByRole('link', { name: 'E2E sentinel', exact: true }).hover();
   await expect.poll(() => missing(seen, sentinel)).toEqual([]);
@@ -121,5 +134,25 @@ test.describe('the warm a link with an anchor gives', () => {
     const { cards } = await levelCards(page, 'xion');
     const seen = await openWithLinks(page, '[[levels/xion#e2e-no-such-place|E2E nowhere]]');
     await expectWarms(page, seen, 'E2E nowhere', files(cards.slice(0, 3)));
+  });
+
+  test("a link to a walkthrough's section warms it and the next two with images", async ({ page }) => {
+    const expected = await sectionFiles(page, 'fishing/all-fish', 'Halibut');
+    const seen = await openWithLinks(page, '[[walkthroughs/fishing/all-fish#halibut|E2E halibut]]');
+    await expectWarms(page, seen, 'E2E halibut', expected);
+  });
+
+  test("a search result for a walkthrough's section warms it and the next two with images", async ({ page }) => {
+    const expected = await sectionFiles(page, 'fishing/all-fish', 'Halibut');
+    await page.route('**/api/search/**', route => route.fulfill({
+      json: { query: 'e2e', total: 1, results: [{ kind: 'walkthrough', id: -502017, title: 'Halibut', snippet: null,
+        navigation_url: '/walkthroughs/fishing/all-fish#halibut', score: 4 }] },
+    }));
+    const seen = await openWithLinks(page, '');
+    await page.keyboard.press('Control+k');
+    await page.getByPlaceholder('Search…').fill('e2e');
+    const row = page.locator('.animate-drop-in a').first();
+    await expect(row).toBeVisible();
+    await expectWarms(page, seen, 'the Halibut result', expected, () => row.hover());
   });
 });

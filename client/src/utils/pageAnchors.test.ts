@@ -2,11 +2,12 @@ import { describe, it, expect } from 'vitest'
 import {
   levelAnchorName, levelCardId, levelLandingCards, levelPageAnchors, levelSectionId, landingStart,
   typeCardIds, typeLandingCards, typeLevelId, typePageAnchors, typeSectionId,
+  walkthroughLandingSections, walkthroughPageAnchors,
 } from './pageAnchors'
 
-// The ids the level and type pages render and the cards a link to one shows on landing, which
-// the hover warm downloads. Plain file names stand in for image URLs: the image pipeline's
-// manifest check counts R2 URLs in client source as live references.
+// The ids the detail pages render and what a link to one shows on landing, which the hover
+// warm downloads. Plain file names stand in for image URLs: the image pipeline's manifest check
+// counts R2 URLs in client source as live references.
 
 const card = (id: number, images = 1) => ({
   id,
@@ -159,5 +160,40 @@ describe('the cards a type link shows on landing', () => {
     ['a level page id: the page top', 'collectible-914', [102, 101, 914]],
   ])('%s', (_, anchor, expected) => {
     expect(ids(typeLandingCards(DOCS, anchor))).toEqual(expected)
+  })
+})
+
+const section = (order: number, title?: string, images = 1) => ({ order, section_title: title, ...card(order, images) })
+
+// All Fish in miniature: sections without images, an untitled one and a Greek-only title, whose
+// id is empty, so nothing links it.
+const FISH = {
+  content: [
+    section(1, 'Getting Started', 0), section(2, 'Goldfish'), section(3, 'Mudskipper'), section(4, 'Betta', 0),
+    section(5, 'Halibut'), section(6, 'Ocean Sunfish'), section(7), section(8, '\u03b1\u03b2\u03b3'),
+  ],
+}
+
+describe('the walkthrough page ids', () => {
+  it('lists each section by index, an untitled one by its order', () => {
+    expect(walkthroughPageAnchors(FISH.content.slice(0, 2))).toEqual([
+      { id: 'getting-started', start: 0 },
+      { id: 'goldfish', start: 1 },
+    ])
+    expect(walkthroughPageAnchors([section(3)])).toEqual([{ id: 'section-3', start: 0 }])
+  })
+})
+
+describe('the sections with images a walkthrough link shows on landing', () => {
+  it.each<[string, string | undefined, number[]]>([
+    ['no anchor: the page top', undefined, [2, 3, 5]],
+    ['a section: it and the next two with images', 'halibut', [5, 6, 7]],
+    ['a section without images: the next three with', 'betta', [5, 6, 7]],
+    ['the second section with images', 'mudskipper', [3, 5, 6]],
+    ['an untitled section by its order', 'section-7', [7, 8]],
+    ['a section the page lacks: the page top', 'whale-shark', [2, 3, 5]],
+    ['a section near the end: it and the rest with images', 'ocean-sunfish', [6, 7, 8]],
+  ])('%s', (_, anchor, expected) => {
+    expect(walkthroughLandingSections(FISH, anchor).map(s => s.order)).toEqual(expected)
   })
 })

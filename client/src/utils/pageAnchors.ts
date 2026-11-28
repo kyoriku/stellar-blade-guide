@@ -1,8 +1,8 @@
-import { buildSlugMap, slugifyPlace } from './slugify'
+import { buildSlugMap, sectionAnchor, slugifyPlace } from './slugify'
 import { hashTarget } from './hashTarget'
 
-// The ids the level and type pages render, and what a link to one shows on landing. The pages
-// build their ids with these builders and the hover warm (usePrefetch) resolves a link's anchor
+// The ids the detail pages render, and what a link to one shows on landing. The pages build
+// their ids with these builders and the hover warm (usePrefetch) resolves a link's anchor
 // through the same ones, so what a link warms can't drift from where it lands. The seed check
 // builds the level ids the same way (server/scripts/db/page_anchors.py).
 
@@ -18,6 +18,8 @@ export const typeSectionId = (levelName: string, locationName: string): string =
 
 /** How many cards show where a link lands, its top included: three, for windows 1,200 px tall. */
 const CARDS_IN_VIEW = 3
+/** The same for walkthrough sections with images, which run about as tall as cards. */
+const SECTIONS_IN_VIEW = 3
 
 /** An id a page renders, in document order, and the first card a jump to it shows. */
 export interface PageAnchor {
@@ -113,4 +115,24 @@ export function levelAnchorName(
     if (card) return card.title
   }
   return null
+}
+
+type SectionLike = { section_title?: string; order: number; images?: readonly unknown[] }
+
+/** A walkthrough page's section ids, in render order, by index. */
+export function walkthroughPageAnchors(sections: readonly SectionLike[]): PageAnchor[] {
+  return sections.map((section, index) => ({ id: sectionAnchor(section), start: index }))
+}
+
+/**
+ * The sections with images a walkthrough link with `anchor` shows: three from where it lands,
+ * or from the top for an anchor naming the objectives (above every section) or nothing.
+ */
+export function walkthroughLandingSections<S extends SectionLike>(
+  walkthrough: { content: readonly S[] },
+  anchor?: string,
+): S[] {
+  const start = landingStart(walkthroughPageAnchors(walkthrough.content), anchor) ?? 0
+  return walkthrough.content.slice(start).filter(section => (section.images?.length ?? 0) > 0)
+    .slice(0, SECTIONS_IN_VIEW)
 }

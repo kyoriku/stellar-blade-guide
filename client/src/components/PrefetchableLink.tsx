@@ -18,7 +18,7 @@ function parsePrefetchTarget(to: string) {
     return { kind: 'level' as const, levelName: name, anchor };
   }
   if (category === 'walkthroughs' && slug) {
-    return { kind: 'walkthrough' as const, walkthroughType: name, slug };
+    return { kind: 'walkthrough' as const, walkthroughType: name, slug, anchor };
   }
   return null;
 }
@@ -37,7 +37,7 @@ function PrefetchableLink({ to, className, children }: Props) {
     if (!target) return;
     if (target.kind === 'type') void prefetchCollectiblesByType(target.typeName, target.category, target.anchor);
     else if (target.kind === 'level') void prefetchLevel(target.levelName, target.anchor);
-    else void prefetchWalkthroughBySlug(target.walkthroughType, target.slug);
+    else void prefetchWalkthroughBySlug(target.walkthroughType, target.slug, target.anchor);
   };
 
   return (

@@ -78,13 +78,13 @@ src/
                      helpers (refresh lock, return path, OAuth errors), site
                      storage reads and writes that never throw, the typed
                      confirmation's match, each history entry's remembered
-                     filters, the ids the level and type pages render and
-                     what a link to one lands on, a page path's lowercase
-                     spelling, whether an address's path is printable text,
-                     whether a search pick is the address already open, and
-                     the pure logic behind a signed-out reader's checkmarks,
-                     the Progress page, its Manage progress card, the tip
-                     that points to it, and the admin page
+                     filters, the ids the detail pages render and what a
+                     link to one lands on, a page path's lowercase spelling,
+                     whether an address's path is printable text, whether a
+                     search pick is the address already open, and the pure
+                     logic behind a signed-out reader's checkmarks, the
+                     Progress page, its Manage progress card, the tip that
+                     points to it, and the admin page
 public/              robots.txt, ads.txt, static sitemap.xml, favicons;
                      assets/images/ is gitignored local source imagery (production serves
                      from Cloudflare R2 at img.stellarbladeguide.com)
@@ -106,7 +106,7 @@ Content images are served from Cloudflare R2 (`img.stellarbladeguide.com`) as pr
 
 ## Prefetching
 
-`usePrefetch` fires on hover from cards, nav menus, search results, type badges, Progress page rows, and next/previous links; on touch in the mobile nav; and on hover, touch, and focus from links inside collectible and walkthrough text (`PrefetchableLink`). It warms the TanStack Query cache using the same query keys as the real hooks. For a level, type, or walkthrough page it then warms the images of the first three collectibles (or of the walkthrough's first two sections with images) through a detached `<img>` carrying the gallery's own `srcset` and `sizes`, so the browser picks a candidate the same way it will for the gallery; each finished download is recorded in `utils/imageCache.ts`. A link with an anchor to a level or type page, such as a search item result, warms what it lands on instead: three cards from the section, level, or card the anchor names, found through the id builders those pages render with (`utils/pageAnchors.ts`, over the same slug and dedup logic in `utils/slugify.ts`), or the page's first three cards when the anchor names nothing, since a link from another page then opens it at its top.
+`usePrefetch` fires on hover from cards, nav menus, search results, type badges, Progress page rows, and next/previous links; on touch in the mobile nav; and on hover, touch, and focus from links inside collectible and walkthrough text (`PrefetchableLink`). It warms the TanStack Query cache using the same query keys as the real hooks. For a level, type, or walkthrough page it then warms the images of the first three collectibles (or of the walkthrough's first three sections with images) through a detached `<img>` carrying the gallery's own `srcset` and `sizes`, so the browser picks a candidate the same way it will for the gallery; each finished download is recorded in `utils/imageCache.ts`. A link with an anchor, such as a search result, warms what it lands on instead, found through the id builders the pages render with (`utils/pageAnchors.ts`, over the slug and dedup logic in `utils/slugify.ts`): three cards from the section, level, or card it names on a level or type page, and three sections with images from the section it names on a walkthrough. An anchor that names nothing warms the page's top, since a link from another page then opens it there.
 
 ## SEO and structured data
 
