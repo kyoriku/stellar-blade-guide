@@ -1,18 +1,23 @@
-import { slugifyPlace } from './slugify'
+import { buildSlugMap, slugifyPlace } from './slugify'
 import { hashTarget } from './hashTarget'
 
-// The ids a level page renders, and what a link to one shows on landing. The page builds its
-// ids with these builders and the hover warm (usePrefetch) resolves a link's anchor through the
-// same ones, so what a link warms can't drift from where it lands. The seed check builds the
-// level ids the same way (server/scripts/db/page_anchors.py).
+// The ids the level and type pages render, and what a link to one shows on landing. The pages
+// build their ids with these builders and the hover warm (usePrefetch) resolves a link's anchor
+// through the same ones, so what a link warms can't drift from where it lands. The seed check
+// builds the level ids the same way (server/scripts/db/page_anchors.py).
 
 /** A level page's section for one location. */
 export const levelSectionId = (locationName: string): string => slugifyPlace(locationName)
 /** A level page's card. */
 export const levelCardId = (id: number): string => `collectible-${id}`
+/** A type page's group for one level. */
+export const typeLevelId = (levelName: string): string => slugifyPlace(levelName)
+/** A type page's section for one level's location. */
+export const typeSectionId = (levelName: string, locationName: string): string =>
+  slugifyPlace(`${levelName}-${locationName}`)
 
 /** How many cards show where a link lands, its top included: three, for windows 1,200 px tall. */
-export const CARDS_IN_VIEW = 3
+const CARDS_IN_VIEW = 3
 
 /** An id a page renders, in document order, and the first card a jump to it shows. */
 export interface PageAnchor {
@@ -21,6 +26,13 @@ export interface PageAnchor {
 }
 
 type LocationLike<C> = { location_name: string; collectibles: readonly C[] }
+type LevelLike<C> = { level_name: string; locations: readonly LocationLike<C>[] }
+type TitledCard = { id: number; title: string }
+
+/** A type page's card ids: title slugs, numbered over the whole page as search numbers them. */
+export function typeCardIds(levels: readonly LevelLike<TitledCard>[]): Map<number, string> {
+  return buildSlugMap(levels.flatMap(level => level.locations.flatMap(loc => loc.collectibles)))
+}
 
 /** A level page's ids in its default view, in render order: each section, then its cards. */
 export function levelPageAnchors(locations: readonly LocationLike<{ id: number }>[]): PageAnchor[] {
@@ -30,6 +42,23 @@ export function levelPageAnchors(locations: readonly LocationLike<{ id: number }
     anchors.push({ id: levelSectionId(location.location_name), start })
     for (const card of location.collectibles) {
       anchors.push({ id: levelCardId(card.id), start: start++ })
+    }
+  }
+  return anchors
+}
+
+/** A type page's ids in its default view, in render order: levels, their sections, then cards. */
+export function typePageAnchors(levels: readonly LevelLike<TitledCard>[]): PageAnchor[] {
+  const cardIds = typeCardIds(levels)
+  const anchors: PageAnchor[] = []
+  let start = 0
+  for (const level of levels) {
+    anchors.push({ id: typeLevelId(level.level_name), start })
+    for (const location of level.locations) {
+      anchors.push({ id: typeSectionId(level.level_name, location.location_name), start })
+      for (const card of location.collectibles) {
+        anchors.push({ id: cardIds.get(card.id)!, start: start++ })
+      }
     }
   }
   return anchors
@@ -59,6 +88,15 @@ export function levelLandingCards<C extends { id: number }>(
 ): C[] {
   const cards = locations.flatMap(location => location.collectibles)
   return landingCards(cards, landingStart(levelPageAnchors(locations), anchor))
+}
+
+/** The cards a link to a type page with `anchor` shows on landing, in page order. */
+export function typeLandingCards<C extends TitledCard>(
+  levels: readonly LevelLike<C>[],
+  anchor?: string,
+): C[] {
+  const cards = levels.flatMap(level => level.locations.flatMap(location => location.collectibles))
+  return landingCards(cards, landingStart(typePageAnchors(levels), anchor))
 }
 
 /**

@@ -12,7 +12,8 @@ import { COLLECTIBLES, UPGRADES, COSMETICS } from '../constants/navigation'
 import { COLLECTIBLE_IMAGES, UPGRADE_IMAGES, COSMETIC_IMAGES } from '../constants/categoryImages'
 import { ArrowLeft, ChevronDown } from 'lucide-react'
 import { usePrefetch } from '../hooks/usePrefetch'
-import { slugifyTitle, buildSlugMap, slugifyPlace } from '../utils/slugify'
+import { slugifyTitle } from '../utils/slugify'
+import { typeCardIds, typeLevelId, typeSectionId } from '../utils/pageAnchors'
 import { ogImageUrl } from '../utils/image'
 import { scrollToCard } from '../utils/scrollToElement'
 import { hashTarget } from '../utils/hashTarget'
@@ -174,9 +175,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
 
   // Duplicate titles are numbered over the whole page, as search and usePrefetch number
   // them, so a card keeps its id under every filter.
-  const slugMap = useMemo(() => buildSlugMap(
-    levelData.flatMap(level => level.locations.flatMap(loc => loc.collectibles))
-  ), [levelData]);
+  const slugMap = useMemo(() => typeCardIds(levelData), [levelData]);
   const cardsBySlug = useMemo(() => new Map(
     levelData.flatMap(level => level.locations.flatMap(loc => loc.collectibles)).map(c => [slugMap.get(c.id)!, c])
   ), [levelData, slugMap]);
@@ -376,7 +375,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
   const activeLevelName = useMemo(() =>
     sortedLevelData.find(level =>
       level.locations.some(loc => {
-        const sectionId = slugifyPlace(`${level.level_name}-${loc.location_name}`);
+        const sectionId = typeSectionId(level.level_name, loc.location_name);
         return sectionId === activeSection;
       })
     )?.level_name || sortedLevelData[0]?.level_name,
@@ -398,13 +397,13 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
     }
 
     return sortedLevelData.map(level => {
-      const levelId = slugifyPlace(level.level_name);
+      const levelId = typeLevelId(level.level_name);
 
       return {
         mainLink: `#${levelId}`,
         title: level.level_name,
         subLinks: level.level_name === activeLevelName ? level.locations.map(loc => ({
-          href: `#${slugifyPlace(`${level.level_name}-${loc.location_name}`)}`,
+          href: `#${typeSectionId(level.level_name, loc.location_name)}`,
           title: loc.location_name
         })) : undefined
       };
@@ -425,14 +424,14 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
 
     // Check if this is a level link (e.g. #wasteland) vs a section link (e.g. #wasteland-scrap-yard)
     const matchedLevel = sortedLevelData.find(level => {
-      const levelId = slugifyPlace(level.level_name);
+      const levelId = typeLevelId(level.level_name);
       return levelId === targetId;
     });
 
     if (matchedLevel && matchedLevel.locations.length > 0) {
       // Clicked a level — set activeSection to its first location so sublinks open immediately
       const firstLoc = matchedLevel.locations[0];
-      const sectionId = slugifyPlace(`${matchedLevel.level_name}-${firstLoc.location_name}`);
+      const sectionId = typeSectionId(matchedLevel.level_name, firstLoc.location_name);
       setActiveSection(sectionId);
     } else {
       // Clicked a sublink — set directly
@@ -674,11 +673,12 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
             />
             <MobileBackToTop onScrollToTop={resetActiveSection} />
 
-            {/* Collectibles grouped by level (or flat A-Z), in the order usePageLightbox walks them (typePageGalleries) */}
+            {/* Collectibles grouped by level (or flat A-Z), in the order usePageLightbox walks them
+                (typePageGalleries) and typePageAnchors lists their ids (utils/pageAnchors.ts) */}
             {sortedLevelData.map((level, levelIndex) => (
-              <div key={level.level_id} id={slugifyPlace(level.level_name)} className="space-y-8 scroll-anchor">
+              <div key={level.level_id} id={typeLevelId(level.level_name)} className="space-y-8 scroll-anchor">
                 {level.locations.map((location, locationIndex) => {
-                  const sectionId = slugifyPlace(`${level.level_name}-${location.location_name}`);
+                  const sectionId = typeSectionId(level.level_name, location.location_name);
 
                   return (
                     <CollectibleSection

@@ -1,9 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { api, type LevelWithLocations, type LocationWithCollectibles, type Walkthrough } from '../services/api'
-import { buildSlugMap } from '../utils/slugify'
 import { buildSrcSet, gallerySizes } from '../utils/image'
 import { loadedUrlCache } from '../utils/imageCache'
-import { CARDS_IN_VIEW, levelLandingCards } from '../utils/pageAnchors'
+import { levelLandingCards, typeLandingCards } from '../utils/pageAnchors'
 
 const WALKTHROUGH_ABOVE_FOLD_COUNT = 2;
 const prefetchedImageUrls = new Set<string>();
@@ -52,19 +51,6 @@ function warmCards(cards: { images: { url: string; alt: string }[] }[]) {
   }
 }
 
-function prefetchImage(anchor: string | undefined, collectibles: { id: number; title: string; images: { url: string; alt: string }[] }[]) {
-  let targets: typeof collectibles;
-  if (anchor) {
-    const slugMap = buildSlugMap(collectibles);
-    const match = collectibles.find(c => slugMap.get(c.id) === anchor);
-    if (!match) return;
-    targets = [match];
-  } else {
-    targets = collectibles.slice(0, CARDS_IN_VIEW);
-  }
-  warmCards(targets);
-}
-
 function prefetchWalkthroughImages(walkthrough: Walkthrough) {
   let sectionCount = 0;
   for (const section of walkthrough.content) {
@@ -111,7 +97,7 @@ export function usePrefetch() {
       },
     })
     const data = queryClient.getQueryData<LevelWithLocations[]>(queryKey);
-    prefetchImage(anchor, data?.flatMap(level => level.locations.flatMap(loc => loc.collectibles)) ?? []);
+    if (data) warmCards(typeLandingCards(data, anchor));
   }
 
   const prefetchWalkthroughsByType = (type: string) => {

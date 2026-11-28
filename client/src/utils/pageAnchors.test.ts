@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import {
   levelAnchorName, levelCardId, levelLandingCards, levelPageAnchors, levelSectionId, landingStart,
+  typeCardIds, typeLandingCards, typeLevelId, typePageAnchors, typeSectionId,
 } from './pageAnchors'
 
-// The ids a level page renders and the cards a link to one shows on landing, which the hover
-// warm downloads. Plain file names stand in for image URLs: the image pipeline's manifest check
-// counts R2 URLs in client source as live references.
+// The ids the level and type pages render and the cards a link to one shows on landing, which
+// the hover warm downloads. Plain file names stand in for image URLs: the image pipeline's
+// manifest check counts R2 URLs in client source as live references.
 
 const card = (id: number, images = 1) => ({
   id,
@@ -100,5 +101,63 @@ describe('what a level link names', () => {
     ['no id', null, null],
   ])('%s', (_, id, name) => {
     expect(levelAnchorName(TITLED, id)).toBe(name)
+  })
+})
+
+const doc = (id: number, title: string) => ({ ...card(id), title })
+
+// A type page in miniature, in page order: a title three times over, a one-card section, a
+// level and location both named Nest, and a Greek passcode.
+const DOCS = [
+  { level_name: 'Eidos 7', locations: [
+    { location_name: 'Silent Street', collectibles: [doc(102, "Aaron's Journal"), doc(101, 'Supply Box')] },
+  ] },
+  { level_name: 'Xion', locations: [
+    { location_name: 'Gwen Hair Salon', collectibles: [doc(914, 'Plastic Hearts, Vol. 5'), doc(916, 'Help Wanted'), doc(917, 'Supply Box')] },
+    { location_name: "Lyle's General Store", collectibles: [doc(997, 'Passcode \u03b8\u03bc\u03ba')] },
+  ] },
+  { level_name: 'Nest', locations: [
+    { location_name: 'Nest', collectibles: [doc(1060, 'Supply Box'), doc(1061, 'Nest')] },
+  ] },
+]
+
+describe('the type page ids', () => {
+  it('names a level and a section by place', () => {
+    expect(typeLevelId('Eidos 7')).toBe('eidos-7')
+    expect(typeSectionId('Xion', "Lyle's General Store")).toBe('xion-lyles-general-store')
+  })
+
+  it('numbers a title shown more than once over the whole page', () => {
+    const ids = typeCardIds(DOCS)
+    expect([ids.get(101), ids.get(917), ids.get(1060), ids.get(102)])
+      .toEqual(['supply-box-1', 'supply-box-2', 'supply-box-3', 'aarons-journal'])
+  })
+
+  it('lists each level, its sections, then their cards', () => {
+    expect(typePageAnchors(DOCS.slice(0, 1))).toEqual([
+      { id: 'eidos-7', start: 0 },
+      { id: 'eidos-7-silent-street', start: 0 },
+      { id: 'aarons-journal', start: 0 },
+      { id: 'supply-box', start: 1 },
+    ])
+  })
+})
+
+describe('the cards a type link shows on landing', () => {
+  it.each<[string, string | undefined, number[]]>([
+    ['no anchor: the page top', undefined, [102, 101, 914]],
+    ['a level: its first three cards', 'xion', [914, 916, 917]],
+    ['a section: its first three cards', 'xion-gwen-hair-salon', [914, 916, 917]],
+    ['a one-card section runs into the next level', 'xion-lyles-general-store', [997, 1060, 1061]],
+    ['a card numbered over the whole page: it and the next two', 'supply-box-2', [917, 997, 1060]],
+    ['a title shown once', 'help-wanted', [916, 917, 997]],
+    ['a title shown more than once has no bare id', 'supply-box', [102, 101, 914]],
+    ['a level and a card share an id: the level renders first', 'nest', [1060, 1061]],
+    ['a Greek id as written', 'passcode-\u03b8\u03bc\u03ba', [997, 1060, 1061]],
+    ['a Greek id escaped, as the address holds it', 'passcode-%CE%B8%CE%BC%CE%BA', [997, 1060, 1061]],
+    ['A-Z ids exist only in A-Z: the page top', 'all-a\u2013z', [102, 101, 914]],
+    ['a level page id: the page top', 'collectible-914', [102, 101, 914]],
+  ])('%s', (_, anchor, expected) => {
+    expect(ids(typeLandingCards(DOCS, anchor))).toEqual(expected)
   })
 })

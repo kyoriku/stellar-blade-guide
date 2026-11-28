@@ -1,15 +1,18 @@
 import { test, expect, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { readFixtures } from '../helpers/db';
+import { buildSlugMap } from '../../client/src/utils/slugify';
 
 // A hover on a link in seed text warms the page's data and the images of what the link lands
-// on (usePrefetch): three cards from the section or card its anchor names, or the page's first
-// three when it names nothing, since the page then opens at its top. The links sit on the
-// fixture walkthrough, which shows no images, so every image request is a warm. The expected
-// cards come from the page's own data here, not from the client's resolver.
+// on (usePrefetch): three cards from the section, level, or card its anchor names on a level or
+// type page, or the page's first three when it names nothing, since the page then opens at its
+// top. The links sit on the fixture walkthrough, which shows no images, so every image request
+// is a warm. The expected cards come from the page's own data here, not from the client's
+// resolver.
 
-type Card = { id: number; images: { url: string }[] };
+type Card = { id: number; title: string; images: { url: string }[] };
 type Location = { location_name: string; collectibles: Card[] };
+type Level = { level_name: string; locations: Location[] };
 
 // The warm asks for one -w<width> variant of each stored file.
 const stored = (url: string) => url.replace(/-w\d+\.webp$/, '.webp');
@@ -25,6 +28,20 @@ async function levelCards(page: Page, slug: string) {
   const firstOf = (name: string) => {
     const location = locations.find(l => l.location_name === name);
     expect(location, `${slug} has ${name}`).toBeTruthy();
+    return cards.indexOf(location!.collectibles[0]);
+  };
+  return { cards, firstOf };
+}
+
+// A type page's cards in page order, and where a level's location's first card sits among them.
+async function typeCards(page: Page, path: string) {
+  const res = await page.request.get(`/api/${path}`);
+  expect(res.status()).toBe(200);
+  const levels = (await res.json()) as Level[];
+  const cards = levels.flatMap(l => l.locations.flatMap(loc => loc.collectibles));
+  const firstOf = (level: string, name: string) => {
+    const location = levels.find(l => l.level_name === level)?.locations.find(l => l.location_name === name);
+    expect(location, `${path} has ${level} · ${name}`).toBeTruthy();
     return cards.indexOf(location!.collectibles[0]);
   };
   return { cards, firstOf };
@@ -83,6 +100,21 @@ test.describe('the warm a link with an anchor gives', () => {
     const at = firstOf('Gwen Hair Salon') + 1;
     const seen = await openWithLinks(page, `[[levels/xion#collectible-${cards[at].id}|E2E card]]`);
     await expectWarms(page, seen, 'E2E card', files(cards.slice(at, at + 3)));
+  });
+
+  test("a link to a type page's section warms three cards from its first", async ({ page }) => {
+    const { cards, firstOf } = await typeCards(page, 'collectibles/documents');
+    const at = firstOf('Xion', 'Gwen Hair Salon');
+    const seen = await openWithLinks(page, '[[collectibles/documents#xion-gwen-hair-salon|E2E type section]]');
+    await expectWarms(page, seen, 'E2E type section', files(cards.slice(at, at + 3)));
+  });
+
+  test("a link to a type page's card warms it and the next two", async ({ page }) => {
+    const { cards, firstOf } = await typeCards(page, 'collectibles/documents');
+    const at = firstOf('Xion', 'Gwen Hair Salon') + 1;
+    const slug = buildSlugMap(cards).get(cards[at].id)!;
+    const seen = await openWithLinks(page, `[[collectibles/documents#${slug}|E2E type card]]`);
+    await expectWarms(page, seen, 'E2E type card', files(cards.slice(at, at + 3)));
   });
 
   test("a link whose anchor names nothing warms the level page's top", async ({ page }) => {
