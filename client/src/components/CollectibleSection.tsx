@@ -39,10 +39,11 @@ const CYCLE_STYLES: Record<string, string> = {
 };
 
 // "Level · Location": too wide for its line, it breaks after the dot and the divider follows the location.
+// Focusable, so a link that lands on its section can hand focus here (useHashJump).
 function LocationHeading({ levelName, title, empty = false }: { levelName?: string; title: string; empty?: boolean }) {
   const level = levelName && levelName !== title ? levelName : null;
   return (
-    <div className={`flex flex-wrap items-center text-xl font-semibold ${empty ? 'mb-5 text-gray-400' : 'mb-4 text-gray-100'}`}>
+    <div data-location-heading tabIndex={-1} className={`flex flex-wrap items-center text-xl font-semibold ${empty ? 'mb-5 text-gray-400' : 'mb-4 text-gray-100'}`}>
       {level && (
         <span>
           {level}{' '}

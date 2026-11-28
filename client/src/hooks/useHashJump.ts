@@ -3,9 +3,11 @@ import { NavigationType, useLocation, useNavigationType, type Location } from 'r
 import { hashTarget } from '../utils/hashTarget'
 import { focusLeftNowhere } from '../utils/focus'
 
-// The heading a link's target is named by: a card's title, or a walkthrough section's.
+// The heading a link's target is named by: a card's title, a walkthrough section's, or a level or
+// type page section's "Level · Location" (a type page's level shows it on its first section).
 function landedHeading(el: HTMLElement): HTMLElement | null {
-  return el.matches('article, .walkthrough-content') ? el.querySelector<HTMLElement>('h2, h3') : null
+  if (el.matches('article, .walkthrough-content')) return el.querySelector<HTMLElement>('h2, h3')
+  return el.querySelector<HTMLElement>(':scope > [data-location-heading], :scope > section > [data-location-heading]')
 }
 
 // A link to the address the router now holds, as the link just used is.

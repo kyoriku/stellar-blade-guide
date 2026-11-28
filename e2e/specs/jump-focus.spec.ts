@@ -1,12 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
+import { readFixtures } from '../helpers/db';
 import { holdRoute } from '../helpers/route';
 import { buildSlugMap } from '../../client/src/utils/slugify';
 
-// A link or a search result that lands on a card or a walkthrough section hands focus to its
-// heading (useHashJump), when focus was on that link or nowhere, so the next Tab carries on
-// from what was opened. Back and Forward, and focus someone moved elsewhere meanwhile, are
-// left alone.
+// A link or a search result that lands on a card, a walkthrough section, or a level or type
+// page's section hands focus to its heading (useHashJump), when focus was on that link or
+// nowhere, so the next Tab carries on from what was opened. Back and Forward, and focus someone
+// moved elsewhere meanwhile, are left alone.
 
 const TYPE = '/cosmetics/nano-suits';
 const TYPE_API = `**/api${TYPE}`;
@@ -53,7 +54,21 @@ async function chooseResult(page: Page) {
 }
 
 const cardHeading = (page: Page, id: string) => page.locator(`article[id="${id}"] h2`);
+// A level or type page section's "Level · Location" heading.
+const sectionHeading = (page: Page, id: string) => page.locator(`[id="${id}"] > [data-location-heading]`);
 const searchButton = (page: Page) => page.getByRole('button', { name: 'Search (Ctrl+K)' });
+
+// The fixture walkthrough, which shows no images, with these wikilinks after its first step.
+async function walkthroughWithLinks(page: Page, links: string): Promise<string> {
+  const fx = readFixtures();
+  await page.route(`**/api/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`, async route => {
+    const response = await route.fetch();
+    const walkthrough = (await response.json()) as { content: { text: string }[] };
+    walkthrough.content[0].text += ` ${links}`;
+    await route.fulfill({ response, json: walkthrough });
+  });
+  return `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
+}
 
 // Has the page jumped to `id` (its card, or the section its first card takes along)?
 async function expectLanded(page: Page, id: string) {
@@ -127,6 +142,33 @@ test.describe('focus after a jump, desktop', () => {
     await page.goto('/privacy');
     await chooseResult(page);
     await expect(page.locator(`div.walkthrough-content[id="${id}"] h3`)).toBeFocused();
+  });
+
+  test("Enter on a link to a level page's section hands focus to its heading, and Tab carries on into it", async ({ page }) => {
+    await page.goto(await walkthroughWithLinks(page, '[[levels/xion#gwen-hair-salon|E2E salon]]'));
+    const link = page.getByRole('link', { name: 'E2E salon', exact: true });
+    await link.focus();
+    await page.keyboard.press('Enter');
+    await expectLanded(page, 'gwen-hair-salon');
+    await expect(sectionHeading(page, 'gwen-hair-salon')).toBeFocused();
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.getElementById('gwen-hair-salon')!.contains(document.activeElement)),
+      'the next Tab stays in the section it landed on').toBe(true);
+  });
+
+  test("a click on a link to a type page's section or level hands focus to the heading it lands on", async ({ page }) => {
+    const host = await walkthroughWithLinks(page,
+      '[[collectibles/documents#xion-gwen-hair-salon|E2E type section]] [[collectibles/documents#xion|E2E type level]]');
+    await page.goto(host);
+    await page.getByRole('link', { name: 'E2E type section', exact: true }).click();
+    await expectLanded(page, 'xion-gwen-hair-salon');
+    await expect(sectionHeading(page, 'xion-gwen-hair-salon')).toBeFocused();
+
+    await page.goto(host);
+    await page.getByRole('link', { name: 'E2E type level', exact: true }).click();
+    await expectLanded(page, 'xion');
+    // A level shows its name on its first section's heading.
+    await expect(page.locator('[id="xion"] > section').first().locator(':scope > [data-location-heading]')).toBeFocused();
   });
 
   test('Forward leaves focus where it is, even on nothing', async ({ page }) => {
