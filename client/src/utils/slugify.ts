@@ -45,7 +45,8 @@ export function sectionAnchor(section: { section_title?: string; order: number }
 }
 
 // A level or location section's id (a type page passes "level-location"): spaces to
-// hyphens, parentheses and apostrophes dropped.
+// hyphens, parentheses and apostrophes dropped. slugify_place in
+// server/scripts/db/page_anchors.py is its twin (tests/test_page_anchors.py).
 export function slugifyPlace(name: string): string {
   return name.toLowerCase().replace(/\s+/g, '-').replace(/[()'\u2019]/g, '')
 }
