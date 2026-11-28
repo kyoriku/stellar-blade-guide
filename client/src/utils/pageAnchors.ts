@@ -77,9 +77,25 @@ export function landingStart(anchors: readonly PageAnchor[], anchor?: string): n
   return anchors.find(entry => entry.id === id)?.start ?? null
 }
 
-/** The cards in view where a link lands: a run from where it lands, or from the page's top. */
-function landingCards<C>(cards: readonly C[], start: number | null): C[] {
-  const from = start ?? 0
+/** Whether an id names a comment, which a detail page shows after its last card or section. */
+export const isCommentId = (id: string | null): boolean => id !== null && /^comment-\d+$/.test(id)
+
+/** Whether an anchor names a comment (isCommentId), decoded as the page reads a hash. */
+export function isCommentAnchor(anchor?: string): boolean {
+  return isCommentId(anchor ? hashTarget(`#${anchor}`) : null)
+}
+
+/**
+ * The cards in view where a link lands: a run from where it lands or from the page's top, or the
+ * last few for a comment, whose thread follows them (the bell warms it, so the page opens there).
+ */
+function landingCards<C>(
+  cards: readonly C[],
+  anchors: readonly PageAnchor[],
+  anchor?: string,
+): C[] {
+  if (isCommentAnchor(anchor)) return cards.slice(-CARDS_IN_VIEW)
+  const from = landingStart(anchors, anchor) ?? 0
   return cards.slice(from, from + CARDS_IN_VIEW)
 }
 
@@ -89,7 +105,7 @@ export function levelLandingCards<C extends { id: number }>(
   anchor?: string,
 ): C[] {
   const cards = locations.flatMap(location => location.collectibles)
-  return landingCards(cards, landingStart(levelPageAnchors(locations), anchor))
+  return landingCards(cards, levelPageAnchors(locations), anchor)
 }
 
 /** The cards a link to a type page with `anchor` shows on landing, in page order. */
@@ -98,7 +114,7 @@ export function typeLandingCards<C extends TitledCard>(
   anchor?: string,
 ): C[] {
   const cards = levels.flatMap(level => level.locations.flatMap(location => location.collectibles))
-  return landingCards(cards, landingStart(typePageAnchors(levels), anchor))
+  return landingCards(cards, typePageAnchors(levels), anchor)
 }
 
 /**
@@ -126,13 +142,15 @@ export function walkthroughPageAnchors(sections: readonly SectionLike[]): PageAn
 
 /**
  * The sections with images a walkthrough link with `anchor` shows: three from where it lands,
- * or from the top for an anchor naming the objectives (above every section) or nothing.
+ * or from the top for an anchor naming the objectives (above every section) or nothing, or the
+ * last three for a comment.
  */
 export function walkthroughLandingSections<S extends SectionLike>(
   walkthrough: { content: readonly S[] },
   anchor?: string,
 ): S[] {
+  const hasImages = (section: S) => (section.images?.length ?? 0) > 0
+  if (isCommentAnchor(anchor)) return walkthrough.content.filter(hasImages).slice(-SECTIONS_IN_VIEW)
   const start = landingStart(walkthroughPageAnchors(walkthrough.content), anchor) ?? 0
-  return walkthrough.content.slice(start).filter(section => (section.images?.length ?? 0) > 0)
-    .slice(0, SECTIONS_IN_VIEW)
+  return walkthrough.content.slice(start).filter(hasImages).slice(0, SECTIONS_IN_VIEW)
 }

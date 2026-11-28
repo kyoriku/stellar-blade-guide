@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
-  levelAnchorName, levelCardId, levelLandingCards, levelPageAnchors, levelSectionId, landingStart,
-  typeCardIds, typeLandingCards, typeLevelId, typePageAnchors, typeSectionId,
-  walkthroughLandingSections, walkthroughPageAnchors,
+  isCommentAnchor, levelAnchorName, levelCardId, levelLandingCards, levelPageAnchors,
+  levelSectionId, landingStart, typeCardIds, typeLandingCards, typeLevelId, typePageAnchors,
+  typeSectionId, walkthroughLandingSections, walkthroughPageAnchors,
 } from './pageAnchors'
 
 // The ids the detail pages render and what a link to one shows on landing, which the hover
@@ -67,8 +67,9 @@ describe('the cards a level link shows on landing', () => {
     ['a card the page lacks: the page top, where it lands', 'collectible-9999', [891, 892, 893]],
     ['a section the page lacks: the page top', 'gwen-hair-salon', [891, 892, 893]],
     ['ids are case-sensitive, as getElementById is', 'Main-Gate', [891, 892, 893]],
-    ['a comment, which the page data lacks: the top, until its thread loads', 'comment-5',
-      [891, 892, 893]],
+    ["a comment: the page's last cards, above its thread", 'comment-5', [1040, 1041, 1042]],
+    ['a comment escaped', 'comment%2D5', [1040, 1041, 1042]],
+    ['not a comment: the page top', 'comment-5x', [891, 892, 893]],
     ['an escape decodes, as the page reads a hash', 'lyles%2Dgeneral-store', [997, 998, 999]],
     ["an escape that doesn't decode: the page top", '%E0%A4%A', [891, 892, 893]],
   ])('%s', (_, anchor, expected) => {
@@ -80,6 +81,11 @@ describe('the cards a level link shows on landing', () => {
     const clash = [...XION, { location_name: 'Collectible 892', collectibles: [card(5000)] }]
     expect(ids(levelLandingCards(clash, 'collectible-892'))).toEqual([892, 893, 894])
     expect(landingStart(levelPageAnchors(clash), 'collectible-892')).toBe(1)
+  })
+
+  it('a comment: the last three cards, an imageless one included', () => {
+    const tail = [...XION, { location_name: 'Burning Xion', collectibles: [card(1049, 0)] }]
+    expect(ids(levelLandingCards(tail, 'comment-5'))).toEqual([1041, 1042, 1049])
   })
 
   it('shows nothing on a page with no cards', () => {
@@ -158,6 +164,7 @@ describe('the cards a type link shows on landing', () => {
     ['a Greek id escaped, as the address holds it', 'passcode-%CE%B8%CE%BC%CE%BA', [997, 1060, 1061]],
     ['A-Z ids exist only in A-Z: the page top', 'all-a\u2013z', [102, 101, 914]],
     ['a level page id: the page top', 'collectible-914', [102, 101, 914]],
+    ["a comment: the page's last cards", 'comment-5', [997, 1060, 1061]],
   ])('%s', (_, anchor, expected) => {
     expect(ids(typeLandingCards(DOCS, anchor))).toEqual(expected)
   })
@@ -193,7 +200,28 @@ describe('the sections with images a walkthrough link shows on landing', () => {
     ['an untitled section by its order', 'section-7', [7, 8]],
     ['a section the page lacks: the page top', 'whale-shark', [2, 3, 5]],
     ['a section near the end: it and the rest with images', 'ocean-sunfish', [6, 7, 8]],
+    ['a comment: the last three with images, above its thread', 'comment-5', [6, 7, 8]],
   ])('%s', (_, anchor, expected) => {
     expect(walkthroughLandingSections(FISH, anchor).map(s => s.order)).toEqual(expected)
+  })
+
+  it('takes the last three with images, past an imageless last section', () => {
+    const tail = { content: [...FISH.content, section(9, 'Credits', 0)] }
+    expect(walkthroughLandingSections(tail, 'comment-5').map(s => s.order)).toEqual([6, 7, 8])
+  })
+})
+
+describe('a comment anchor', () => {
+  it.each<[string | undefined, boolean]>([
+    ['comment-5', true],
+    ['comment%2D5', true],
+    ['comment-', false],
+    ['comment-5x', false],
+    ['xcomment-5', false],
+    ['Comment-5', false],
+    ['%E0%A4%A', false],
+    [undefined, false],
+  ])('%s: %s', (anchor, expected) => {
+    expect(isCommentAnchor(anchor)).toBe(expected)
   })
 })

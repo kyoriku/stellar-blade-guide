@@ -2,7 +2,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { api, type LevelWithLocations, type LocationWithCollectibles, type Walkthrough } from '../services/api'
 import { buildSrcSet, gallerySizes } from '../utils/image'
 import { loadedUrlCache } from '../utils/imageCache'
-import { levelLandingCards, typeLandingCards, walkthroughLandingSections } from '../utils/pageAnchors'
+import {
+  isCommentAnchor, levelLandingCards, typeLandingCards, walkthroughLandingSections,
+} from '../utils/pageAnchors'
+import { commentsQuery } from './useComments'
 
 const prefetchedImageUrls = new Set<string>();
 // Held until each image settles so nothing can be collected mid-flight. The
@@ -103,6 +106,8 @@ export function usePrefetch() {
   }
 
   const prefetchWalkthroughBySlug = async (type: string, slug: string, anchor?: string) => {
+    // A comment lands at the page's end, beside the previous and next links this list fills.
+    if (isCommentAnchor(anchor)) prefetchWalkthroughsByType(type);
     const queryKey = ['walkthrough', type, slug] as const;
     await queryClient.prefetchQuery({
       queryKey,
@@ -112,10 +117,16 @@ export function usePrefetch() {
     if (data) warmSections(walkthroughLandingSections(data, anchor));
   }
 
+  // A thread, under the query CommentSection reads, for a link to one of its comments.
+  const prefetchComments = (contentType: string, contentId: number) => {
+    void queryClient.prefetchQuery(commentsQuery(contentType, contentId))
+  }
+
   return {
     prefetchLevel,
     prefetchCollectiblesByType,
     prefetchWalkthroughsByType,
     prefetchWalkthroughBySlug,
+    prefetchComments,
   }
 }

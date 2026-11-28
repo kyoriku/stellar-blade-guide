@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { NavigationType, useLocation, useNavigationType, type Location } from 'react-router-dom'
 import { hashTarget } from '../utils/hashTarget'
 import { focusLeftNowhere } from '../utils/focus'
+import { isCommentId } from '../utils/pageAnchors'
 
 // The heading a link's target is named by: a card's title, a walkthrough section's, or a level or
 // type page section's "Level · Location" (a type page's level shows it on its first section).
@@ -37,7 +38,7 @@ export function useHashJump(ready: boolean, jump: (el: HTMLElement) => void) {
     const el = document.getElementById(id)
     if (!el) return
     // A comment lands centred, where its thread centres it, so the thread's own scroll moves nothing.
-    if (/^comment-\d+$/.test(id)) {
+    if (isCommentId(id)) {
       el.scrollIntoView({ behavior: 'instant', block: 'center' })
       return
     }

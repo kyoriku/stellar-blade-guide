@@ -12,7 +12,8 @@ import { pressAsSafari } from '../helpers/safari';
 // landed while the panel was shut. The panel closes on Back, Forward, a typed fragment and
 // Escape, focus in it going back to the bell, and when focus lands on something outside it,
 // from the panel or from the page, but not when focus goes nowhere. Opening the search
-// closes it too, and a session that ends takes it down.
+// closes it too, and a session that ends takes it down. A hover on a notification warms its
+// page and the comment's thread, so its click opens the page on the comment at once.
 
 let fx: Fixtures;
 const REFUSED = 'e2e: Mark all read refused';
@@ -181,6 +182,7 @@ const atFirstFrame = (page: Page) => page.evaluate(() => (window as unknown as {
 test.describe('notifications', () => {
   let ip: string;
   let user: TestUser;
+  let replyId: number;
 
   test.beforeAll(() => {
     fx = readFixtures();
@@ -191,7 +193,7 @@ test.describe('notifications', () => {
     await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: ip });
     user = makeUser(fx.token, 'bell');
     await apiRegister(page, user, ip);
-    const { replyId } = await createCommentThread(fx, user.username);
+    ({ replyId } = await createCommentThread(fx, user.username));
     await insertReplyNotification(fx, user.username, replyId);
     await page.addInitScript(() => localStorage.setItem('sb_has_session', '1'));
     // The bell shows from lg.
@@ -311,6 +313,63 @@ test.describe('notifications', () => {
     expect(await atFirstFrame(page), 'the reopened panel reads nothing in its first frame').toEqual({ live: '', visibility: 'visible' });
     await expect(read).toHaveAttribute('aria-expanded', 'true');
     await expect(live).toHaveText('');
+  });
+
+  test("a hover on a notification warms its page and the comment's thread, and its click opens the page on the reply with neither loading", async ({ page }) => {
+    const asked = new Set<string>();
+    page.on('request', r => { if (r.method() === 'GET') asked.add(new URL(r.url()).pathname); });
+    // A page with no images, as the fixture walkthrough has none: nothing else on either pulses.
+    await page.goto('/terms');
+    await page.mouse.move(5, 700);
+    await bellButton(page).click();
+    const link = (await bellPanel(page)).getByRole('link');
+    const warm = [
+      `/api/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`,
+      // The list behind the previous and next links, which show beside the thread.
+      '/api/walkthroughs/e2e-fixture',
+      `/api/comments/walkthrough/${fx.walkthroughId}`,
+    ];
+    const warmed = Promise.all(warm.map(path => page
+      .waitForResponse(r => new URL(r.url()).pathname === path && r.ok())
+      .then(r => r.finished())));
+    expect(warm.filter(path => asked.has(path)), 'nothing asked for before the hover').toEqual([]);
+    await link.hover();
+    await expect.poll(() => warm.filter(path => !asked.has(path)), 'the hover asks for each')
+      .toEqual([]);
+    await warmed;
+
+    // From here on, records each loading skeleton added: the page's own, or its thread's.
+    await page.evaluate(() => {
+      const w = window as unknown as { loading: string[] };
+      w.loading = [];
+      new MutationObserver(records => {
+        for (const node of records.flatMap(r => [...r.addedNodes])) {
+          if (!(node instanceof Element)) continue;
+          const pulse = node.matches('.animate-pulse') ? node
+            : node.querySelector('.animate-pulse');
+          if (!pulse) continue;
+          const heading = pulse.closest('section')?.querySelector('h2')?.textContent ?? '';
+          w.loading.push(heading.startsWith('Comments') ? 'the thread' : 'the page');
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await link.click();
+    const reply = page.locator(`#comment-${replyId}`);
+    await expect(reply).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { loading: string[] }).loading),
+      'neither the page nor the thread loaded after the click').toEqual([]);
+    // Where centring puts it: centring it again moves nothing, and the page moved off its top.
+    expect(await reply.evaluate(el => {
+      const before = window.scrollY;
+      el.scrollIntoView({ behavior: 'instant', block: 'center' });
+      const moved = Math.abs(window.scrollY - before);
+      window.scrollTo({ top: before, behavior: 'instant' });
+      return moved;
+    })).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    // The bell's own click still runs through the link: the panel closes and nothing is unread.
+    await expect(page.getByRole('button', { name: 'Notifications', exact: true }))
+      .toHaveAttribute('aria-expanded', 'false');
   });
 
   test('the bell says whether its panel is open, and which panel it opens', async ({ page }) => {

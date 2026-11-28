@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from './useAuth'
 import { API_BASE_URL, apiError } from '../services/api'
 
@@ -15,14 +15,10 @@ export interface CommentData {
   replies?: CommentData[]
 }
 
-export function useComments(contentType: string, contentId: number) {
-  const { authFetch, refreshToken } = useAuth()
-  const queryClient = useQueryClient()
-  const queryKey = ['comments', contentType, contentId] as const
-
-  // Query
-  const query = useQuery<CommentData[]>({
-    queryKey,
+// A thread's query, shared by useComments and the bell's hover warm (usePrefetch).
+export function commentsQuery(contentType: string, contentId: number) {
+  return queryOptions({
+    queryKey: ['comments', contentType, contentId] as const,
     queryFn: async () => {
       const res = await fetch(`${API_BASE_URL}/comments/${contentType}/${contentId}`, {
         cache: 'no-store',
@@ -30,11 +26,20 @@ export function useComments(contentType: string, contentId: number) {
       if (!res.ok) throw await apiError(res, 'Failed to load comments')
       return res.json() as Promise<CommentData[]>
     },
-    enabled: !!contentType && !!contentId,
     staleTime: 5 * 60 * 1000,   // serve from cache for 5 min on SPA navigation
     gcTime: 60 * 60 * 1000,     // keep in memory for 1 hour — shows cached data instantly while refetching after staleTime expires
     // refetchInterval: 60 * 1000, // poll every 60s while on the page (consider enabling once we have more engagement to keep comment threads up-to-date)
   })
+}
+
+export function useComments(contentType: string, contentId: number) {
+  const { authFetch, refreshToken } = useAuth()
+  const queryClient = useQueryClient()
+  const thread = commentsQuery(contentType, contentId)
+  const { queryKey } = thread
+
+  // Query
+  const query = useQuery({ ...thread, enabled: !!contentType && !!contentId })
 
   // Cache helpers
   const setComments = (updater: (old: CommentData[]) => CommentData[]) => {
