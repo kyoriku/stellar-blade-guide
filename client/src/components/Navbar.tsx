@@ -65,7 +65,9 @@ function Navbar() {
   // The Admin link shows for admins only; the page's route guard and the server
   // refuse everyone else anyway.
   const isAdmin = user?.role === 'admin';
-  const { prefetchLevel, prefetchCollectiblesByType, prefetchWalkthroughsByType } = usePrefetch();
+  const {
+    prefetchLevel, prefetchCollectiblesByType, prefetchWalkthroughsByType, prefetchIndex,
+  } = usePrefetch();
   // "Progress" completion ring: denominator from the stats snapshot, numerator
   // live from the progress set (quantity-weighted via the overrides map) so
   // toggles reflect immediately. Both hooks are enabled-gated on a real token,
@@ -711,6 +713,7 @@ function Navbar() {
                       onToggle={() => toggleSection(s.key)}
                       onNavigate={() => setIsOpen(false)}
                       prefetchItem={prefetchFor(s)}
+                      prefetchIndex={() => prefetchIndex(s.key)}
                     />
                   ))}
                 </>

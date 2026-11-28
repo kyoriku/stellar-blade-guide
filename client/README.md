@@ -111,6 +111,8 @@ Content images are served from Cloudflare R2 (`img.stellarbladeguide.com`) as pr
 
 A search result also warms once the keyboard has rested on it for 150 ms, by the bar's arrow keys or by Tab, as a hovered one does, so held keys warm only the result they stop on.
 
+Hovering a "View all" link on the home page, or hovering or touching one in the mobile nav, warms the card images of the index page it opens, which are all that page loads.
+
 ## SEO and structured data
 
 There is no react-helmet; the app relies on React 19's native metadata hoisting. `components/SEO.tsx` returns `<title>`, meta / Open Graph / Twitter tags, and a canonical link that React lifts into `<head>`; `components/StructuredData.tsx` injects JSON-LD (WebSite on the homepage, BreadcrumbList, WebPage / Article / CollectionPage, and ItemList on index, walkthrough category, level, and type pages). In production, FastAPI serves the app and splices per-route head tags into the built React shell at its `<!--seo-->` marker (`../server/app/seo_head.py`), from the same `constants/seo.json` the pages import and, for walkthroughs, from the database row through the API's own cache key, so link previews and non-JS crawlers get each page's own title, description, and preview card without SSR. `main.tsx` removes those `data-seo="server"` tags before mount, so React owns the head in the browser. JSON-LD is rendered in the browser only, so only crawlers that execute JavaScript see it. `public/robots.txt` and the static `public/sitemap.xml` complete the picture.

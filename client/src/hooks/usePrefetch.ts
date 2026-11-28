@@ -1,6 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { api, type LevelWithLocations, type LocationWithCollectibles, type Walkthrough } from '../services/api'
-import { buildSrcSet, gallerySizes } from '../utils/image'
+import { WALKTHROUGHS, LEVELS, COLLECTIBLES, UPGRADES, COSMETICS } from '../constants/navigation'
+import {
+  WALKTHROUGH_IMAGES, LEVEL_IMAGES, COLLECTIBLE_IMAGES, UPGRADE_IMAGES, COSMETIC_IMAGES,
+} from '../constants/categoryImages'
+import type { SectionKey } from '../constants/sections'
+import { buildSrcSet, gallerySizes, INDEX_CARD_SIZES } from '../utils/image'
 import { loadedUrlCache } from '../utils/imageCache'
 import {
   isCommentAnchor, levelLandingCards, typeLandingCards, walkthroughLandingSections,
@@ -51,6 +56,16 @@ function warmCards(cards: { images: { url: string; alt: string }[] }[]) {
       warmImage(image.url, sizes);
     }
   }
+}
+
+type IndexCards = { items: readonly { slug: string }[]; images: Record<string, string> }
+// Each index page's cards, as its config lists them (pages/*IndexPage.tsx).
+const INDEX_CARDS: Record<SectionKey, IndexCards> = {
+  walkthroughs: { items: WALKTHROUGHS, images: WALKTHROUGH_IMAGES },
+  levels: { items: LEVELS, images: LEVEL_IMAGES },
+  collectibles: { items: COLLECTIBLES, images: COLLECTIBLE_IMAGES },
+  upgrades: { items: UPGRADES, images: UPGRADE_IMAGES },
+  cosmetics: { items: COSMETICS, images: COSMETIC_IMAGES },
 }
 
 // Sections with images only, as walkthroughLandingSections gives them.
@@ -122,11 +137,20 @@ export function usePrefetch() {
     void queryClient.prefetchQuery(commentsQuery(contentType, contentId))
   }
 
+  // An index page shows nothing but its cards, all near its top, so it loads every card's image.
+  const prefetchIndex = (section: SectionKey) => {
+    const { items, images } = INDEX_CARDS[section]
+    for (const { slug } of items) {
+      if (images[slug]) warmImage(images[slug], INDEX_CARD_SIZES)
+    }
+  }
+
   return {
     prefetchLevel,
     prefetchCollectiblesByType,
     prefetchWalkthroughsByType,
     prefetchWalkthroughBySlug,
     prefetchComments,
+    prefetchIndex,
   }
 }

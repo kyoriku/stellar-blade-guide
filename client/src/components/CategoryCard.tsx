@@ -1,8 +1,6 @@
 import { Link } from 'react-router-dom';
 import type { ElementType } from 'react';
-import { buildSrcSet, thumbnailUrl } from '../utils/image';
-
-const SIZES = '(min-width: 1024px) calc(33vw - 2rem), calc(50vw - 2rem)';
+import { buildSrcSet, INDEX_CARD_SIZES, thumbnailUrl } from '../utils/image';
 
 interface CategoryCardProps {
   to: string;
@@ -24,7 +22,7 @@ export default function CategoryCard({ to, imageUrl, name, FallbackIcon, onMouse
           <img
             src={thumbnailUrl(imageUrl)}
             srcSet={buildSrcSet(imageUrl)}
-            sizes={SIZES}
+            sizes={INDEX_CARD_SIZES}
             alt={name}
             className="w-full h-full object-cover"
             loading='lazy'

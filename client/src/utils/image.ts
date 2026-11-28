@@ -19,6 +19,9 @@ export const GRID_SIZES =
   '(max-width: 1535px) 454px, ' +
   '582px';
 
+// An index page's card (CategoryCard): a third of the row from lg, half below.
+export const INDEX_CARD_SIZES = '(min-width: 1024px) calc(33vw - 2rem), calc(50vw - 2rem)';
+
 // One definition of "this image will render". The gallery lays out from it and
 // gallerySizes derives `sizes` from it, so they must never drift: if they did,
 // the gallery would lay out one set of images while telling the browser the
