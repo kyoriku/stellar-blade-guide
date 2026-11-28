@@ -14,11 +14,13 @@ import TableOfContentsSkeleton from '../components/TableOfContentsSkeleton'
 import { usePrefetch } from '../hooks/usePrefetch'
 import { useActiveSection } from '../hooks/useActiveSection'
 import { useHashJump } from '../hooks/useHashJump'
+import { useOpeningHash } from '../hooks/useOpeningHash'
 import { usePageLightbox, walkthroughGalleries } from '../hooks/usePageLightbox'
 import { ogImageUrl } from '../utils/image'
 import { scrollToElement } from '../utils/scrollToElement'
 import { walkthroughTypeName } from '../utils/walkthroughTypeName'
 import { sectionAnchor, slugifySection } from '../utils/slugify'
+import { walkthroughPriorityIndex } from '../utils/pageAnchors'
 import { serverWalkthroughTitle } from '../utils/serverHead'
 import { WALKTHROUGH_IMAGES } from '../constants/categoryImages'
 import { walkthroughPageSeo } from '../constants/walkthroughSeo'
@@ -54,6 +56,9 @@ function WalkthroughDetailPage() {
 
   // Once per navigation, when the walkthrough is on screen.
   useHashJump(!!walkthrough && !isError, scrollToElement);
+
+  // Places the gallery the page loads first (priorityIdx, set after the loading state's early return).
+  const openingHash = useOpeningHash(`${type}/${slug}`);
 
   // Find current, previous, and next walkthroughs
   const currentIndex = allWalkthroughs.findIndex(w => w.slug === slug);
@@ -157,11 +162,8 @@ function WalkthroughDetailPage() {
   // all three always agree.
   const hasBossFight = walkthrough.content.some(block => block.is_boss);
 
-  // The first gallery on the page is above the fold, so it loads eagerly. This
-  // is the section that actually has images, not necessarily the first one —
-  // findIndex returning -1 on an imageless walkthrough matches nothing, which
-  // is what we want.
-  const firstGalleryIdx = walkthrough.content.findIndex(c => c.images?.length > 0);
+  // The gallery where the page opens loads eagerly (walkthroughPriorityIndex); -1 matches none.
+  const priorityIdx = walkthroughPriorityIndex(walkthrough.content, openingHash.slice(1));
   const pageDescription = pageSeo?.description ?? `${walkthrough.title} walkthrough for Stellar Blade${walkthrough.level ? ` (${walkthrough.level})` : ''}. Step-by-step guide with ${hasBossFight ? 'screenshots, tips, and boss strategies' : 'screenshots and tips'}.`;
 
   return (
@@ -284,7 +286,7 @@ function WalkthroughDetailPage() {
                   <WalkthroughContent
                     content={content}
                     galleryKey={index}
-                    priority={index === firstGalleryIdx}
+                    priority={index === priorityIdx}
                     onImageClick={onImageClick}
                   />
                 </div>

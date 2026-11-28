@@ -58,8 +58,9 @@ src/
                      on level, type and walkthrough pages), usePrefetch, useFloatingControl,
                      useMenuButton (the menu button pattern, for any menu), useHashJump
                      (the jump to an address's hash on the three detail pages, once per
-                     navigation, with the focus it hands to the heading it lands on), and
-                     the useActiveSection scroll-spy
+                     navigation, with the focus it hands to the heading it lands on),
+                     useOpeningHash (the hash a detail page opened with, which places the
+                     gallery it loads first), and the useActiveSection scroll-spy
   context/           AuthContext (session + token lifecycle), ToastContext
   layouts/           RootLayout (scroll reset + navbar + the page App hands it + footer),
                      mounted through every navigation; a page that crashes shows the
@@ -102,7 +103,7 @@ An address whose path isn't printable text, such as one holding an encoded line 
 
 ## Images
 
-Content images are served from Cloudflare R2 (`img.stellarbladeguide.com`) as pre-generated WebP files, five sizes each: a responsive `srcSet` ladder (`GALLERY_WIDTHS = [640, 960, 1200, 1600]` in `utils/image.ts`) with `sizes` strings derived from the real rendered layout widths at each breakpoint, plus the full-size WebP the lightbox opens. The home hero's ladder adds 1,920 and 2,560 px. Variants use a filename suffix (`{name}-w960.webp`). `predictRenderedWidth()` predicts which ladder variant the browser will request, and `utils/imageCache.ts` keeps a set of already-loaded URLs so `ImageGallery` can skip skeleton states for images the prefetcher already warmed. Avatars are not on R2: an avatar set in Settings is re-hosted on Cloudinary, and an account created through Google or Discord starts with the provider's picture, if it has one. The server-side pipeline that produces and uploads the variants is documented in `../server/scripts/images/PIPELINE.md`.
+Content images are served from Cloudflare R2 (`img.stellarbladeguide.com`) as pre-generated WebP files, five sizes each: a responsive `srcSet` ladder (`GALLERY_WIDTHS = [640, 960, 1200, 1600]` in `utils/image.ts`) with `sizes` strings derived from the real rendered layout widths at each breakpoint, plus the full-size WebP the lightbox opens. The home hero's ladder adds 1,920 and 2,560 px. Variants use a filename suffix (`{name}-w960.webp`). `predictRenderedWidth()` predicts which ladder variant the browser will request, and `utils/imageCache.ts` keeps a set of already-loaded URLs so `ImageGallery` can skip skeleton states for images the prefetcher already warmed. A level, type, or walkthrough page loads one gallery eagerly, its first image at `fetchpriority="high"`: the first from the section, level, or card named by the hash the page opened with (`utils/pageAnchors.ts`), the first from the top when the hash names nothing there, or the last on the page for a comment's hash, since the thread follows it. A link within the open page doesn't move it, and every other gallery loads lazily. Avatars are not on R2: an avatar set in Settings is re-hosted on Cloudinary, and an account created through Google or Discord starts with the provider's picture, if it has one. The server-side pipeline that produces and uploads the variants is documented in `../server/scripts/images/PIPELINE.md`.
 
 ## Prefetching
 

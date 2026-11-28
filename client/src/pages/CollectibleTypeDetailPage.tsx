@@ -13,7 +13,7 @@ import { COLLECTIBLE_IMAGES, UPGRADE_IMAGES, COSMETIC_IMAGES } from '../constant
 import { ArrowLeft, ChevronDown } from 'lucide-react'
 import { usePrefetch } from '../hooks/usePrefetch'
 import { slugifyTitle } from '../utils/slugify'
-import { typeCardIds, typeLevelId, typeSectionId } from '../utils/pageAnchors'
+import { typeCardIds, typeLevelId, typePriorityId, typeSectionId } from '../utils/pageAnchors'
 import { ogImageUrl } from '../utils/image'
 import { scrollToCard } from '../utils/scrollToElement'
 import { hashTarget } from '../utils/hashTarget'
@@ -21,6 +21,7 @@ import { useProgress } from '../hooks/useProgress'
 import { useHandClearTip } from '../hooks/useHandClearTip'
 import { useActiveSection } from '../hooks/useActiveSection'
 import { useHashJump } from '../hooks/useHashJump'
+import { useOpeningHash } from '../hooks/useOpeningHash'
 import { usePageLightbox, typePageGalleries } from '../hooks/usePageLightbox'
 import SEO from '../components/SEO';
 import StructuredData from '../components/StructuredData';
@@ -227,25 +228,13 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
   // and A-Z sort), in page order.
   const { onImageClick, lightbox } = usePageLightbox(sortedLevelData, typePageGalleries);
 
-  // The first gallery on the page is above the fold, so it loads eagerly. Read
-  // from the sorted, filtered data so it follows the cycle, subtype and A-Z
-  // controls. Keyed by id rather than index because the list is two levels deep
-  // and each section only sees its own slice. An imageless first card is
-  // skipped (weapon-cores opens with one), and an all-imageless page yields
-  // undefined, which matches no collectible.
-  // Plain loops rather than flatMap/find: sortedLevelData is a union of the
-  // default and A-Z shapes (the latter carries _levelName/_locationName), and
-  // the array methods cannot resolve a call signature across that union. The
-  // loops only touch id and images, which both shapes share.
-  const priorityId = useMemo(() => {
-    for (const level of sortedLevelData) {
-      for (const loc of level.locations) {
-        for (const c of loc.collectibles) {
-          if (c.images?.length > 0) return c.id;
-        }
-      }
-    }
-  }, [sortedLevelData]);
+  // The gallery where the page opens loads eagerly, in the view the cycle, subtype and A-Z
+  // controls leave (typePriorityId), keyed by id since each section sees only its own slice.
+  const openingHash = useOpeningHash(`${category}/${typeName}`);
+  const priorityId = useMemo(
+    () => typePriorityId(sortedLevelData, slugMap, openingHash.slice(1)),
+    [sortedLevelData, slugMap, openingHash]
+  );
 
   // In A-Z mode the flat article cards drive the highlight as well as the
   // section wrappers; selector order preserves the original observe order.

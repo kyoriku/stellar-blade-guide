@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
   isCommentAnchor, levelAnchorName, levelCardId, levelLandingCards, levelPageAnchors,
-  levelSectionId, landingStart, typeCardIds, typeLandingCards, typeLevelId, typePageAnchors,
-  typeSectionId, walkthroughLandingSections, walkthroughPageAnchors,
+  levelPriorityId, levelSectionId, landingStart, typeCardIds, typeLandingCards, typeLevelId,
+  typePageAnchors, typePriorityId, typeSectionId, walkthroughLandingSections,
+  walkthroughPageAnchors, walkthroughPriorityIndex,
 } from './pageAnchors'
 
 // The ids the detail pages render and what a link to one shows on landing, which the hover
@@ -111,6 +112,34 @@ describe('what a level link names', () => {
   })
 })
 
+describe('the card whose gallery a level page loads first', () => {
+  // Xion with imageless cards opening and closing Safehouse, and a section closing the page.
+  const LEVEL = [
+    { location_name: 'Safehouse', collectibles: [card(890, 0), card(891), card(892, 0)] },
+    ...XION.slice(1),
+    { location_name: 'Burning Xion', collectibles: [card(1049, 0)] },
+  ]
+
+  it.each<[string, string | undefined, number | undefined]>([
+    ['no anchor: the first with images from the top', undefined, 891],
+    ['a section: its first card', 'main-gate', 987],
+    ['a card', 'collectible-1017', 1017],
+    ['an imageless card: the next with images', 'collectible-998', 999],
+    ["an imageless card closing a section: the next section's first", 'collectible-892', 987],
+    ['no card with images from where it lands', 'burning-xion', undefined],
+    ['an anchor that names nothing: the top, where the page opens', 'gwen-hair-salon', 891],
+    ['a comment: the last with images, above its thread', 'comment-5', 1042],
+    ['an escape decodes, as the page reads a hash', 'lyles%2Dgeneral-store', 997],
+  ])('%s', (_, anchor, expected) => {
+    expect(levelPriorityId(LEVEL, anchor)).toBe(expected)
+  })
+
+  it('has none on a page with no images', () => {
+    const imageless = [{ location_name: 'Nest', collectibles: [card(1, 0)] }]
+    expect(levelPriorityId(imageless, undefined)).toBeUndefined()
+  })
+})
+
 const doc = (id: number, title: string) => ({ ...card(id), title })
 
 // A type page in miniature, in page order: a title three times over, a one-card section, a
@@ -170,6 +199,36 @@ describe('the cards a type link shows on landing', () => {
   })
 })
 
+describe('the card whose gallery a type page loads first', () => {
+  const pageIds = typeCardIds(DOCS)
+
+  it.each<[string, string | undefined, number]>([
+    ['no anchor: the top', undefined, 102],
+    ['a level', 'xion', 914],
+    ['a section', 'xion-lyles-general-store', 997],
+    ['a card numbered over the whole page', 'supply-box-2', 917],
+    ['an anchor that names nothing: the top', 'xion-gwen', 102],
+    ['a comment: the last, above its thread', 'comment-5', 1061],
+  ])('%s', (_, anchor, expected) => {
+    expect(typePriorityId(DOCS, pageIds, anchor)).toBe(expected)
+  })
+
+  it("reads a filtered view by the whole page's card ids", () => {
+    // Without Eidos 7, the view's own numbering would make supply-box-2 the Nest one.
+    const view = DOCS.slice(1)
+    expect(typePriorityId(view, pageIds, 'supply-box-2')).toBe(917)
+    expect(typePriorityId(view, pageIds, 'eidos-7-silent-street')).toBe(914)
+  })
+
+  it('reads the A-Z view, where only the cards keep their ids', () => {
+    const cards = DOCS.flatMap(level => level.locations.flatMap(location => location.collectibles))
+    const az = [{ level_name: 'All', locations: [{ location_name: 'A\u2013Z',
+      collectibles: [...cards].sort((a, b) => a.title.localeCompare(b.title)) }] }]
+    expect(typePriorityId(az, pageIds, 'help-wanted')).toBe(916)
+    expect(typePriorityId(az, pageIds, 'xion-gwen-hair-salon')).toBe(102)
+  })
+})
+
 const section = (order: number, title?: string, images = 1) => ({ order, section_title: title, ...card(order, images) })
 
 // All Fish in miniature: sections without images, an untitled one and a Greek-only title, whose
@@ -223,5 +282,23 @@ describe('a comment anchor', () => {
     [undefined, false],
   ])('%s: %s', (anchor, expected) => {
     expect(isCommentAnchor(anchor)).toBe(expected)
+  })
+})
+
+describe('the section whose gallery a walkthrough loads first', () => {
+  it.each<[string, string | undefined, number]>([
+    ['no anchor: the first with images from the top', undefined, 2],
+    ['a section', 'halibut', 5],
+    ['a section without images: the next with', 'betta', 5],
+    ['the objectives, above every section: the top', 'objectives', 2],
+    ['a section the page lacks: the top', 'whale-shark', 2],
+    ['a comment: the last with images, above its thread', 'comment-5', 8],
+  ])('%s', (_, anchor, expected) => {
+    expect(FISH.content[walkthroughPriorityIndex(FISH.content, anchor)].order).toBe(expected)
+  })
+
+  it('has none when no section from where it lands has images', () => {
+    const content = [section(1, 'Goldfish'), section(2, 'Nikke DLC Catches', 0)]
+    expect(walkthroughPriorityIndex(content, 'nikke-dlc-catches')).toBe(-1)
   })
 })

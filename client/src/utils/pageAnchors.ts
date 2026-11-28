@@ -3,8 +3,9 @@ import { hashTarget } from './hashTarget'
 
 // The ids the detail pages render, and what a link to one shows on landing. The pages build
 // their ids with these builders and the hover warm (usePrefetch) resolves a link's anchor
-// through the same ones, so what a link warms can't drift from where it lands. The seed check
-// builds the level ids the same way (server/scripts/db/page_anchors.py).
+// through the same ones, so what a link warms can't drift from where it lands; the pages also
+// pick the gallery they load first through them. The seed check builds the level ids the same
+// way (server/scripts/db/page_anchors.py).
 
 /** A level page's section for one location. */
 export const levelSectionId = (locationName: string): string => slugifyPlace(locationName)
@@ -49,9 +50,14 @@ export function levelPageAnchors(locations: readonly LocationLike<{ id: number }
   return anchors
 }
 
-/** A type page's ids in its default view, in render order: levels, their sections, then cards. */
-export function typePageAnchors(levels: readonly LevelLike<TitledCard>[]): PageAnchor[] {
-  const cardIds = typeCardIds(levels)
+/**
+ * A type page's ids in render order: levels, their sections, then cards. A filtered or A-Z view
+ * passes the whole page's card ids.
+ */
+export function typePageAnchors(
+  levels: readonly LevelLike<TitledCard>[],
+  cardIds: ReadonlyMap<number, string> = typeCardIds(levels),
+): PageAnchor[] {
   const anchors: PageAnchor[] = []
   let start = 0
   for (const level of levels) {
@@ -117,6 +123,47 @@ export function typeLandingCards<C extends TitledCard>(
   return landingCards(cards, typePageAnchors(levels), anchor)
 }
 
+type WithImages = { images?: readonly unknown[] }
+const hasImages = (item: WithImages) => (item.images?.length ?? 0) > 0
+
+/**
+ * The card or section whose gallery a page loads first: the first with images from where a link
+ * with `anchor` lands (from the top when it names nothing the page renders), or the last with
+ * images for a comment, whose thread follows it. -1 when none has.
+ */
+function priorityIndex(
+  items: readonly WithImages[],
+  anchors: readonly PageAnchor[],
+  anchor?: string,
+): number {
+  if (isCommentAnchor(anchor)) {
+    return items.reduce((last, item, at) => (hasImages(item) ? at : last), -1)
+  }
+  const from = landingStart(anchors, anchor) ?? 0
+  return items.findIndex((item, at) => at >= from && hasImages(item))
+}
+
+/** The card whose gallery a level page loads first, eagerly (priorityIndex). */
+export function levelPriorityId(
+  locations: readonly LocationLike<{ id: number } & WithImages>[],
+  anchor?: string,
+): number | undefined {
+  const cards = locations.flatMap(location => location.collectibles)
+  const at = priorityIndex(cards, levelPageAnchors(locations), anchor)
+  return at < 0 ? undefined : cards[at].id
+}
+
+/** The same for the view a type page renders, with the whole page's card ids. */
+export function typePriorityId(
+  levels: readonly LevelLike<TitledCard & WithImages>[],
+  cardIds: ReadonlyMap<number, string>,
+  anchor?: string,
+): number | undefined {
+  const cards = levels.flatMap(level => level.locations.flatMap(location => location.collectibles))
+  const at = priorityIndex(cards, typePageAnchors(levels, cardIds), anchor)
+  return at < 0 ? undefined : cards[at].id
+}
+
 /**
  * What a level page renders under `id`, by the name it shows: a section's place or a card's
  * title, the first in render order, as getElementById finds it. Null when it renders nothing.
@@ -149,8 +196,15 @@ export function walkthroughLandingSections<S extends SectionLike>(
   walkthrough: { content: readonly S[] },
   anchor?: string,
 ): S[] {
-  const hasImages = (section: S) => (section.images?.length ?? 0) > 0
   if (isCommentAnchor(anchor)) return walkthrough.content.filter(hasImages).slice(-SECTIONS_IN_VIEW)
   const start = landingStart(walkthroughPageAnchors(walkthrough.content), anchor) ?? 0
   return walkthrough.content.slice(start).filter(hasImages).slice(0, SECTIONS_IN_VIEW)
+}
+
+/** The index of the section whose gallery a walkthrough loads first (priorityIndex), or -1. */
+export function walkthroughPriorityIndex(
+  sections: readonly SectionLike[],
+  anchor?: string,
+): number {
+  return priorityIndex(sections, walkthroughPageAnchors(sections), anchor)
 }

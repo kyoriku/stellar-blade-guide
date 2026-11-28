@@ -24,7 +24,7 @@ interface CollectibleSectionProps {
   collectibles: AnnotatedCollectible[];
   onImageClick?: ImageClickHandler;
   hideTypeBadge?: boolean;
-  /** Collectible whose gallery is above the fold — see ImageGallery's `priority`. */
+  /** The collectible whose gallery the page loads first (ImageGallery's `priority`). */
   priorityId?: number;
   isCompleted?: (id: number) => boolean;
   isToggling?: (id: number) => boolean;

@@ -11,7 +11,7 @@ interface WalkthroughContentProps {
   /** This section's index in the walkthrough, which names its gallery to the lightbox. */
   galleryKey: number;
   onImageClick: ImageClickHandler;
-  /** This section's gallery is above the fold — see ImageGallery's `priority`. */
+  /** Whether this section's gallery is the one the page loads first (ImageGallery's `priority`). */
   priority?: boolean;
 }
 

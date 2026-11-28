@@ -17,11 +17,12 @@ import { useProgress } from '../hooks/useProgress'
 import { useHandClearTip } from '../hooks/useHandClearTip'
 import { useActiveSection } from '../hooks/useActiveSection'
 import { useHashJump } from '../hooks/useHashJump'
+import { useOpeningHash } from '../hooks/useOpeningHash'
 import { usePageLightbox, levelPageGalleries } from '../hooks/usePageLightbox'
 import { ogImageUrl } from '../utils/image'
 import { scrollToCard } from '../utils/scrollToElement'
 import { hashTarget } from '../utils/hashTarget'
-import { levelAnchorName, levelSectionId } from '../utils/pageAnchors'
+import { levelAnchorName, levelPriorityId, levelSectionId } from '../utils/pageAnchors'
 import SEO from '../components/SEO';
 import StructuredData from '../components/StructuredData';
 import { SECTION_LABELS } from '../constants/sections'
@@ -148,16 +149,12 @@ function LevelDetailPage() {
   // The lightbox holds the cards this page shows (after its cycle filter), in page order.
   const { onImageClick, lightbox } = usePageLightbox(filteredLocationData, levelPageGalleries);
 
-  // The first gallery on the page is above the fold, so it loads eagerly. Keyed
-  // by id rather than index because the list is two levels deep and each
-  // section only sees its own slice. An imageless first card is skipped —
-  // ImageGallery renders nothing for one — and an all-imageless page yields
-  // undefined, which matches no collectible.
+  // The gallery where the page opens loads eagerly (levelPriorityId), keyed by id since each
+  // section sees only its own slice; undefined, when no card from there has images, matches none.
+  const openingHash = useOpeningHash(levelName);
   const priorityId = useMemo(
-    () => filteredLocationData
-      .flatMap(loc => loc.collectibles)
-      .find(c => c.images?.length > 0)?.id,
-    [filteredLocationData]
+    () => levelPriorityId(filteredLocationData, openingHash.slice(1)),
+    [filteredLocationData, openingHash]
   );
 
   const filteredTotal = useMemo(() =>

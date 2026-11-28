@@ -12,10 +12,11 @@ interface ImageGalleryProps {
   /** Called with galleryKey and the clicked thumbnail's position among the images shown. */
   onImageClick?: ImageClickHandler;
   /**
-   * This gallery is above the fold on arrival. Every image in it loads eagerly
-   * and paints at full opacity over its own skeleton; the first also gets
-   * fetchpriority="high". Opt-in per gallery, because callers render one
-   * gallery per item and only the first is worth prioritising.
+   * The gallery where the page opens (priorityIndex in utils/pageAnchors.ts).
+   * Every image in it loads eagerly and paints at full opacity over its own
+   * skeleton; the first also gets fetchpriority="high". Opt-in per gallery,
+   * because callers render one gallery per item and only that one is worth
+   * prioritizing.
    */
   priority?: boolean;
 }
