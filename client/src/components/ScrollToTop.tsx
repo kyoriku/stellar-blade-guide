@@ -14,7 +14,9 @@ function ScrollToTop() {
     // A replace on the page already open keeps the reader's place: a search pick of the page
     // itself, after Back to top, only drops the hash the router still held.
     if (last?.pathname === pathname && navigationType === NavigationType.Replace) return;
-    if (!hash) window.scrollTo(0, 0);
+    // A link to another page opens at its top, hash or not; useHashJump then lands on the hash.
+    const newPage = last !== null && last.pathname !== pathname && navigationType !== NavigationType.Pop;
+    if (!hash || newPage) window.scrollTo(0, 0);
   }, [pathname, hash, navigationType]);
 
   return null;

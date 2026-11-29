@@ -244,7 +244,13 @@ tunnels only for the run, and don't run a Claude Code task while they're open.
    would misread stops it at once; either way nothing runs, and it prints both
    commands above. After the confirmation, both seeders' `--check` stop the
    run before anything is written if a walkthrough is still marked `[VERIFY]`
-   or holds text deeper than search indexes, or an image path is still local.
+   or holds text deeper than search indexes, an image path is still local, or
+   a level link (`[[levels/<level>#<anchor>|...]]`) anywhere in the seed files
+   starts with a slash or names a level page, section, or card the site doesn't
+   render. Each such link is printed with its file, its entry or walkthrough,
+   and the closest id when there is one, then
+   `✗ N level links land on nothing (listed above)`: fix them, commit, and run
+   it again.
 5. When it ends, it reminds you to close both tunnels: Ctrl+C in each tab. You
    can close them as soon as it prints `Prod seed complete`, because the
    bucket-prune offer after that doesn't use them, unless you'll run the diff

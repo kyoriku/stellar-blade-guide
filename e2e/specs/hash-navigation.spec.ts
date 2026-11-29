@@ -292,8 +292,8 @@ test.describe('hash navigation', () => {
   });
 });
 
-// A comment's link lands it centred, where its thread centres it once loaded, with no scroll to
-// the top first: the thread's own scroll then has nothing left to move.
+// A link to a comment on the open page lands it centred, where its thread centres it, with no
+// scroll to the top first: the thread's own scroll then has nothing left to move.
 test.describe('comment links', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
   let fx: Fixtures;

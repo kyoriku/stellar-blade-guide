@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Bell } from 'lucide-react'
 import BusyLabel from './BusyLabel'
+import PrefetchableLink from './PrefetchableLink'
+import { commentsQuery } from '../hooks/useComments'
 import { useNotifications } from '../hooks/useNotifications'
+import { usePrefetch } from '../hooks/usePrefetch'
 import { useToast } from '../context/ToastContext'
 import { errorMessage } from '../services/api'
 import { focusLeftNowhere } from '../utils/focus'
@@ -28,6 +30,7 @@ interface NotificationBellProps {
 
 export default function NotificationBell({ open, onOpenChange }: NotificationBellProps) {
   const { items, unreadCount, markRead, markAllRead, markingAllRead } = useNotifications()
+  const { prefetchComments } = usePrefetch()
   const queryClient = useQueryClient()
   const { showToast } = useToast()
   // A Mark all read that landed, which the panel's live region reads out. Cleared before the
@@ -168,12 +171,15 @@ export default function NotificationBell({ open, onOpenChange }: NotificationBel
             <p className="px-4 py-6 text-sm text-gray-400 text-center">No notifications yet.</p>
           ) : (
             items.map(n => (
-              <Link
+              <PrefetchableLink
                 key={n.id}
                 to={n.url}
+                // With the page, so it opens on the comment at once.
+                onWarm={() => prefetchComments(n.content_type, n.content_id)}
                 onClick={() => {
                   // Refetch the thread so the linked reply is present (cache may be stale).
-                  void queryClient.invalidateQueries({ queryKey: ['comments', n.content_type, n.content_id] })
+                  const { queryKey } = commentsQuery(n.content_type, n.content_id)
+                  void queryClient.invalidateQueries({ queryKey })
                   markRead(n.id)
                   closePanel()
                 }}
@@ -188,7 +194,7 @@ export default function NotificationBell({ open, onOpenChange }: NotificationBel
                   <span className="text-cyan-400">{n.label}</span>
                 </span>
                 <div className="text-xs text-gray-500 mt-0.5">{timeAgo(n.created_at)}</div>
-              </Link>
+              </PrefetchableLink>
             ))
           )}
         </div>

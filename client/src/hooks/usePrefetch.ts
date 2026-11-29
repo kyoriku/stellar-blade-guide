@@ -1,11 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { api, type LevelWithLocations, type LocationWithCollectibles, type Walkthrough } from '../services/api'
-import { buildSlugMap } from '../utils/slugify'
-import { buildSrcSet, gallerySizes } from '../utils/image'
+import { WALKTHROUGHS, LEVELS, COLLECTIBLES, UPGRADES, COSMETICS } from '../constants/navigation'
+import {
+  WALKTHROUGH_IMAGES, LEVEL_IMAGES, COLLECTIBLE_IMAGES, UPGRADE_IMAGES, COSMETIC_IMAGES,
+} from '../constants/categoryImages'
+import type { SectionKey } from '../constants/sections'
+import { buildSrcSet, gallerySizes, INDEX_CARD_SIZES } from '../utils/image'
 import { loadedUrlCache } from '../utils/imageCache'
+import {
+  isCommentAnchor, levelLandingCards, typeLandingCards, walkthroughLandingSections,
+} from '../utils/pageAnchors'
+import { commentsQuery } from './useComments'
 
-const ABOVE_FOLD_PREFETCH_COUNT = 3;
-const WALKTHROUGH_ABOVE_FOLD_COUNT = 2;
 const prefetchedImageUrls = new Set<string>();
 // Held until each image settles so nothing can be collected mid-flight. The
 // load handler is the only writer to loadedUrlCache.
@@ -41,37 +47,34 @@ function warmImage(url: string, sizes: string) {
   inFlightImages.add(img);
 }
 
-function prefetchImage(anchor: string | undefined, collectibles: { id: number; title: string; images: { url: string; alt: string }[] }[]) {
-  let targets: typeof collectibles;
-  if (anchor) {
-    const slugMap = buildSlugMap(collectibles);
-    const match = collectibles.find(c => slugMap.get(c.id) === anchor);
-    if (!match) return;
-    targets = [match];
-  } else {
-    targets = collectibles.slice(0, ABOVE_FOLD_PREFETCH_COUNT);
-  }
-
-  for (const collectible of targets) {
-    if (!collectible.images.length) continue;
-    const sizes = gallerySizes(collectible.images);
-    for (const image of collectible.images) {
+// A card without images still counts toward the cards in view; it just has nothing to warm.
+function warmCards(cards: { images: { url: string; alt: string }[] }[]) {
+  for (const card of cards) {
+    if (!card.images.length) continue;
+    const sizes = gallerySizes(card.images);
+    for (const image of card.images) {
       warmImage(image.url, sizes);
     }
   }
 }
 
-function prefetchWalkthroughImages(walkthrough: Walkthrough) {
-  let sectionCount = 0;
-  for (const section of walkthrough.content) {
-    if (sectionCount >= WALKTHROUGH_ABOVE_FOLD_COUNT) break;
-    const sectionImages = section.images ?? [];
-    if (!sectionImages.length) continue;
-    const sizes = gallerySizes(sectionImages);
-    for (const image of sectionImages) {
+type IndexCards = { items: readonly { slug: string }[]; images: Record<string, string> }
+// Each index page's cards, as its config lists them (pages/*IndexPage.tsx).
+const INDEX_CARDS: Record<SectionKey, IndexCards> = {
+  walkthroughs: { items: WALKTHROUGHS, images: WALKTHROUGH_IMAGES },
+  levels: { items: LEVELS, images: LEVEL_IMAGES },
+  collectibles: { items: COLLECTIBLES, images: COLLECTIBLE_IMAGES },
+  upgrades: { items: UPGRADES, images: UPGRADE_IMAGES },
+  cosmetics: { items: COSMETICS, images: COSMETIC_IMAGES },
+}
+
+// Sections with images only, as walkthroughLandingSections gives them.
+function warmSections(sections: Walkthrough['content']) {
+  for (const section of sections) {
+    const sizes = gallerySizes(section.images);
+    for (const image of section.images) {
       warmImage(image.url, sizes);
     }
-    sectionCount++;
   }
 }
 
@@ -88,7 +91,8 @@ export function usePrefetch() {
       queryFn: () => api.getLevelCollectibles(levelName),
     })
     const data = queryClient.getQueryData<LocationWithCollectibles[]>(queryKey);
-    prefetchImage(anchor, data?.flatMap(loc => loc.collectibles) ?? []);
+    // What the link lands on: the section or card its anchor names, or the page's top.
+    if (data) warmCards(levelLandingCards(data, anchor));
   }
 
   const prefetchCollectiblesByType = async (typeName: string, category: string = 'collectibles', anchor?: string) => {
@@ -106,7 +110,7 @@ export function usePrefetch() {
       },
     })
     const data = queryClient.getQueryData<LevelWithLocations[]>(queryKey);
-    prefetchImage(anchor, data?.flatMap(level => level.locations.flatMap(loc => loc.collectibles)) ?? []);
+    if (data) warmCards(typeLandingCards(data, anchor));
   }
 
   const prefetchWalkthroughsByType = (type: string) => {
@@ -116,14 +120,29 @@ export function usePrefetch() {
     })
   }
 
-  const prefetchWalkthroughBySlug = async (type: string, slug: string) => {
+  const prefetchWalkthroughBySlug = async (type: string, slug: string, anchor?: string) => {
+    // A comment lands at the page's end, beside the previous and next links this list fills.
+    if (isCommentAnchor(anchor)) prefetchWalkthroughsByType(type);
     const queryKey = ['walkthrough', type, slug] as const;
     await queryClient.prefetchQuery({
       queryKey,
       queryFn: () => api.getWalkthroughBySlug(type, slug),
     })
     const data = queryClient.getQueryData<Walkthrough>(queryKey);
-    if (data) prefetchWalkthroughImages(data);
+    if (data) warmSections(walkthroughLandingSections(data, anchor));
+  }
+
+  // A thread, under the query CommentSection reads, for a link to one of its comments.
+  const prefetchComments = (contentType: string, contentId: number) => {
+    void queryClient.prefetchQuery(commentsQuery(contentType, contentId))
+  }
+
+  // An index page shows nothing but its cards, all near its top, so it loads every card's image.
+  const prefetchIndex = (section: SectionKey) => {
+    const { items, images } = INDEX_CARDS[section]
+    for (const { slug } of items) {
+      if (images[slug]) warmImage(images[slug], INDEX_CARD_SIZES)
+    }
   }
 
   return {
@@ -131,5 +150,7 @@ export function usePrefetch() {
     prefetchCollectiblesByType,
     prefetchWalkthroughsByType,
     prefetchWalkthroughBySlug,
+    prefetchComments,
+    prefetchIndex,
   }
 }

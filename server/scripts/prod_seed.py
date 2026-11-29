@@ -22,7 +22,8 @@ PROD_REDIS_URL point at SSH tunnels you open by hand first, one Mac tab each
 Before the typed confirmation, the run sends each a real query
 (scripts/db/check_connections.py) and stops, with nothing run, if either fails.
 After it, both seeders' --check read the seed files and stop the run before any
-write if a walkthrough is still marked [VERIFY] or an image path is still local.
+write if a walkthrough is still marked [VERIFY] or holds text deeper than
+search indexes, an image path is still local, or a level link lands on nothing.
 It ends by reminding you to close both tunnels with Ctrl+C in their tabs: while
 the Postgres one is open, anything on the Mac, every container included, can
 log in to prod Postgres without a password.

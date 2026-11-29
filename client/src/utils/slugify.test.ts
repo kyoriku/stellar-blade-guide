@@ -139,7 +139,9 @@ describe('sectionAnchor', () => {
   })
 })
 
-// Level and location section ids on the level and type pages.
+// Level and location section ids on the level and type pages. The seed check's slugify_place
+// (server/scripts/db/page_anchors.py) builds the same ids, and server/tests/test_page_anchors.py
+// pins the same cases.
 describe('slugifyPlace', () => {
   it('hyphenates spaces and keeps digits', () => {
     expect(slugifyPlace('Cargo Lift 121')).toBe('cargo-lift-121')
@@ -160,5 +162,19 @@ describe('slugifyPlace', () => {
 
   it('keeps an en dash, so the A-Z section id is unchanged', () => {
     expect(slugifyPlace('All-A\u2013Z')).toBe('all-a\u2013z')
+  })
+
+  it('turns a run of spaces and tabs into one hyphen', () => {
+    expect(slugifyPlace('Scrap  Plains\tWest')).toBe('scrap-plains-west')
+  })
+
+  it('counts a no-break space and a byte order mark as spaces', () => {
+    expect(slugifyPlace('Burning\u00a0Xion')).toBe('burning-xion')
+    expect(slugifyPlace('The\ufeffArk')).toBe('the-ark')
+  })
+
+  it('keeps an information separator and a next line, which JavaScript never counts as spaces', () => {
+    expect(slugifyPlace('A\u001cB')).toBe('a\u001cb')
+    expect(slugifyPlace('A\u0085B')).toBe('a\u0085b')
   })
 })

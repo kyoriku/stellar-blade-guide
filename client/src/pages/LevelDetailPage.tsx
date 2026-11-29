@@ -17,10 +17,12 @@ import { useProgress } from '../hooks/useProgress'
 import { useHandClearTip } from '../hooks/useHandClearTip'
 import { useActiveSection } from '../hooks/useActiveSection'
 import { useHashJump } from '../hooks/useHashJump'
+import { useOpeningHash } from '../hooks/useOpeningHash'
 import { usePageLightbox, levelPageGalleries } from '../hooks/usePageLightbox'
 import { ogImageUrl } from '../utils/image'
 import { scrollToCard } from '../utils/scrollToElement'
-import { slugifyPlace } from '../utils/slugify'
+import { hashTarget } from '../utils/hashTarget'
+import { levelAnchorName, levelPriorityId, levelSectionId } from '../utils/pageAnchors'
 import SEO from '../components/SEO';
 import StructuredData from '../components/StructuredData';
 import { SECTION_LABELS } from '../constants/sections'
@@ -32,6 +34,7 @@ import { descriptionPlainText } from '../utils/descriptionText'
 import { cycleLabel } from '../constants/cycleLabels'
 import { DEFAULT_FILTERS, offeredFilters, readFilters, rememberFilters } from '../utils/entryFilters'
 import { setTo } from '../utils/setTo'
+import { REVEAL_COPY } from '../constants/revealCopy'
 
 // A selected pill or an on toggle. Forced colours replace its tint, so there it gets a
 // 2px Highlight border, with a pixel less padding so its size doesn't change (the
@@ -109,16 +112,27 @@ function LevelDetailPage() {
   // the entry's filter. Chained, so each pass sees what the last one set.
   const [navFor, setNavFor] = useState(location);
   const [filtersFor, setFiltersFor] = useState(levelName);
+  const [revealNote, setRevealNote] = useState('');
   if (location !== navFor) {
     setNavFor(location);
     if (levelName !== filtersFor) {
       setFiltersFor(levelName);
       setActiveSection('');
     }
+    let note = '';
     if (levelName !== filtersFor || navigationType === NavigationType.Pop) {
       const { cycle } = readFilters(location.state, location.pathname);
       if (cycle !== cycleFilter) setCycleFilter(cycle);
+    } else {
+      // A link within the level shows the section or card it names, though the filter hides it.
+      const id = hashTarget(location.hash);
+      const name = levelAnchorName(locationData, id);
+      if (name !== null && levelAnchorName(filteredLocationData, id) === null) {
+        setCycleFilter('All');
+        note = REVEAL_COPY.shown(name);
+      }
     }
+    if (note !== revealNote) setRevealNote(note);
   } else if (locationData.length > 0) {
     // A cycle the loaded level doesn't offer goes back to All: one kept from before a
     // content change.
@@ -135,16 +149,12 @@ function LevelDetailPage() {
   // The lightbox holds the cards this page shows (after its cycle filter), in page order.
   const { onImageClick, lightbox } = usePageLightbox(filteredLocationData, levelPageGalleries);
 
-  // The first gallery on the page is above the fold, so it loads eagerly. Keyed
-  // by id rather than index because the list is two levels deep and each
-  // section only sees its own slice. An imageless first card is skipped —
-  // ImageGallery renders nothing for one — and an all-imageless page yields
-  // undefined, which matches no collectible.
+  // The gallery where the page opens loads eagerly (levelPriorityId), keyed by id since each
+  // section sees only its own slice; undefined, when no card from there has images, matches none.
+  const openingHash = useOpeningHash(levelName);
   const priorityId = useMemo(
-    () => filteredLocationData
-      .flatMap(loc => loc.collectibles)
-      .find(c => c.images?.length > 0)?.id,
-    [filteredLocationData]
+    () => levelPriorityId(filteredLocationData, openingHash.slice(1)),
+    [filteredLocationData, openingHash]
   );
 
   const filteredTotal = useMemo(() =>
@@ -153,14 +163,14 @@ function LevelDetailPage() {
     [filteredLocationData]);
 
   const firstSectionId = filteredLocationData.length > 0
-    ? `#${slugifyPlace(filteredLocationData[0].location_name)}`
+    ? `#${levelSectionId(filteredLocationData[0].location_name)}`
     : '#';
 
   const tocLinks = [{
     mainLink: firstSectionId,
     title: displayLevelName,
     subLinks: filteredLocationData.map(loc => ({
-      href: `#${slugifyPlace(loc.location_name)}`,
+      href: `#${levelSectionId(loc.location_name)}`,
       title: loc.location_name
     }))
   }];
@@ -279,6 +289,8 @@ function LevelDetailPage() {
 
   return (
     <div className="flex-1 bg-primary">
+      {/* Says when a link put the filter back to All, until the next navigation or pill press. */}
+      <span className="sr-only" aria-live="polite">{revealNote}</span>
       {seo}
       <StructuredData
         type="CollectionPage"
@@ -348,7 +360,7 @@ function LevelDetailPage() {
                     {['All', ...availableCycles].map(cycle => (
                       <button
                         key={cycle}
-                        onClick={() => setCycleFilter(cycle)}
+                        onClick={() => { setCycleFilter(cycle); setRevealNote(''); }}
                         // Says which pill is selected, which the tint alone can't.
                         aria-pressed={cycleFilter === cycle}
                         title={`Show ${cycle === 'All' ? 'all' : cycleLabel(cycle)} collectibles`}
@@ -379,9 +391,10 @@ function LevelDetailPage() {
               <MobileBackToTop onScrollToTop={resetActiveSection} />
             </div>
 
-            {/* Collectible sections, in the order usePageLightbox walks them (levelPageGalleries) */}
+            {/* Collectible sections, in the order usePageLightbox walks them (levelPageGalleries)
+                and levelPageAnchors lists their ids (utils/pageAnchors.ts) */}
             {filteredLocationData.map((location, index) => {
-              const sectionId = slugifyPlace(location.location_name);
+              const sectionId = levelSectionId(location.location_name);
 
               return (
                 <CollectibleSection

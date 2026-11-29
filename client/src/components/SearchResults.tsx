@@ -1,10 +1,12 @@
-import type { MouseEvent } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, parsePath, useLocation, useNavigate } from 'react-router-dom'
 import { Compass, Zap, Sparkles, BookOpen, Map, Layers, Book } from 'lucide-react'
 import type { SearchResponse } from '../services/api'
 import { errorMessage } from '../services/api'
 import { usePrefetch } from '../hooks/usePrefetch'
 import { isOpenAddress } from '../utils/openAddress'
+
+type Result = SearchResponse['results'][number]
 
 interface SearchResultsProps {
   query: string
@@ -30,18 +32,22 @@ const KIND_ICONS = {
   walkthrough_type: Book,
 } as const
 
+// How long the keyboard rests on a result before it warms: held arrow keys pass results faster.
+const SETTLE_MS = 150
+
 function parsePrefetchTarget(result: { kind: string; navigation_url: string }) {
   try {
     const [urlPart, anchor] = result.navigation_url.split('#')
     const parts = urlPart.split('/').filter(Boolean)
-    // A type page (/{category}/{slug}) warms the same query as its items, with no anchor.
+    // A type page (/{category}/{slug}) warms the same query as its items, with no anchor. An
+    // item or walkthrough result warms what its anchor lands on (utils/pageAnchors.ts).
     const isCollectibleKind = ['collectibles', 'upgrades', 'cosmetics', 'type'].includes(result.kind)
     if (isCollectibleKind && parts.length >= 2)
       return { kind: 'collectible' as const, category: parts[0], typeSlug: parts[1], anchor }
     if (result.kind === 'walkthrough_type' && parts.length >= 2)
       return { kind: 'walkthrough-category' as const, type: parts[1] }
     if (result.kind === 'walkthrough' && parts.length >= 3)
-      return { kind: 'walkthrough' as const, type: parts[1], slug: parts[2] }
+      return { kind: 'walkthrough' as const, type: parts[1], slug: parts[2], anchor }
     if (result.kind === 'level' && parts.length >= 2)
       return { kind: 'level' as const, levelSlug: parts[1] }
   } catch {
@@ -78,7 +84,7 @@ export function SearchResults({
     void navigate(url, { replace: true })
   }
 
-  const handleMouseEnter = (result: SearchResponse['results'][number]) => {
+  const warm = (result: Result) => {
     const target = parsePrefetchTarget(result)
     if (!target) return
     if (target.kind === 'walkthrough-category')
@@ -86,10 +92,24 @@ export function SearchResults({
     else if (target.kind === 'collectible')
       void prefetchCollectiblesByType(target.typeSlug, target.category, target.anchor)
     else if (target.kind === 'walkthrough')
-      void prefetchWalkthroughBySlug(target.type, target.slug)
+      void prefetchWalkthroughBySlug(target.type, target.slug, target.anchor)
     else if (target.kind === 'level')
       void prefetchLevel(target.levelSlug)
   }
+
+  // The result the keyboard is on: the one focus is in, or else the arrow keys' highlight.
+  const [focused, setFocused] = useState<Result | null>(null)
+  const highlighted = !isLoading && activeIndex >= 0 ? data?.results[activeIndex] : undefined
+  const resting = focused ?? highlighted
+  // The latest warm, for the effect below, which runs only when that result changes.
+  const warmRef = useRef(warm)
+  useEffect(() => { warmRef.current = warm })
+  // Warms the result the keyboard rests on, as a hover does; held keys warm only where they stop.
+  useEffect(() => {
+    if (!resting) return
+    const id = setTimeout(() => warmRef.current(resting), SETTLE_MS)
+    return () => clearTimeout(id)
+  }, [resting])
 
   // Trimmed, like the search itself (useSearch): "x " is one character, not two.
   if (query.trim().length < 2) {
@@ -160,7 +180,9 @@ export function SearchResults({
             // The row the arrow keys have reached, which the panel keeps in view.
             data-active={isActive || undefined}
             onClick={e => handleClick(e, result.navigation_url)}
-            onMouseEnter={() => handleMouseEnter(result)}
+            onMouseEnter={() => warm(result)}
+            onFocus={() => setFocused(result)}
+            onBlur={() => setFocused(null)}
             className={`group flex items-start gap-3 lg:px-4 py-3 transition-colors rounded-lg lg:mx-1 ${
               isActive ? 'bg-gray-800/70' : 'hover:bg-gray-800/50'
             }`}

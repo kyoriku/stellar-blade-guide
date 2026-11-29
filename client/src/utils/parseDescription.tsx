@@ -1,5 +1,6 @@
 import PrefetchableLink from "../components/PrefetchableLink";
 
+// wikilinks in server/scripts/db/page_anchors.py finds links by this split and match.
 export function parseDescription(text: string) {
   const parts = text.split(/(\[\[.*?\]\])/g);
   return parts.map((part, i) => {

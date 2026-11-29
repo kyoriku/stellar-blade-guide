@@ -9,9 +9,12 @@ interface MobileAccordionSectionProps {
   onToggle: () => void;
   onNavigate: () => void;
   prefetchItem: (slug: string) => void;
+  prefetchIndex: () => void;
 }
 
-function MobileAccordionSection({ section, isOpen, onToggle, onNavigate, prefetchItem }: MobileAccordionSectionProps) {
+function MobileAccordionSection({
+  section, isOpen, onToggle, onNavigate, prefetchItem, prefetchIndex,
+}: MobileAccordionSectionProps) {
   const { icon: Icon, label, basePath, items, itemActiveMatch, mobileMaxH } = section;
   const contentId = `mobile-nav-${label.toLowerCase()}`;
 
@@ -42,6 +45,8 @@ function MobileAccordionSection({ section, isOpen, onToggle, onNavigate, prefetc
           <Link
             to={basePath}
             onClick={onNavigate}
+            onMouseEnter={prefetchIndex}
+            onTouchStart={prefetchIndex}
             className="block py-3.5 px-8 rounded-lg font-semibold text-[15px] transition-all duration-200 min-h-[52px] flex items-center text-cyan-400 hover:bg-gray-800/40 hover:text-cyan-300 border-l-4 border-cyan-400/30 hover:border-cyan-400 bg-gray-800/20"
           >
             View all {label}

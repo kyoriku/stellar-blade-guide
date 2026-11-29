@@ -12,7 +12,8 @@ import { COLLECTIBLES, UPGRADES, COSMETICS } from '../constants/navigation'
 import { COLLECTIBLE_IMAGES, UPGRADE_IMAGES, COSMETIC_IMAGES } from '../constants/categoryImages'
 import { ArrowLeft, ChevronDown } from 'lucide-react'
 import { usePrefetch } from '../hooks/usePrefetch'
-import { slugifyTitle, buildSlugMap, slugifyPlace } from '../utils/slugify'
+import { slugifyTitle } from '../utils/slugify'
+import { typeCardIds, typeLevelId, typePriorityId, typeSectionId } from '../utils/pageAnchors'
 import { ogImageUrl } from '../utils/image'
 import { scrollToCard } from '../utils/scrollToElement'
 import { hashTarget } from '../utils/hashTarget'
@@ -20,6 +21,7 @@ import { useProgress } from '../hooks/useProgress'
 import { useHandClearTip } from '../hooks/useHandClearTip'
 import { useActiveSection } from '../hooks/useActiveSection'
 import { useHashJump } from '../hooks/useHashJump'
+import { useOpeningHash } from '../hooks/useOpeningHash'
 import { usePageLightbox, typePageGalleries } from '../hooks/usePageLightbox'
 import SEO from '../components/SEO';
 import StructuredData from '../components/StructuredData';
@@ -174,9 +176,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
 
   // Duplicate titles are numbered over the whole page, as search and usePrefetch number
   // them, so a card keeps its id under every filter.
-  const slugMap = useMemo(() => buildSlugMap(
-    levelData.flatMap(level => level.locations.flatMap(loc => loc.collectibles))
-  ), [levelData]);
+  const slugMap = useMemo(() => typeCardIds(levelData), [levelData]);
   const cardsBySlug = useMemo(() => new Map(
     levelData.flatMap(level => level.locations.flatMap(loc => loc.collectibles)).map(c => [slugMap.get(c.id)!, c])
   ), [levelData, slugMap]);
@@ -228,25 +228,13 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
   // and A-Z sort), in page order.
   const { onImageClick, lightbox } = usePageLightbox(sortedLevelData, typePageGalleries);
 
-  // The first gallery on the page is above the fold, so it loads eagerly. Read
-  // from the sorted, filtered data so it follows the cycle, subtype and A-Z
-  // controls. Keyed by id rather than index because the list is two levels deep
-  // and each section only sees its own slice. An imageless first card is
-  // skipped (weapon-cores opens with one), and an all-imageless page yields
-  // undefined, which matches no collectible.
-  // Plain loops rather than flatMap/find: sortedLevelData is a union of the
-  // default and A-Z shapes (the latter carries _levelName/_locationName), and
-  // the array methods cannot resolve a call signature across that union. The
-  // loops only touch id and images, which both shapes share.
-  const priorityId = useMemo(() => {
-    for (const level of sortedLevelData) {
-      for (const loc of level.locations) {
-        for (const c of loc.collectibles) {
-          if (c.images?.length > 0) return c.id;
-        }
-      }
-    }
-  }, [sortedLevelData]);
+  // The gallery where the page opens loads eagerly, in the view the cycle, subtype and A-Z
+  // controls leave (typePriorityId), keyed by id since each section sees only its own slice.
+  const openingHash = useOpeningHash(`${category}/${typeName}`);
+  const priorityId = useMemo(
+    () => typePriorityId(sortedLevelData, slugMap, openingHash.slice(1)),
+    [sortedLevelData, slugMap, openingHash]
+  );
 
   // In A-Z mode the flat article cards drive the highlight as well as the
   // section wrappers; selector order preserves the original observe order.
@@ -376,7 +364,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
   const activeLevelName = useMemo(() =>
     sortedLevelData.find(level =>
       level.locations.some(loc => {
-        const sectionId = slugifyPlace(`${level.level_name}-${loc.location_name}`);
+        const sectionId = typeSectionId(level.level_name, loc.location_name);
         return sectionId === activeSection;
       })
     )?.level_name || sortedLevelData[0]?.level_name,
@@ -398,13 +386,13 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
     }
 
     return sortedLevelData.map(level => {
-      const levelId = slugifyPlace(level.level_name);
+      const levelId = typeLevelId(level.level_name);
 
       return {
         mainLink: `#${levelId}`,
         title: level.level_name,
         subLinks: level.level_name === activeLevelName ? level.locations.map(loc => ({
-          href: `#${slugifyPlace(`${level.level_name}-${loc.location_name}`)}`,
+          href: `#${typeSectionId(level.level_name, loc.location_name)}`,
           title: loc.location_name
         })) : undefined
       };
@@ -425,14 +413,14 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
 
     // Check if this is a level link (e.g. #wasteland) vs a section link (e.g. #wasteland-scrap-yard)
     const matchedLevel = sortedLevelData.find(level => {
-      const levelId = slugifyPlace(level.level_name);
+      const levelId = typeLevelId(level.level_name);
       return levelId === targetId;
     });
 
     if (matchedLevel && matchedLevel.locations.length > 0) {
       // Clicked a level — set activeSection to its first location so sublinks open immediately
       const firstLoc = matchedLevel.locations[0];
-      const sectionId = slugifyPlace(`${matchedLevel.level_name}-${firstLoc.location_name}`);
+      const sectionId = typeSectionId(matchedLevel.level_name, firstLoc.location_name);
       setActiveSection(sectionId);
     } else {
       // Clicked a sublink — set directly
@@ -674,11 +662,12 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
             />
             <MobileBackToTop onScrollToTop={resetActiveSection} />
 
-            {/* Collectibles grouped by level (or flat A-Z), in the order usePageLightbox walks them (typePageGalleries) */}
+            {/* Collectibles grouped by level (or flat A-Z), in the order usePageLightbox walks them
+                (typePageGalleries) and typePageAnchors lists their ids (utils/pageAnchors.ts) */}
             {sortedLevelData.map((level, levelIndex) => (
-              <div key={level.level_id} id={slugifyPlace(level.level_name)} className="space-y-8 scroll-anchor">
+              <div key={level.level_id} id={typeLevelId(level.level_name)} className="space-y-8 scroll-anchor">
                 {level.locations.map((location, locationIndex) => {
-                  const sectionId = slugifyPlace(`${level.level_name}-${location.location_name}`);
+                  const sectionId = typeSectionId(level.level_name, location.location_name);
 
                   return (
                     <CollectibleSection

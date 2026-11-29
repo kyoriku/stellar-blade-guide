@@ -20,7 +20,7 @@ const SITE_STATS = {
 } as const;
 
 function HomePage() {
-  const { prefetchLevel, prefetchWalkthroughsByType } = usePrefetch()
+  const { prefetchLevel, prefetchWalkthroughsByType, prefetchIndex } = usePrefetch()
 
   return (
     <div className="flex-1 bg-primary">
@@ -124,6 +124,7 @@ function HomePage() {
             </div>
             <Link
               to="/levels"
+              onMouseEnter={() => prefetchIndex('levels')}
               className="group text-sm text-gray-300 hover:text-cyan-400 transition-colors flex items-center gap-1"
             >
               View all <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 group-hover:text-cyan-400 transition-all" />
@@ -175,6 +176,7 @@ function HomePage() {
               </div>
               <Link
                 to="/walkthroughs"
+                onMouseEnter={() => prefetchIndex('walkthroughs')}
                 className="group text-sm text-gray-300 hover:text-cyan-400 transition-colors flex items-center gap-1"
               >
                 View all <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 group-hover:text-cyan-400 transition-all" />

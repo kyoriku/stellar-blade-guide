@@ -1,6 +1,6 @@
 # Content seeding runbook
 
-Last updated: Oct 27, 2026
+Last updated: Nov 28, 2026
 
 ## Quick reference
 
@@ -82,8 +82,8 @@ The new devcontainer's database starts empty. Run `uv run scripts/db/seed_db.py`
 
 A change goes edit, dev, git, then prod, and only the prod steps (the diff and the prod seed) need the tunnels. Each step says where to run it.
 
-1. **Edit** `server/seed-data/collectibles/<level>/<location>.json`. Format rules, including paragraphs and lists, are in the seed-data README. New screenshots go in `client/public/assets/images/<Level>/<Location>/`, referenced as `/assets/images/…`.
-2. **Seed dev** (devcontainer, `server/`): `uv run scripts/db/seed_collectibles.py`. The counts should match your edit, since `Updated` counts only changed rows. Check the result on the dev site at `localhost:3000`.
+1. **Edit** `server/seed-data/collectibles/<level>/<location>.json`. Format rules, including paragraphs, lists, and links, are in the seed-data README. New screenshots go in `client/public/assets/images/<Level>/<Location>/`, referenced as `/assets/images/…`.
+2. **Seed dev** (devcontainer, `server/`): `uv run scripts/db/seed_collectibles.py`. The counts should match your edit, since `Updated` counts only changed rows. Check the result on the dev site at `localhost:3000`. Add `--check` to validate the files without writing anything: it refuses a local image path, or any level link in the seed files that lands on nothing, a walkthrough's link to a location you renamed included, as the prod seed's first checks do.
 3. **Run the image pipeline** (devcontainer, `server/`): `uv run scripts/dev_workflow.py collectibles`. It makes WebP variants of new images, uploads them to R2, swaps the local paths for R2 URLs and seeds dev again. If any screenshot in `client/public/assets/images/` is no longer referenced, it first lists it and asks you to type `prune`. That deletes the screenshot for good, since git doesn't hold it, so read the list: any other answer stops the run, and you can fix the JSON and run it again. Then it asks for `yes` before the upload and again before the swap, and skips either when there's nothing to do. Any other answer stops the run there, before the dev seed.
 4. **Commit** (Mac terminal, repo folder): commit the seed-data change on a branch, push it, merge the PR, then pull `main`:
     ```
@@ -111,7 +111,7 @@ A change goes edit, dev, git, then prod, and only the prod steps (the diff and t
 Walkthroughs follow the same ten steps, with these differences:
 
 - **Files:** `server/seed-data/walkthroughs/<category>/<n>-<name>.json`, where the DLC categories are `dlc/nier` and `dlc/nikke`. Screenshots go in `client/public/assets/images/Walkthroughs/<Mission_Type>/<Mission_Name>/`, except that each DLC keeps all its screenshots in one folder, `Walkthroughs/DLC/Nier_Automata/` or `Walkthroughs/DLC/Goddess_Of_Victory_Nikke/`.
-- **Dev seed:** `uv run scripts/db/seed_walkthroughs.py`. Add `--check` to validate the files without writing anything.
+- **Dev seed:** `uv run scripts/db/seed_walkthroughs.py`. Add `--check` to validate the files without writing anything: it refuses a `[VERIFY]` marker, text deeper than search indexes, a local image path, or any level link in the seed files that lands on nothing, as the prod seed's first checks do.
 - **Image pipeline:** `uv run scripts/dev_workflow.py walkthroughs`.
 - **Still run the diff** (step 7): the prod seed reseeds collectibles from disk too, so it should list no changes. The prod seed's `↻ Updated` lines show which walkthroughs changed.
 - **One prod seed covers both:** `prod_seed.py` always seeds collectibles and walkthroughs together. If both changed, do the dev steps for each, then seed prod once.
@@ -146,6 +146,8 @@ Most failures stop the run before anything is written or purged, and the run pri
 | A seed stops with entries it can't seed | A data error, such as an unknown level or type, or a missing field | Fix the listed entries and rerun. That seeder wrote nothing, but if it was the walkthrough step, the collectibles are already in prod and owed a purge: the rerun makes it, or `uv run scripts/prod_seed.py --purge-only` makes it first. |
 | `[FAILED] <step>` with a next command | A seeder, the cache clear or the purge failed | Run what it says: usually a rerun, or `uv run scripts/prod_seed.py --purge-only`. |
 | `[FAILED] Checking walkthrough files` with `still marked [VERIFY]` | A walkthrough still has a `[VERIFY]` marker. Dev seeds accept it; prod doesn't | Confirm or remove the marker, commit, then rerun. `uv run scripts/db/seed_walkthroughs.py --check` catches it before you commit. |
+| `[FAILED] Checking walkthrough files` with `level link lands on nothing` or `level links land on nothing` | A `[[levels/...]]` link in a walkthrough or a collectible's description names a level page, or a section or card on it, that the site doesn't render: a typo, a leading slash, or a location renamed since the link was written. The lines above name the file, the entry or walkthrough, the link, and the closest id when there is one. Dev seeds accept it; prod doesn't | Fix each link: a section is its location's name in lowercase with hyphens for spaces and no parentheses or apostrophes (`#gwen-hair-salon`), and a card is `#collectible-<id>` (the seed-data README has the rules). Commit, then rerun. Nothing was written. Either seeder's `--check` catches it before you commit. |
+| `[FAILED] Checking walkthrough files` with `the level links can't be checked` | A collectibles file isn't valid JSON. The level link check reads every seed file, to know each level page's sections and cards | Fix the file the line names, commit, then rerun. Nothing was written. |
 | `[INTERRUPTED] during <step>` | You pressed Ctrl+C mid-run, or the terminal closed | Run the command it prints: the seed again, or `--purge-only` if the seeding had finished. |
 | `[CRASHED] prod_seed.py stopped on an error of its own` | A fault in the script itself, not in a step | The run's log in `server/logs/seed/` has the traceback, and the lines before it show what ran. Run it again: its header says what's still owed a purge. |
 | `[FAILED] Checking collectible files` (or walkthrough files) with `still point at the local masters folder` | The URL swap never reached those entries, and their images would break on prod | Run the image pipeline (step 3: `uv run scripts/dev_workflow.py collectibles`, or `walkthroughs`), commit, then rerun. Nothing was written. `uv run scripts/db/seed_collectibles.py --check` (or `seed_walkthroughs.py --check`) catches it before you commit. |
@@ -157,10 +159,10 @@ Through the tunnel, Postgres doesn't check its password, so a stale one in `serv
 
 ## Where to look for more
 
-- `server/seed-data/README.md`: the content format, including paragraphs, lists and the id rules.
+- `server/seed-data/README.md`: the content format, including paragraphs, lists, links, and the id rules.
 - `server/scripts/images/PIPELINE.md`: the image pipeline and its Seeding prod section, in more detail. If the two docs disagree, the scripts decide.
 - `server/logs/seed/`: one log per prod run, named by its run id.
 - `server/logs/prune/`: one log per `prune_bucket.py` run that has something to prune, with every key it deleted. A prune that `prod_seed.py` started has the seed's run id in its name.
 - `CLAUDE.md` in the repo root (local, not committed): the conventions Claude Code follows.
 
-This reflects the pipeline as of late Oct 2026, including the seed reliability update.
+This reflects the pipeline as of late Nov 2026, including the seed reliability update and the level link check.

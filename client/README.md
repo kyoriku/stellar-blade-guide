@@ -58,8 +58,9 @@ src/
                      on level, type and walkthrough pages), usePrefetch, useFloatingControl,
                      useMenuButton (the menu button pattern, for any menu), useHashJump
                      (the jump to an address's hash on the three detail pages, once per
-                     navigation, with the focus it hands to the heading it lands on), and
-                     the useActiveSection scroll-spy
+                     navigation, with the focus it hands to the heading it lands on),
+                     useOpeningHash (the hash a detail page opened with, which places the
+                     gallery it loads first), and the useActiveSection scroll-spy
   context/           AuthContext (session + token lifecycle), ToastContext
   layouts/           RootLayout (scroll reset + navbar + the page App hands it + footer),
                      mounted through every navigation; a page that crashes shows the
@@ -78,12 +79,13 @@ src/
                      helpers (refresh lock, return path, OAuth errors), site
                      storage reads and writes that never throw, the typed
                      confirmation's match, each history entry's remembered
-                     filters, a page path's lowercase spelling, whether an
-                     address's path is printable text, whether a search pick
-                     is the address already open, and the pure logic
-                     behind a signed-out reader's checkmarks, the Progress
-                     page, its Manage progress card, the tip that points to
-                     it, and the admin page
+                     filters, the ids the detail pages render and what a
+                     link to one lands on, a page path's lowercase spelling,
+                     whether an address's path is printable text, whether a
+                     search pick is the address already open, and the pure
+                     logic behind a signed-out reader's checkmarks, the
+                     Progress page, its Manage progress card, the tip that
+                     points to it, and the admin page
 public/              robots.txt, ads.txt, static sitemap.xml, favicons;
                      assets/images/ is gitignored local source imagery (production serves
                      from Cloudflare R2 at img.stellarbladeguide.com)
@@ -101,11 +103,15 @@ An address whose path isn't printable text, such as one holding an encoded line 
 
 ## Images
 
-Content images are served from Cloudflare R2 (`img.stellarbladeguide.com`) as pre-generated WebP files, five sizes each: a responsive `srcSet` ladder (`GALLERY_WIDTHS = [640, 960, 1200, 1600]` in `utils/image.ts`) with `sizes` strings derived from the real rendered layout widths at each breakpoint, plus the full-size WebP the lightbox opens. The home hero's ladder adds 1,920 and 2,560 px. Variants use a filename suffix (`{name}-w960.webp`). `predictRenderedWidth()` predicts which ladder variant the browser will request, and `utils/imageCache.ts` keeps a set of already-loaded URLs so `ImageGallery` can skip skeleton states for images the prefetcher already warmed. Avatars are not on R2: an avatar set in Settings is re-hosted on Cloudinary, and an account created through Google or Discord starts with the provider's picture, if it has one. The server-side pipeline that produces and uploads the variants is documented in `../server/scripts/images/PIPELINE.md`.
+Content images are served from Cloudflare R2 (`img.stellarbladeguide.com`) as pre-generated WebP files, five sizes each: a responsive `srcSet` ladder (`GALLERY_WIDTHS = [640, 960, 1200, 1600]` in `utils/image.ts`) with `sizes` strings derived from the real rendered layout widths at each breakpoint, plus the full-size WebP the lightbox opens. The home hero's ladder adds 1,920 and 2,560 px. Variants use a filename suffix (`{name}-w960.webp`). `predictRenderedWidth()` predicts which ladder variant the browser will request, and `utils/imageCache.ts` keeps a set of already-loaded URLs so `ImageGallery` can skip skeleton states for images the prefetcher already warmed. A level, type, or walkthrough page loads one gallery eagerly, its first image at `fetchpriority="high"`: the first from the section, level, or card named by the hash the page opened with (`utils/pageAnchors.ts`), the first from the top when the hash names nothing there, or the last on the page for a comment's hash, since the thread follows it. A link within the open page doesn't move it, and every other gallery loads lazily. Avatars are not on R2: an avatar set in Settings is re-hosted on Cloudinary, and an account created through Google or Discord starts with the provider's picture, if it has one. The server-side pipeline that produces and uploads the variants is documented in `../server/scripts/images/PIPELINE.md`.
 
 ## Prefetching
 
-`usePrefetch` fires on hover from cards, nav menus, search results, type badges, Progress page rows, and next/previous links; on touch in the mobile nav; and on hover, touch, and focus from links inside collectible and walkthrough text (`PrefetchableLink`). It warms the TanStack Query cache using the same query keys as the real hooks. For a level, type, or walkthrough page it then warms the images of the first three collectibles (or of the walkthrough's first two sections with images) through a detached `<img>` carrying the gallery's own `srcset` and `sizes`, so the browser picks a candidate the same way it will for the gallery; each finished download is recorded in `utils/imageCache.ts`. Anchor links (for example from search results) warm only the target collectible's images, found with the same slug and dedup logic (`utils/slugify.ts`) the pages use.
+`usePrefetch` fires on hover from cards, nav menus, search results, type badges, Progress page rows, and next/previous links; on touch in the mobile nav; and on hover, touch, and focus from links inside collectible and walkthrough text and from the notification bell's links (`PrefetchableLink`). It warms the TanStack Query cache using the same query keys as the real hooks. For a level, type, or walkthrough page it then warms the images of the first three collectibles (or of the walkthrough's first three sections with images) through a detached `<img>` carrying the gallery's own `srcset` and `sizes`, so the browser picks a candidate the same way it will for the gallery; each finished download is recorded in `utils/imageCache.ts`. A link with an anchor, such as a search result, warms what it lands on instead, found through the id builders the pages render with (`utils/pageAnchors.ts`, over the slug and dedup logic in `utils/slugify.ts`): three cards from the section, level, or card it names on a level or type page, and three sections with images from the section it names on a walkthrough. An anchor that names nothing warms the page's top, since a link from another page then opens it there. A notification's link to a comment also warms the comment's thread (`commentsQuery` in `hooks/useComments.ts`), so the page opens on the comment at once; the thread follows the page's last card, so the link warms the last three cards, or a walkthrough's last three sections with images and the list behind its previous and next links.
+
+A search result also warms once the keyboard has rested on it for 150 ms, by the bar's arrow keys or by Tab, as a hovered one does, so held keys warm only the result they stop on.
+
+Hovering a "View all" link on the home page, or hovering or touching one in the mobile nav, warms the card images of the index page it opens, which are all that page loads.
 
 ## SEO and structured data
 

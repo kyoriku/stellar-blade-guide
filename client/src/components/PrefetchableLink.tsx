@@ -18,7 +18,7 @@ function parsePrefetchTarget(to: string) {
     return { kind: 'level' as const, levelName: name, anchor };
   }
   if (category === 'walkthroughs' && slug) {
-    return { kind: 'walkthrough' as const, walkthroughType: name, slug };
+    return { kind: 'walkthrough' as const, walkthroughType: name, slug, anchor };
   }
   return null;
 }
@@ -27,9 +27,12 @@ interface Props {
   to: string;
   className?: string;
   children: React.ReactNode;
+  onClick?: () => void;
+  /** More to warm with a link that leads to a page: the bell adds its comment's thread. */
+  onWarm?: () => void;
 }
 
-function PrefetchableLink({ to, className, children }: Props) {
+function PrefetchableLink({ to, className, children, onClick, onWarm }: Props) {
   const { prefetchCollectiblesByType, prefetchLevel, prefetchWalkthroughBySlug } = usePrefetch();
 
   const handleIntent = () => {
@@ -37,13 +40,15 @@ function PrefetchableLink({ to, className, children }: Props) {
     if (!target) return;
     if (target.kind === 'type') void prefetchCollectiblesByType(target.typeName, target.category, target.anchor);
     else if (target.kind === 'level') void prefetchLevel(target.levelName, target.anchor);
-    else void prefetchWalkthroughBySlug(target.walkthroughType, target.slug);
+    else void prefetchWalkthroughBySlug(target.walkthroughType, target.slug, target.anchor);
+    onWarm?.();
   };
 
   return (
     <Link
       to={to}
       className={className}
+      onClick={onClick}
       onMouseEnter={handleIntent}
       onTouchStart={handleIntent}
       onFocus={handleIntent}
