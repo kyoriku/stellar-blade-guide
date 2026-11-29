@@ -10,6 +10,7 @@ import { AuthProvider } from './context/AuthContext.tsx'
 import { ToastProvider } from './context/ToastContext.tsx'
 import { captureServerHead } from './utils/serverHead'
 import { lowercasePagePath } from './utils/lowercasePath'
+import { startEntry } from './utils/historyEntry'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -33,16 +34,12 @@ const queryClient = new QueryClient({
   },
 })
 
-// A first visit with capitals takes its lowercase path before the router reads it, as the
-// server's 301 gives it, so it still opens as the typed visit it is.
+// Before the router reads the entry: a visit's first entry gets an id, which the scroll memory
+// files its place under, and an address with capitals takes its lowercase path, as the server's
+// 301 gives it, so it still opens as the typed visit it is. Both go in the one write React
+// Router would make at start-up, which it then skips.
 const lowercase = lowercasePagePath(window.location.pathname);
-if (lowercase) {
-  try {
-    window.history.replaceState(window.history.state, '', lowercase + window.location.search + window.location.hash);
-  } catch {
-    // The router starts on the address as typed; RootLayout's redirect tries again.
-  }
-}
+startEntry(lowercase ? lowercase + window.location.search + window.location.hash : null);
 
 // Read the injected values before the strip below discards them — the
 // walkthrough detail skeleton reuses the real title instead of a placeholder.

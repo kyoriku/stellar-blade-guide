@@ -7,6 +7,7 @@ import Footer from '../components/Footer'
 import ErrorBoundary from '../components/ErrorBoundary'
 import { useAuth } from '../hooks/useAuth'
 import { useNotifications, NOTIFICATIONS_KEY } from '../hooks/useNotifications'
+import { markCrashed, useScrollMemory } from '../hooks/useScrollMemory'
 import { lowercasePagePath } from '../utils/lowercasePath'
 
 const NOTIF_STALE_MS = 30 * 1000
@@ -20,6 +21,7 @@ function RootLayout({ children }: { children: ReactNode }) {
   const location = useLocation()
   // A link inside the app to an address with capitals goes to its lowercase spelling first.
   const lowercase = lowercasePagePath(location.pathname)
+  useScrollMemory()
 
   // Keep the bell fresh on route changes (pairs with refetchOnWindowFocus +
   // refetchOnMount in the hook), staleness-guarded so rapid nav within the window
@@ -53,7 +55,7 @@ function RootLayout({ children }: { children: ReactNode }) {
           100svh needs no arithmetic. */}
       <div className="flex flex-1 flex-col max-lg:min-h-svh print:min-h-0 pt-(--nav-height) pb-16">
         {/* A page that crashes keeps the navbar and footer; the next navigation clears it. */}
-        <ErrorBoundary resetKey={location}>
+        <ErrorBoundary resetKey={location} onCatch={() => markCrashed(location)}>
           {lowercase
             ? <Navigate replace to={{ pathname: lowercase, search: location.search, hash: location.hash }} state={location.state as unknown} />
             : children}

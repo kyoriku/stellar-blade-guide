@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFixtures, type Fixtures } from '../helpers/db';
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
+import { cardsShow, scrollAndWait, settle } from '../helpers/scroll';
 import { oauthErrorNotice } from '../../client/src/utils/oauthError';
 import { STORAGE_COPY } from '../../client/src/constants/storageCopy';
 import { COLLECTIBLES, UPGRADES, COSMETICS } from '../../client/src/constants/navigation';
@@ -189,6 +190,26 @@ async function expectGuestTickHolds(page: Page) {
   await expect(toggle).toHaveAccessibleName('Mark as not found');
 }
 
+// The scroll memory keeps each entry's place in the tab's session storage: scrolling, a link and
+// Back, with each pause, top and commit that saves, must throw nothing (the crash guard checks)
+// when storage refuses it.
+async function scrollAndMoveAround(page: Page) {
+  await page.goto('/levels/eidos-7');
+  await cardsShow(page);
+  await settle(page);
+  for (const y of [1500, 0, 2000]) {
+    await scrollAndWait(page, y);
+    await page.waitForTimeout(400);
+  }
+  await page.locator('main a').filter({ hasText: /^Next/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Xion', exact: true })).toBeVisible();
+  await cardsShow(page);
+  await scrollAndWait(page, 800);
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'Eidos 7', exact: true })).toBeVisible();
+  await page.waitForTimeout(400);
+}
+
 test.beforeAll(() => {
   fx = readFixtures();
 });
@@ -221,12 +242,15 @@ test.afterEach(async ({ page }) => {
 test.describe('storage refused', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
-      Object.defineProperty(window, 'localStorage', {
-        configurable: true,
-        get() {
-          throw new DOMException('Access is denied for this document.', 'SecurityError');
-        },
-      });
+      // A browser that refuses site storage refuses the tab's session storage too.
+      for (const name of ['localStorage', 'sessionStorage']) {
+        Object.defineProperty(window, name, {
+          configurable: true,
+          get() {
+            throw new DOMException('Access is denied for this document.', 'SecurityError');
+          },
+        });
+      }
     });
   });
 
@@ -239,6 +263,10 @@ test.describe('storage refused', () => {
 
   test('a guide page renders signed out and a guest toggle holds in memory', async ({ page }) => {
     await expectGuestTickHolds(page);
+  });
+
+  test('scrolling, a link and Back throw nothing when no place can be kept', async ({ page }) => {
+    await scrollAndMoveAround(page);
   });
 
   test("a guest's checkmarks stay through moves within the site, until a reload", async ({ page }) => {
@@ -378,12 +406,19 @@ test.describe('storage refused', () => {
 test.describe('storage switched off', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
-      Object.defineProperty(window, 'localStorage', { configurable: true, get: () => null });
+      // Storage switched off takes the tab's session storage with it.
+      for (const name of ['localStorage', 'sessionStorage']) {
+        Object.defineProperty(window, name, { configurable: true, get: () => null });
+      }
     });
   });
 
   test('a guide page renders signed out and a guest toggle holds in memory', async ({ page }) => {
     await expectGuestTickHolds(page);
+  });
+
+  test('scrolling, a link and Back throw nothing when no place can be kept', async ({ page }) => {
+    await scrollAndMoveAround(page);
   });
 
   test("a guest's checkmark stays through a move to another page", async ({ page }) => {
@@ -448,6 +483,11 @@ test.describe('storage that refuses writes', () => {
   test.afterEach(async ({ page }) => {
     for (const user of users) await apiDeleteUser(page, user, ip);
     users = [];
+  });
+
+  test('scrolling, a link and Back throw nothing, and no place is kept', async ({ page }) => {
+    await scrollAndMoveAround(page);
+    expect(await page.evaluate(() => sessionStorage.getItem('sb_scroll'))).toBeNull();
   });
 
   test('a password sign-in lands on the home page, signed in', async ({ page, context }) => {

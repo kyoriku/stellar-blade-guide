@@ -16,6 +16,7 @@ import { useActiveSection } from '../hooks/useActiveSection'
 import { useHashJump } from '../hooks/useHashJump'
 import { useOpeningHash } from '../hooks/useOpeningHash'
 import { usePageLightbox, walkthroughGalleries } from '../hooks/usePageLightbox'
+import { usePageReady } from '../hooks/useScrollMemory'
 import { ogImageUrl } from '../utils/image'
 import { scrollToElement } from '../utils/scrollToElement'
 import { walkthroughTypeName } from '../utils/walkthroughTypeName'
@@ -55,7 +56,9 @@ function WalkthroughDetailPage() {
   }, [navError, isError, showToast]);
 
   // Once per navigation, when the walkthrough is on screen.
-  useHashJump(!!walkthrough && !isError, scrollToElement);
+  const ready = !!walkthrough && !isError;
+  useHashJump(ready, scrollToElement);
+  usePageReady(ready);
 
   // Places the gallery the page loads first (priorityIdx, set after the loading state's early return).
   const openingHash = useOpeningHash(`${type}/${slug}`);

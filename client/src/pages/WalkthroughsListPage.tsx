@@ -6,6 +6,7 @@ import ErrorPage from './ErrorPage';
 import { WALKTHROUGHS } from '../constants/navigation';
 import { WALKTHROUGH_IMAGES } from '../constants/categoryImages';
 import { usePrefetch } from '../hooks/usePrefetch';
+import { usePageReady } from '../hooks/useScrollMemory';
 import SEO from '../components/SEO';
 import StructuredData from '../components/StructuredData';
 import { thumbnailUrl, buildSrcSet, ogImageUrl } from '../utils/image';
@@ -19,6 +20,7 @@ export default function WalkthroughsListPage() {
 
   const isValidType = WALKTHROUGHS.some(w => w.slug === type);
   const { data: walkthroughs, isLoading, isError, error, refetch } = useWalkthroughsByType(type!, isValidType);
+  usePageReady(!isLoading && !isError);
 
   const displayType = walkthroughTypeName(type!);
   // Hand-written head copy when seo.json has it (Fishing); every other

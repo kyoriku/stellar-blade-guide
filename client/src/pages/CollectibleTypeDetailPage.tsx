@@ -23,6 +23,7 @@ import { useActiveSection } from '../hooks/useActiveSection'
 import { useHashJump } from '../hooks/useHashJump'
 import { useOpeningHash } from '../hooks/useOpeningHash'
 import { usePageLightbox, typePageGalleries } from '../hooks/usePageLightbox'
+import { usePageReady } from '../hooks/useScrollMemory'
 import SEO from '../components/SEO';
 import StructuredData from '../components/StructuredData';
 import { SECTION_LABELS } from '../constants/sections'
@@ -299,7 +300,9 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
   }, [location, cycleFilter, subtypeFilter, sortMode, revealFor]);
 
   // Once per navigation, when the cards are on screen.
-  useHashJump(levelData.length > 0 && !isError, scrollToCard);
+  const ready = levelData.length > 0 && !isError;
+  useHashJump(ready, scrollToCard);
+  usePageReady(ready);
 
   // Format type name for display
   const displayTypeName = typeName

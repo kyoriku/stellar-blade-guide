@@ -3,6 +3,7 @@ import { NavigationType, useLocation, useNavigationType, type Location } from 'r
 import { hashTarget } from '../utils/hashTarget'
 import { focusLeftNowhere } from '../utils/focus'
 import { isCommentId } from '../utils/pageAnchors'
+import { noteJump } from './useScrollMemory'
 
 // The heading a link's target is named by: a card's title, a walkthrough section's, or a level or
 // type page section's "Level · Location" (a type page's level shows it on its first section).
@@ -40,9 +41,11 @@ export function useHashJump(ready: boolean, jump: (el: HTMLElement) => void) {
     // A comment lands centred, where its thread centres it, so the thread's own scroll moves nothing.
     if (isCommentId(id)) {
       el.scrollIntoView({ behavior: 'instant', block: 'center' })
+      noteJump()
       return
     }
     jump(el)
+    noteJump()
     // A link or search result hands focus to what it landed on, as a fragment link does, when
     // focus is on that link or nowhere. Back, Forward and a typed address leave focus alone.
     if (navigationType !== NavigationType.Pop && (focusLeftNowhere() || isLinkTo(document.activeElement, location))) {

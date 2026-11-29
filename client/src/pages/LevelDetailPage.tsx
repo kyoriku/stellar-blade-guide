@@ -19,6 +19,7 @@ import { useActiveSection } from '../hooks/useActiveSection'
 import { useHashJump } from '../hooks/useHashJump'
 import { useOpeningHash } from '../hooks/useOpeningHash'
 import { usePageLightbox, levelPageGalleries } from '../hooks/usePageLightbox'
+import { usePageReady } from '../hooks/useScrollMemory'
 import { ogImageUrl } from '../utils/image'
 import { scrollToCard } from '../utils/scrollToElement'
 import { hashTarget } from '../utils/hashTarget'
@@ -65,7 +66,9 @@ function LevelDetailPage() {
   }, [toggle, noteToggle])
 
   // Once per navigation, when the cards are on screen.
-  useHashJump(locationData.length > 0 && !isError, scrollToCard);
+  const ready = locationData.length > 0 && !isError;
+  useHashJump(ready, scrollToCard);
+  usePageReady(ready);
 
   const displayLevelName = levelName?.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) || '';
 
