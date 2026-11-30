@@ -195,13 +195,13 @@ test.describe('where a link with a hash lands', () => {
     expect((await appScrolls(page)).slice(before)).toEqual([landing]);
   });
 
-  test("Back to another page's anchor where the reader's place was saved makes no jump of the app's", async ({ page }) => {
+  test("Back to another page's anchor where the reader's place was saved returns to that place", async ({ page }) => {
     await spyOnAppScrolls(page);
     await page.goto('/levels/xion#gwen-hair-salon');
     await expectLanded(page, 'gwen-hair-salon');
     // Past the quiet after a load, the reader scrolls on, and the pause saves the place.
     await page.waitForTimeout(400);
-    await page.evaluate(() => window.scrollTo(0, window.scrollY + 1500));
+    const place = await page.evaluate(() => { window.scrollTo(0, window.scrollY + 1500); return window.scrollY; });
     await page.waitForTimeout(400);
     await press(page.locator('a').filter({ hasText: /^Next/ }));
     await expect(h1(page)).toHaveText('Wasteland');
@@ -209,8 +209,11 @@ test.describe('where a link with a hash lands', () => {
 
     await page.goBack();
     await expect.poll(() => page.evaluate(() => location.hash)).toBe('#gwen-hair-salon');
+    // The saved place wins over the hash: Chromium lands on the section, and the app's one scroll
+    // takes the reader back; no jump to the section, no scroll to the top.
+    await expect.poll(() => scrollY(page)).toBe(place);
     await page.waitForTimeout(600);
-    // The saved place wins over the hash: the app neither jumps to the section nor scrolls to the top.
-    expect((await appScrolls(page)).slice(before)).toEqual([]);
+    expect(await scrollY(page)).toBe(place);
+    expect((await appScrolls(page)).slice(before)).toEqual([place]);
   });
 });

@@ -291,7 +291,7 @@ test.describe('hash navigation', () => {
     expect(await takeAppScrolls(page), 'one jump, to the first card').toEqual([await landingOf(page, source)]);
   });
 
-  test("Back to the first entry, where the reader's place was saved, makes no jump of the app's", async ({ page }) => {
+  test("Back to the first entry, where the reader's place was saved, returns to that place", async ({ page }) => {
     await spyOnAppScrolls(page);
     await page.goto(TYPE);
     const [source, target] = await twoReachableCards(page);
@@ -300,7 +300,7 @@ test.describe('hash navigation', () => {
     await expectJumpedTo(page, source);
     // Past the quiet after a load, the reader scrolls on, and the pause saves the place.
     await page.waitForTimeout(400);
-    await page.evaluate(() => window.scrollTo(0, window.scrollY + 600));
+    const place = await page.evaluate(() => { window.scrollTo(0, window.scrollY + 600); return window.scrollY; });
     await page.waitForTimeout(400);
     await takeAppScrolls(page);
 
@@ -312,7 +312,9 @@ test.describe('hash navigation', () => {
     await page.goBack();
     await expect.poll(() => page.evaluate(() => decodeURIComponent(location.hash.slice(1)))).toBe(source);
     await settle(page);
-    expect(await takeAppScrolls(page), 'no jump: the saved place wins over the hash').toEqual([]);
+    // Chromium lands on the card; the app's one scroll takes the reader back to their place.
+    expect(await takeAppScrolls(page), 'no jump to the card: the saved place wins').toEqual([place]);
+    expect(await page.evaluate(() => window.scrollY)).toBe(place);
   });
 });
 

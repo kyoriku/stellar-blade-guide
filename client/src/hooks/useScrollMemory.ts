@@ -32,6 +32,8 @@ const FOLLOW_MS = 5000
 const GUARD_TAIL_MS = 300
 // How late a scroll begun before a landing can reach the page (a busy main thread holds it).
 const LATE_INPUT_MS = 1000
+// How long after a Back or Forward Chromium's landing on the hash is waited for.
+const FRAGMENT_WAIT_MS = 300
 /** A signed-in reader's progress can wrap the found line: the restore waits this long for it. */
 export const PROGRESS_WAIT_MS = 1500
 /** A comment thread, or the walkthrough's Previous and Next, below the content: waited for this long. */
@@ -108,6 +110,14 @@ let noteWhenSettled = false
 let silentUntilInput = false
 // Where a touch began, so a tap's drift isn't taken for a drag.
 let touchFrom: { x: number; y: number } | null = null
+// When the reader last gave input that can scroll, on events' clock.
+let scrolledAt = -Infinity
+// The Navigation API's word that the navigation now under way is a Back or Forward, and whether
+// this document has had one: only its first can land on the hash in Chromium.
+let traversing = false
+let traversedBefore = false
+// The correction of Chromium's landing on the hash still to come; anything else ends it.
+let fragmentFix: object | null = null
 // The last Back or Forward's start.
 let popAt = 0
 // Each navigation's word on whether it goes back to a saved place, decided at its first commit.
@@ -341,7 +351,10 @@ function arrive(location: Location, type: NavigationType): void {
   stopGuard()
   endRestore()
   landing = null
+  fragmentFix = null
   silentUntilInput = false
+  const traversal = type === NavigationType.Pop && traversing
+  traversing = false
   onScreen = entryFor(location)
   place = null
   dirty = false
@@ -357,11 +370,46 @@ function arrive(location: Location, type: NavigationType): void {
   // A first load (a reload, a rebuilt Back or Forward, a restored tab), or a Back or Forward whose
   // content left memory. A cached Back or Forward is the browser's to restore.
   const firstLoad = leaving === null
-  const at = restoredFor(location, type) && (firstLoad || !isReady()) ? savedAt(onScreen) : null
+  const restoring = restoredFor(location, type)
+  const at = restoring && (firstLoad || !isReady()) ? savedAt(onScreen) : null
   if (at) {
     restore = { location, at, start: firstLoad ? 0 : popAt, firstLoad, readyAt: null, observer: null, timer: undefined }
     tryLand()
+  } else if (restoring && traversal && !traversedBefore && hashTarget(location.hash) !== null) {
+    const saved = savedAt(onScreen)
+    if (saved) correctFragment(location, saved, popAt)
   }
+  if (traversal) traversedBefore = true
+}
+
+// Chromium's case: the first Back or Forward within a document after its load lands a #hash entry
+// on its anchor, not on the entry's place, which Firefox and WebKit restore. Put right at the first
+// frame, or on the first scroll that lands on the anchor within FRAGMENT_WAIT_MS; never once the
+// reader has scrolled or the app has jumped, and never where the place is the anchor's landing. A
+// link to the hash already in the address isn't a Back or Forward: the Navigation API tells them
+// apart, and a browser without it restores the place itself.
+function correctFragment(location: Location, at: At, start: number): void {
+  const fix = {}
+  fragmentFix = fix
+  // True once settled: put right, given up, or moved on.
+  const settle = (): boolean => {
+    if (fragmentFix !== fix || onScreen?.location !== location || scrolledAt >= start) return true
+    const landing = fragmentY()
+    if (landing === null || Math.abs(window.scrollY - Math.min(landing, maxScroll())) > 1) return false
+    const y = targetY(at)
+    if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y)
+    fragmentFix = null
+    return true
+  }
+  requestAnimationFrame(() => safely(() => {
+    if (settle()) return
+    const until = performance.now() + FRAGMENT_WAIT_MS
+    const onScrolled = () => safely(() => {
+      if (performance.now() > until || settle()) window.removeEventListener('scroll', onScrolled)
+    })
+    window.addEventListener('scroll', onScrolled, { passive: true })
+    window.setTimeout(() => window.removeEventListener('scroll', onScrolled), FRAGMENT_WAIT_MS)
+  }))
 }
 
 function readyChanged(): void {
@@ -429,6 +477,7 @@ function onInput(e: Event): void {
   }
   if (guard && endsGuard(input, guard.start)) stopGuard()
   if (silentUntilInput && endsGuard(input, 0)) silentUntilInput = false
+  if (cancelsRestore(input, -Infinity, scrollbarX)) scrolledAt = input.timeStamp
 }
 
 /**
@@ -459,6 +508,7 @@ export function noteJump(): void {
   endRestore()
   stopGuard()
   landing = null
+  fragmentFix = null
   // The jump's scroll event comes first in the next frame.
   requestAnimationFrame(() => safely(() => {
     if (dirty) flush(true)
@@ -532,6 +582,11 @@ export function useScrollMemory(): void {
       flush(true)
     })
     const onLeave = () => safely(() => flush(true))
+    // Fires before popstate, with the navigation's type.
+    const navigation = (window as { navigation?: EventTarget }).navigation
+    const onNavigate = (e: Event) => safely(() => {
+      traversing = (e as Event & { navigationType?: string }).navigationType === 'traverse'
+    })
     const onVisibility = () => safely(() => {
       if (document.visibilityState !== 'hidden') return
       stopGuard()
@@ -542,6 +597,7 @@ export function useScrollMemory(): void {
     for (const type of inputs) window.addEventListener(type, pressed, { capture: true, passive: true })
     document.addEventListener('click', onClick, true)
     window.addEventListener('popstate', onPop, true)
+    navigation?.addEventListener('navigate', onNavigate)
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('pagehide', onLeave)
     return () => {
@@ -549,6 +605,7 @@ export function useScrollMemory(): void {
       for (const type of inputs) window.removeEventListener(type, pressed, { capture: true })
       document.removeEventListener('click', onClick, true)
       window.removeEventListener('popstate', onPop, true)
+      navigation?.removeEventListener('navigate', onNavigate)
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('pagehide', onLeave)
       // Unmounted (the root error page, or StrictMode's re-run in dev): the next mount starts anew.

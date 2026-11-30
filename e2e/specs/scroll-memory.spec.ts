@@ -863,6 +863,160 @@ async function actDuringLoad(page: Page, act: () => Promise<void>) {
   return Math.round(await page.evaluate(() => window.scrollY));
 }
 
+// Chromium lands the first Back or Forward within a document after its load on the entry's #hash,
+// where Firefox and WebKit restore the reader's place; the app puts it right.
+test.describe("Chrome's landing on the anchor", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  const sectionTop = (page: Page) => page.evaluate(() => {
+    const el = document.getElementById('parking-tower');
+    return el ? Math.round(el.getBoundingClientRect().top) : null;
+  });
+
+  async function leaveAnchoredEntry(page: Page) {
+    await page.goto(`${LEVEL}#parking-tower`);
+    await expect.poll(() => sectionTop(page)).toBe(97);
+    await settle(page);
+    await leaveAt(page, 6000);
+    await page.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>('main a')].find(a => a.textContent?.trim().startsWith('Next'))!.click());
+    await expect(heading(page, 'Xion')).toBeVisible();
+  }
+
+  test("Back to a #hash entry returns to the reader's place, not the anchor", async ({ page }) => {
+    await leaveAnchoredEntry(page);
+    await page.goBack();
+    await expect(heading(page, 'Eidos 7')).toBeVisible();
+    await landsAt(page, 6000);
+    await staysAt(page, 6000);
+  });
+
+  test('a place reached by the wheel before leaving is still put right on Back', async ({ page }) => {
+    await page.goto(`${LEVEL}#parking-tower`);
+    await expect.poll(() => sectionTop(page)).toBe(97);
+    await settle(page);
+    // The reader's own input, before the Back, counts for nothing then.
+    await page.mouse.move(640, 450);
+    await page.mouse.wheel(0, 1500);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(2000);
+    await page.waitForTimeout(500);
+    const place = await page.evaluate(() => window.scrollY);
+    const key = await entryKeyHere(page);
+    await expect.poll(() => savedY(page, key)).toBe(place);
+    await page.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>('main a')].find(a => a.textContent?.trim().startsWith('Next'))!.click());
+    await expect(heading(page, 'Xion')).toBeVisible();
+    await page.goBack();
+    await expect(heading(page, 'Eidos 7')).toBeVisible();
+    await landsAt(page, place);
+  });
+
+  test("an anchor near the page's end, where Chromium's landing stops at the bottom, is put right too", async ({ page }) => {
+    // Tall enough that the walkthrough's last sections land past the page's end.
+    await page.setViewportSize({ width: 1280, height: 1800 });
+    await openWalkthrough(page);
+    const id = await page.evaluate(() => {
+      const end = document.documentElement.scrollHeight - window.innerHeight;
+      const sections = [...document.querySelectorAll<HTMLElement>('div.walkthrough-content[id]')].reverse();
+      return sections.find(el => el.getBoundingClientRect().top + window.scrollY - 97 > end + 20)?.id ?? null;
+    });
+    expect(id, 'a section whose landing is past the end').not.toBeNull();
+    await page.goto('about:blank');
+    await page.goto(`${WALKTHROUGH}#${id}`);
+    await sectionsShow(page);
+    const atEnd = () => page.evaluate(() => Math.abs(window.scrollY - (document.documentElement.scrollHeight - window.innerHeight)) <= 1);
+    await expect.poll(atEnd).toBe(true);
+    await settle(page);
+    await leaveAt(page, 3000);
+    const title = await page.getByRole('heading', { level: 1 }).textContent();
+    await page.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>('main a')].find(a => a.textContent?.trim().startsWith('Next'))!.click());
+    // The next walkthrough on screen, so the Back below is a navigation of its own.
+    await expect(page.getByRole('heading', { level: 1 })).not.toHaveText(title!);
+    await sectionsShow(page);
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`${WALKTHROUGH}#${id}$`));
+    await landsAt(page, 3000);
+  });
+
+  test('a link to the address already open lands on its anchor, not back at the reader\'s place', async ({ page }) => {
+    await openLevel(page);
+    // A Contents jump gives the entry its hash without telling the router, so the link below
+    // brings the router a new location.
+    await page.locator('aside a[href="#parking-tower"]').click();
+    await expect.poll(() => sectionTop(page)).toBe(97);
+    await settle(page);
+    await leaveAt(page, 6000);
+    // A plain link to the same address, as the privacy policy's are: the browser replaces the
+    // entry and fires popstate, but it isn't a Back or Forward. Pressed for real and on screen, so
+    // nothing scrolls it into view: from a script's click the browser's landing comes before React
+    // commits, and is saved over the place.
+    await page.evaluate(() => {
+      const link = document.createElement('a');
+      link.href = '#parking-tower';
+      link.id = 'same-address';
+      link.textContent = 'Parking Tower';
+      link.style.cssText = 'position: fixed; top: 200px; left: 400px; z-index: 100; background: white';
+      document.body.append(link);
+    });
+    await page.locator('#same-address').click();
+    await expect.poll(() => sectionTop(page)).toBe(97);
+    await page.waitForTimeout(600);
+    expect(await sectionTop(page)).toBe(97);
+  });
+
+  test('with no Navigation API, a fragment link an earlier entry shares lands on its section', async ({ page }) => {
+    // As in Safari before 26.2: a fragment link's entry has no state, so it is filed under its
+    // address, which the same link followed earlier in the tab shares.
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'navigation', { configurable: true, value: undefined });
+    });
+    await page.goto('/privacy');
+    await settle(page);
+    const cookies = () => page.evaluate(() => Math.round(document.getElementById('cookies')!.getBoundingClientRect().top));
+    // The privacy policy's On this page links are plain fragment links.
+    const follow = () => page.evaluate(() => (document.querySelector('a[href="#cookies"]') as HTMLAnchorElement).click());
+    await follow();
+    await expect.poll(cookies).toBe(97);
+    await settle(page);
+    expect(await entryKeyHere(page)).toBe('e:/privacy#cookies');
+    await leaveAt(page, 1500);
+    await page.locator('footer').getByRole('link', { name: 'Privacy', exact: true }).click();
+    await expect(page).toHaveURL(/\/privacy$/);
+    await settle(page);
+    await follow();
+    await expect.poll(cookies).toBe(97);
+    await page.waitForTimeout(600);
+    expect(await cookies()).toBe(97);
+  });
+
+  test('after a later Back, which Chromium restores itself, a scroll onto the anchor stays there', async ({ page }) => {
+    await leaveAnchoredEntry(page);
+    await page.goBack();
+    await expect(heading(page, 'Eidos 7')).toBeVisible();
+    await landsAt(page, 6000);
+    await settle(page);
+    await page.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>('main a')].find(a => a.textContent?.trim().startsWith('Next'))!.click());
+    await expect(heading(page, 'Xion')).toBeVisible();
+    // Two frames into the next Back, a scroll the app sees no input for (a drag of an overlay
+    // scrollbar, find in page) reaches the anchor's landing: nothing waits to put it right.
+    await page.evaluate(() => addEventListener('popstate', () => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const el = document.getElementById('parking-tower')!;
+      window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - parseFloat(getComputedStyle(el).scrollMarginTop));
+    })), { once: true }));
+    await page.goBack();
+    await expect(heading(page, 'Eidos 7')).toBeVisible();
+    await page.waitForTimeout(600);
+    expect(await sectionTop(page)).toBe(97);
+  });
+
+  test('a scroll the reader begins as Back lands leaves the landing alone', async ({ page }) => {
+    await leaveAnchoredEntry(page);
+    // The reader's wheel as Back lands, before the first frame (a page's own event, which scrolls nothing).
+    await page.evaluate(() => addEventListener('popstate', () => dispatchEvent(new WheelEvent('wheel', { deltaY: 100 })), { once: true }));
+    await page.goBack();
+    await expect(heading(page, 'Eidos 7')).toBeVisible();
+    await page.waitForTimeout(600);
+    expect(await sectionTop(page), "Chromium's landing on the anchor stands").toBe(97);
+  });
+});
+
 test.describe('input before the restore', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
