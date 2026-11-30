@@ -4,6 +4,7 @@ import { MessageSquare } from 'lucide-react'
 import Comment from './Comment'
 import CommentForm from './CommentForm'
 import { useComments } from '../../hooks/useComments'
+import { useLateContent, LATE_WAIT_MS } from '../../hooks/useScrollMemory'
 
 interface CommentSectionProps {
   contentType: 'walkthrough' | 'collectible' | 'level'
@@ -37,6 +38,9 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
   const highlightedKey = useRef<string | null>(null)
   // Focus lands here after a delete, which takes its own Delete button with it.
   const headingRef = useRef<HTMLHeadingElement>(null)
+  // A restore whose place reaches the thread waits for it.
+  const sectionRef = useRef<HTMLElement>(null)
+  useLateContent(sectionRef, !isLoading, LATE_WAIT_MS)
 
   // Highlight on navigation to a #comment-<id> anchor — from the notification
   // bell/toast, or a directly-shared link. Waits for comments to render (the
@@ -65,7 +69,7 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
   const totalCount = comments.reduce((sum, c) => sum + 1 + (c.replies?.length ?? 0), 0)
 
   return (
-    <section className="my-8 pt-8 border-t border-gray-800">
+    <section ref={sectionRef} className="my-8 pt-8 border-t border-gray-800">
       {/* Header */}
       <div className="flex items-center gap-2 mb-4">
         <MessageSquare className="w-5 h-5 text-cyan-400" />

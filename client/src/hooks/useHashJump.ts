@@ -3,7 +3,7 @@ import { NavigationType, useLocation, useNavigationType, type Location } from 'r
 import { hashTarget } from '../utils/hashTarget'
 import { focusLeftNowhere } from '../utils/focus'
 import { isCommentId } from '../utils/pageAnchors'
-import { noteJump } from './useScrollMemory'
+import { noteJump, restoredFor } from './useScrollMemory'
 
 // The heading a link's target is named by: a card's title, a walkthrough section's, or a level or
 // type page section's "Level · Location" (a type page's level shows it on its first section).
@@ -34,6 +34,8 @@ export function useHashJump(ready: boolean, jump: (el: HTMLElement) => void) {
   useLayoutEffect(() => {
     if (!ready || jumpedFor.current === location) return
     jumpedFor.current = location
+    // A Back, Forward or reload to an entry with a saved place goes back there instead.
+    if (restoredFor(location, navigationType)) return
     const id = hashTarget(location.hash)
     if (id === null) return
     const el = document.getElementById(id)

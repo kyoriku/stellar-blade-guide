@@ -61,8 +61,9 @@ src/
                      navigation, with the focus it hands to the heading it lands on),
                      useOpeningHash (the hash a detail page opened with, which places the
                      gallery it loads first), useScrollMemory (each history entry's scroll
-                     place, kept in the tab's session storage, with usePageReady for pages
-                     that load), and the useActiveSection scroll-spy
+                     place, kept in the tab's session storage and restored where the browser
+                     can't, with usePageReady and useLateContent for pages that load), and
+                     the useActiveSection scroll-spy
   context/           AuthContext (session + token lifecycle), ToastContext
   layouts/           RootLayout (scroll reset + navbar + the page App hands it + footer),
                      mounted through every navigation; a page that crashes shows the

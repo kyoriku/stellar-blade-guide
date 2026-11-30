@@ -52,3 +52,34 @@ export async function recordHistoryCalls(page: Page) {
   });
   return () => page.evaluate(() => (window as unknown as { historyCalls: { method: string; state: unknown; url: string | null }[] }).historyCalls);
 }
+
+// Leaves for another site and comes back: Playwright's Chromium keeps no back-forward cache, so
+// the page is rebuilt from scratch, as after a long time away.
+export async function rebuild(page: Page) {
+  await page.goto('about:blank');
+  await page.goBack();
+}
+
+// The page sits at `y`, within a pixel.
+export const landsAt = (page: Page, y: number, message?: string) =>
+  expect.poll(() => page.evaluate((y) => Math.abs(window.scrollY - y) <= 1, y), { message, timeout: 10_000 }).toBe(true);
+
+// Scrolls to `y` and waits for the place to be saved there.
+export async function leaveAt(page: Page, y: number): Promise<string> {
+  expect(await scrollAndWait(page, y), `the page reaches ${y}`).toBe(y);
+  const key = await entryKeyHere(page);
+  await expect.poll(() => savedY(page, key)).toBe(y);
+  return key;
+}
+
+// A walkthrough whose sections are on screen.
+export const sectionsShow = (page: Page) => expect(page.locator('div.walkthrough-content[id]').first()).toBeVisible();
+
+// Changes the place saved for `key` to `y`, with no element, so only the app's restore can take
+// the page there: the browser's own restore goes back to where the page was left.
+export const fileInstead = (page: Page, key: string, y: number) => page.evaluate(({ key, y }) => {
+  const stored = JSON.parse(sessionStorage.getItem('sb_scroll')!) as { entries: Record<string, { y: number; a?: unknown }> };
+  stored.entries[key] = { ...stored.entries[key], y };
+  delete stored.entries[key].a;
+  sessionStorage.setItem('sb_scroll', JSON.stringify(stored));
+}, { key, y });

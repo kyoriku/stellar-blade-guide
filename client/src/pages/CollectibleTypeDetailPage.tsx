@@ -23,7 +23,7 @@ import { useActiveSection } from '../hooks/useActiveSection'
 import { useHashJump } from '../hooks/useHashJump'
 import { useOpeningHash } from '../hooks/useOpeningHash'
 import { usePageLightbox, typePageGalleries } from '../hooks/usePageLightbox'
-import { usePageReady } from '../hooks/useScrollMemory'
+import { usePageReady, useLateContent, PROGRESS_WAIT_MS } from '../hooks/useScrollMemory'
 import SEO from '../components/SEO';
 import StructuredData from '../components/StructuredData';
 import { SECTION_LABELS } from '../constants/sections'
@@ -78,7 +78,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
   const [subtypeFilter, setSubtypeFilter] = useReducer(setTo<string>, location, l => readFilters(l.state, l.pathname).subtype);
   const [sortMode, setSortMode] = useReducer(setTo<SortMode>, location, l => readFilters(l.state, l.pathname).sort);
   const { prefetchCollectiblesByType } = usePrefetch()
-  const { isCompleted, isToggling, toggle, completedIds } = useProgress()
+  const { isCompleted, isToggling, toggle, completedIds, isLoading: progressLoading } = useProgress()
   // Manage progress names a type by its slug, which this page's URL already is.
   const navTypes: readonly { slug: string; name: string }[] = category === 'upgrades' ? UPGRADES
     : category === 'cosmetics' ? COSMETICS
@@ -303,6 +303,8 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
   const ready = levelData.length > 0 && !isError;
   useHashJump(ready, scrollToCard);
   usePageReady(ready);
+  // A signed-in reader's progress can wrap the found line, so a restore waits for it, a little.
+  useLateContent(null, !progressLoading, PROGRESS_WAIT_MS);
 
   // Format type name for display
   const displayTypeName = typeName

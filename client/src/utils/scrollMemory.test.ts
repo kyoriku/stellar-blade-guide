@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { entryKey, placeFor, readPlaces, storedPlaces, withPlace, writePlaces, MAX_PLACES, MAX_STORED_LENGTH, SCROLL_KEY, type Place, type Places } from './scrollMemory'
+import {
+  cancelsRestore, endsGuard, entryKey, guardAction, placeFor, readPlaces, storedPlaces, withPlace, writePlaces,
+  MAX_PLACES, MAX_STORED_LENGTH, SCROLL_KEY, type InputLike, type Place, type Places,
+} from './scrollMemory'
 
 const place = (y: number, t: number, p = '/levels/eidos-7'): Place => ({ p, y, t })
 
@@ -170,5 +173,100 @@ describe('naming a history entry', () => {
     expect(entryKey('default', 'text', '', '/levels/eidos-7', '')).toBe('e:/levels/eidos-7')
     expect(entryKey('default', { idx: 0, sbEntry: '/levels/eidos-7#parking-tower' }, null, '/levels/eidos-7', '#parking-tower'))
       .toBe(entryKey('default', null, null, '/levels/eidos-7', '#parking-tower'))
+  })
+})
+
+describe('input that cancels a restore still to come', () => {
+  const at = (e: Partial<InputLike>): InputLike => ({ type: 'keydown', timeStamp: 500, ...e })
+  const cancels = (e: Partial<InputLike>) => cancelsRestore(at(e), 100, 1265)
+
+  it('is a wheel with a vertical move, a touch drag, a scroll key, a press on the scrollbar and the middle button', () => {
+    expect(cancels({ type: 'wheel', deltaY: 120 })).toBe(true)
+    expect(cancels({ type: 'wheel', deltaY: -3 })).toBe(true)
+    expect(cancels({ type: 'touchmove', moved: 40 })).toBe(true)
+    expect(cancels({ type: 'touchmove' })).toBe(true)
+    for (const key of ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']) expect(cancels({ key })).toBe(true)
+    expect(cancels({ type: 'pointerdown', button: 0, clientX: 1270 })).toBe(true)
+    expect(cancels({ type: 'pointerdown', button: 1, clientX: 600 })).toBe(true)
+  })
+
+  it("is no tap whose finger drifts a little", () => {
+    expect(cancels({ type: 'touchmove', moved: 6 })).toBe(false)
+    expect(cancels({ type: 'touchmove', moved: 10 })).toBe(false)
+    expect(cancels({ type: 'touchmove', moved: 11 })).toBe(true)
+  })
+
+  it('is never a tap, Tab, a press on the page, a sideways wheel or a key in a field', () => {
+    expect(cancels({ type: 'touchstart' })).toBe(false)
+    expect(cancels({ key: 'Tab' })).toBe(false)
+    expect(cancels({ key: 'Shift' })).toBe(false)
+    expect(cancels({ type: 'pointerdown', clientX: 600 })).toBe(false)
+    expect(cancels({ type: 'wheel', deltaY: 0, deltaX: 40 })).toBe(false)
+    expect(cancels({ key: 'ArrowDown', editable: true })).toBe(false)
+    expect(cancels({ key: ' ', editable: true })).toBe(false)
+  })
+
+  it('is no Space on a button, which presses it (Try Again), but Space on a link scrolls', () => {
+    expect(cancels({ key: ' ', control: true })).toBe(false)
+    expect(cancels({ key: 'ArrowDown', control: true })).toBe(true)
+    expect(cancels({ key: ' ', control: false })).toBe(true)
+  })
+
+  it('never counts input begun before the navigation', () => {
+    expect(cancelsRestore(at({ type: 'wheel', deltaY: 120, timeStamp: 99 }), 100, 1265)).toBe(false)
+  })
+})
+
+describe('input that ends the guard after a restore', () => {
+  const at = (e: Partial<InputLike>): InputLike => ({ type: 'keydown', timeStamp: 500, ...e })
+  const ends = (e: Partial<InputLike>) => endsGuard(at(e), 100)
+
+  it('is any press, key or touch of the reader', () => {
+    expect(ends({ type: 'pointerdown', button: 0 })).toBe(true)
+    expect(ends({ type: 'pointerdown', button: 2 })).toBe(true)
+    expect(ends({ key: 'Tab' })).toBe(true)
+    expect(ends({ key: 'Home' })).toBe(true)
+    expect(ends({ type: 'touchstart' })).toBe(true)
+    expect(ends({ type: 'wheel', deltaY: 10, deltaX: 2 })).toBe(true)
+  })
+
+  it('is never the press or chord that went Back, a lone modifier, a repeat or a sideways swipe', () => {
+    expect(ends({ type: 'pointerdown', button: 3 })).toBe(false)
+    expect(ends({ type: 'pointerdown', button: 4 })).toBe(false)
+    expect(ends({ key: 'ArrowLeft', altKey: true })).toBe(false)
+    expect(ends({ key: '[', metaKey: true })).toBe(false)
+    expect(ends({ key: 'BrowserBack' })).toBe(false)
+    expect(ends({ key: 'Shift' })).toBe(false)
+    expect(ends({ key: 'ArrowDown', repeat: true })).toBe(false)
+    expect(ends({ type: 'wheel', deltaY: 2, deltaX: 30 })).toBe(false)
+  })
+
+  it('never counts input begun before the navigation', () => {
+    expect(endsGuard(at({ type: 'pointerdown', button: 0, timeStamp: 50 }), 100)).toBe(false)
+  })
+})
+
+describe("the guard's answer to a scroll", () => {
+  it('keeps the place, within a pixel', () => {
+    expect(guardAction(3000, 3000, 9000)).toBe('keep')
+    expect(guardAction(3000.6, 3000, 9000)).toBe('keep')
+  })
+
+  it('puts it back after a move to the top or to the end of a page now shorter than the place', () => {
+    expect(guardAction(0, 3000, 9000)).toBe('reapply')
+    expect(guardAction(1203, 3000, 1203)).toBe('reapply')
+  })
+
+  it("puts it back after a move to the browser's own offset or the hash's landing", () => {
+    expect(guardAction(3200, 3000, 9000, [3200])).toBe('reapply')
+    expect(guardAction(814, 3000, 9000, [3200, 814])).toBe('reapply')
+    expect(guardAction(3000, 3000, 9000, [3200])).toBe('keep')
+    expect(guardAction(5000, 3000, 9000, [3200, 814])).toBe('stop')
+  })
+
+  it('stops for any other move', () => {
+    expect(guardAction(2976, 3000, 9000)).toBe('stop')
+    expect(guardAction(5000, 3000, 9000)).toBe('stop')
+    expect(guardAction(9000, 3000, 9000)).toBe('stop')
   })
 })

@@ -174,11 +174,12 @@ test.describe('where a link with a hash lands', () => {
     expect(await scrollY(page)).toBeGreaterThan(0);
   });
 
-  test("Back to another page's anchor jumps to it with no scroll to the top first", async ({ page }) => {
+  test("Back to another page's anchor with no saved place jumps to it with no scroll to the top first", async ({ page }) => {
     await spyOnAppScrolls(page);
     await page.goto('/levels/xion#gwen-hair-salon');
     await expectLanded(page, 'gwen-hair-salon');
-    await page.locator('a').filter({ hasText: /^Next/ }).click();
+    // Pressed with no scroll of Playwright's first, so the entry keeps no place of its own.
+    await press(page.locator('a').filter({ hasText: /^Next/ }));
     await expect(h1(page)).toHaveText('Wasteland');
     const before = (await appScrolls(page)).length;
 
@@ -192,5 +193,24 @@ test.describe('where a link with a hash lands', () => {
     // top would come first, in the same commit.
     await expect.poll(async () => (await appScrolls(page)).slice(before)).toContain(landing);
     expect((await appScrolls(page)).slice(before)).toEqual([landing]);
+  });
+
+  test("Back to another page's anchor where the reader's place was saved makes no jump of the app's", async ({ page }) => {
+    await spyOnAppScrolls(page);
+    await page.goto('/levels/xion#gwen-hair-salon');
+    await expectLanded(page, 'gwen-hair-salon');
+    // Past the quiet after a load, the reader scrolls on, and the pause saves the place.
+    await page.waitForTimeout(400);
+    await page.evaluate(() => window.scrollTo(0, window.scrollY + 1500));
+    await page.waitForTimeout(400);
+    await press(page.locator('a').filter({ hasText: /^Next/ }));
+    await expect(h1(page)).toHaveText('Wasteland');
+    const before = (await appScrolls(page)).length;
+
+    await page.goBack();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe('#gwen-hair-salon');
+    await page.waitForTimeout(600);
+    // The saved place wins over the hash: the app neither jumps to the section nor scrolls to the top.
+    expect((await appScrolls(page)).slice(before)).toEqual([]);
   });
 });

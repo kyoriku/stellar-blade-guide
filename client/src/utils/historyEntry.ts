@@ -24,16 +24,21 @@ export type HistoryLike = Pick<History, 'state' | 'replaceState'>
 
 // What the scroll memory names an entry with no id by (entryKey in utils/scrollMemory.ts): the
 // Navigation API's key, which a reload keeps, else the address. Stamped as the id, a typed
-// #fragment keeps its name through a reload.
+// #fragment keeps its name through a reload. Only a reload or a Back or Forward takes the address,
+// since a new visit to it is another entry, which must never find an older visit's place.
 function entryIdNow(url: string | null): string {
   try {
     const key = (window as { navigation?: { currentEntry?: { key?: string } | null } }).navigation?.currentEntry?.key
     if (key) return key
-    const address = url === null ? window.location : new URL(url, window.location.href)
-    return address.pathname + address.hash
+    const type = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type
+    if (type === 'reload' || type === 'back_forward') {
+      const address = url === null ? window.location : new URL(url, window.location.href)
+      return address.pathname + address.hash
+    }
   } catch {
-    return Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
+    // A new id below.
   }
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
 }
 
 /**

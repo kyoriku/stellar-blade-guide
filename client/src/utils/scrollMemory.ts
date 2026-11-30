@@ -102,3 +102,79 @@ export function entryKey(routerKey: string, state: unknown, navigationKey: strin
   if (typeof id === 'string' && id !== '') return `e:${id}`
   return `e:${navigationKey || pathname + hash}`
 }
+
+// What the restore (hooks/useScrollMemory.ts) reads of an input event, as tests build it.
+export interface InputLike {
+  type: string
+  timeStamp: number
+  deltaX?: number
+  deltaY?: number
+  key?: string
+  repeat?: boolean
+  altKey?: boolean
+  metaKey?: boolean
+  button?: number
+  clientX?: number
+  // How far a touch has moved from where it began.
+  moved?: number
+  // A text field, select or editable element has the key.
+  editable?: boolean
+  // A button has it, where Space presses instead of scrolling (a link takes only Enter).
+  control?: boolean
+}
+
+// A tap's finger drifts a little; past this many pixels the touch is a drag.
+const TOUCH_SLOP = 10
+
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
+
+/**
+ * Whether input cancels a restore still to come: input that can scroll (a wheel, a touch drag,
+ * a scroll key outside a field, a press on the scrollbar, the middle button's autoscroll), begun
+ * after the navigation started. A tap, Tab or a press on a control such as Try Again doesn't.
+ */
+export function cancelsRestore(e: InputLike, navigationStart: number, scrollbarX: number): boolean {
+  if (e.timeStamp < navigationStart) return false
+  switch (e.type) {
+    case 'wheel': return (e.deltaY ?? 0) !== 0
+    case 'touchmove': return (e.moved ?? Infinity) > TOUCH_SLOP
+    case 'keydown': return !e.editable && SCROLL_KEYS.has(e.key ?? '') && !(e.key === ' ' && e.control)
+    case 'pointerdown': return e.button === 1 || (e.clientX ?? 0) >= scrollbarX
+    default: return false
+  }
+}
+
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'Fn'])
+const isHistoryKey = (e: InputLike) =>
+  (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) ||
+  (e.metaKey && ['[', ']', 'ArrowLeft', 'ArrowRight'].includes(e.key ?? '')) ||
+  e.key === 'BrowserBack' || e.key === 'BrowserForward'
+
+/**
+ * Whether input ends the guard after a restore: any press, key or touch of the reader's begun
+ * after the navigation started, never the one that went Back (the mouse's Back button, a history
+ * key chord), a lone modifier, a held key's repeats or a sideways swipe.
+ */
+export function endsGuard(e: InputLike, navigationStart: number): boolean {
+  if (e.timeStamp < navigationStart) return false
+  switch (e.type) {
+    case 'wheel': return Math.abs(e.deltaY ?? 0) > Math.abs(e.deltaX ?? 0)
+    case 'keydown': return !e.repeat && !MODIFIER_KEYS.has(e.key ?? '') && !isHistoryKey(e)
+    case 'pointerdown': return e.button !== 3 && e.button !== 4
+    case 'touchstart': return true
+    default: return false
+  }
+}
+
+/**
+ * The guard's answer to a scroll after a restore landed at `y`: keep it there, put it back after a
+ * late move of the browser's (to the top, to the end of a page now shorter than the place, or to
+ * one of `browsers`: its own raw offset, or the hash's landing), or stop for any other move
+ * (scroll anchoring, a scrollbar drag).
+ */
+export function guardAction(at: number, y: number, max: number, browsers: readonly number[] = []): 'keep' | 'reapply' | 'stop' {
+  const near = (v: number) => Math.abs(at - v) <= 1
+  if (near(y)) return 'keep'
+  if (at <= 1 || (max < y - 1 && near(max)) || browsers.some(near)) return 'reapply'
+  return 'stop'
+}

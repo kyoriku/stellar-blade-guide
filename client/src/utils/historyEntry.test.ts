@@ -68,14 +68,29 @@ describe('the start-up write', () => {
     expect((history.state as Record<string, unknown>)[ENTRY_ID]).toBe('nav-1')
   })
 
-  it('uses the address as the id with no Navigation API, the lowercase one when it rewrites it', () => {
+  it('uses the address as the id on a reload with no Navigation API, the lowercase one when it rewrites it', () => {
     vi.stubGlobal('window', { location: new URL('https://example.com/Levels/Eidos-7#parking-tower') })
+    vi.stubGlobal('performance', { getEntriesByType: () => [{ type: 'reload' }] })
     const plain = fakeHistory(null)
     startEntry(null, plain.history)
     expect((plain.history.state as Record<string, unknown>)[ENTRY_ID]).toBe('/Levels/Eidos-7#parking-tower')
     const rewritten = fakeHistory(null)
     startEntry('/levels/eidos-7#parking-tower', rewritten.history)
     expect((rewritten.history.state as Record<string, unknown>)[ENTRY_ID]).toBe('/levels/eidos-7#parking-tower')
+  })
+
+  it('takes the address on a Back or Forward, never on a new visit, with no Navigation API', () => {
+    vi.stubGlobal('window', { location: new URL('https://example.com/levels/eidos-7#parking-tower') })
+    vi.stubGlobal('performance', { getEntriesByType: () => [{ type: 'back_forward' }] })
+    const back = fakeHistory(null)
+    startEntry(null, back.history)
+    expect((back.history.state as Record<string, unknown>)[ENTRY_ID]).toBe('/levels/eidos-7#parking-tower')
+    vi.stubGlobal('performance', { getEntriesByType: () => [{ type: 'navigate' }] })
+    const visit = fakeHistory(null)
+    startEntry(null, visit.history)
+    const id = (visit.history.state as Record<string, unknown>)[ENTRY_ID]
+    expect(typeof id).toBe('string')
+    expect(id).not.toBe('/levels/eidos-7#parking-tower')
   })
 
   it('gives each visit its own id', () => {

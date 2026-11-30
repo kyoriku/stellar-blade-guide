@@ -1,7 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
-import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
+import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
+import { readFixtures } from '../helpers/db';
 import { holdRoute } from '../helpers/route';
-import { cardsShow, entryKeyHere, recordHistoryCalls, savedPlaces, savedY, scrollAndWait, settle } from '../helpers/scroll';
+import { cardsShow, entryKeyHere, fileInstead, landsAt, leaveAt, rebuild, recordHistoryCalls, savedPlaces, savedY, scrollAndWait, sectionsShow, settle } from '../helpers/scroll';
 
 // The scroll memory keeps each history entry's place in the tab's session storage, filed under
 // the entry: React Router's key, or an id the visit's first entry gets in the one history call a
@@ -365,9 +366,9 @@ test.describe('saving', () => {
     await page.locator('.animate-drop-in').getByRole('link', { name: 'Eidos 7', exact: true }).click();
     await expect.poll(() => entryKeyHere(page)).not.toBe(first);
     const replaced = await entryKeyHere(page);
-    const places = await savedPlaces(page);
-    expect(places[replaced]?.y).toBe(3000);
-    expect(places[first], 'the replaced entry has gone').toBeUndefined();
+    // The router writes history at once and commits a moment later, when the place moves.
+    await expect.poll(async () => (await savedPlaces(page))[replaced]?.y).toBe(3000);
+    expect((await savedPlaces(page))[first], 'the replaced entry has gone').toBeUndefined();
   });
 
   test('nothing counts while the page loads', async ({ page }) => {
@@ -463,5 +464,762 @@ test.describe('under a scroll lock', () => {
     await page.evaluate(() => (document.querySelector('nav a[href="/"]') as HTMLAnchorElement).click());
     await expect(page).toHaveURL(/\/$/);
     expect(await savedY(page, key)).toBe(2500);
+  });
+});
+
+// Where the browser can't restore the place itself (a page rebuilt: a reload, a Back from another
+// site, a restored tab; or one whose content left memory), the app takes the reader back to it
+// once the page's content is on screen: to the saved element at its distance from the top, else the
+// offset. Input that can scroll first cancels it, and a short guard puts the place back if the
+// browser's own late restore moves it to the top.
+const WALKTHROUGH = '/walkthroughs/main-story/eye-of-the-hurricane';
+const WALKTHROUGH_API = '**/api/walkthroughs/main-story/eye-of-the-hurricane';
+
+async function openWalkthrough(page: Page) {
+  await page.goto(WALKTHROUGH);
+  await sectionsShow(page);
+  await settle(page);
+}
+
+// It stays there: nothing the browser does after load moves it.
+async function staysAt(page: Page, y: number) {
+  await page.waitForTimeout(700);
+  expect(Math.round(await page.evaluate(() => window.scrollY))).toBe(y);
+}
+
+test.describe('restoring', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test("a rebuild returns a walkthrough to the reader's place", async ({ page }) => {
+    await openWalkthrough(page);
+    await fileInstead(page, await leaveAt(page, 3000), 3400);
+    await rebuild(page);
+    await landsAt(page, 3400);
+    await staysAt(page, 3400);
+  });
+
+  test("a reload returns a walkthrough to the reader's place", async ({ page }) => {
+    await openWalkthrough(page);
+    await fileInstead(page, await leaveAt(page, 3000), 3400);
+    await page.reload();
+    await landsAt(page, 3400);
+    await staysAt(page, 3400);
+  });
+
+  test('a rebuild returns Xion, filtered to NG+, to the place in that view', async ({ page }) => {
+    await page.goto('/levels/xion');
+    await cardsShow(page);
+    await page.getByRole('button', { name: 'NG+', exact: true }).click();
+    await settle(page);
+    await fileInstead(page, await leaveAt(page, 2000), 2300);
+    await rebuild(page);
+    await expect(page.getByRole('button', { name: 'NG+', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await landsAt(page, 2300);
+    await staysAt(page, 2300);
+  });
+
+  test('a rebuild returns a type page sorted A–Z to the place in that order', async ({ page }) => {
+    await page.goto('/collectibles/documents');
+    await cardsShow(page);
+    await page.getByRole('button', { name: 'A–Z', exact: true }).click();
+    await settle(page);
+    await fileInstead(page, await leaveAt(page, 4000), 4400);
+    await rebuild(page);
+    await expect(page.getByRole('button', { name: 'A–Z', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await landsAt(page, 4400);
+    await staysAt(page, 4400);
+  });
+
+  test('a rebuild returns a page full of images to the place', async ({ page }) => {
+    await page.goto('/cosmetics/nano-suits');
+    await cardsShow(page);
+    await settle(page);
+    await fileInstead(page, await leaveAt(page, 5000), 5400);
+    await rebuild(page);
+    await landsAt(page, 5400);
+    await staysAt(page, 5400);
+  });
+
+  test('a rebuild returns a page with no loading state to the place', async ({ page }) => {
+    await page.goto('/privacy');
+    await settle(page);
+    await fileInstead(page, await leaveAt(page, 1200), 1500);
+    await rebuild(page);
+    await landsAt(page, 1500);
+    await staysAt(page, 1500);
+  });
+
+  test('a second Back after a rebuild returns that page to its place too', async ({ page }) => {
+    await openWalkthrough(page);
+    const first = await entryKeyHere(page);
+    await scrollThenClick(page, 3000, 'main a', 'Next');
+    await expect.poll(() => entryKeyHere(page)).not.toBe(first);
+    await sectionsShow(page);
+    await settle(page);
+    await fileInstead(page, first, 3400);
+    await fileInstead(page, await leaveAt(page, 2000), 2400);
+    await rebuild(page);
+    await landsAt(page, 2400);
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`${WALKTHROUGH}$`));
+    await landsAt(page, 3400);
+    await staysAt(page, 3400);
+  });
+
+  test('Back to a page whose content left memory returns to the place once it loads again', async ({ page }) => {
+    await page.clock.install();
+    await openWalkthrough(page);
+    const first = await entryKeyHere(page);
+    await scrollThenClick(page, 3000, 'main a', 'Next');
+    await expect.poll(() => entryKeyHere(page)).not.toBe(first);
+    await sectionsShow(page);
+    // An hour on, TanStack has let the walkthrough's data go: the browser's own restore at Back
+    // finds its short skeleton, which can't reach 3000.
+    await page.clock.fastForward('01:01:00');
+    const reloaded = page.waitForRequest(r => new URL(r.url()).pathname === '/api/walkthroughs/main-story/eye-of-the-hurricane');
+    await page.goBack();
+    await reloaded;
+    await landsAt(page, 3000);
+    await staysAt(page, 3000);
+  });
+
+  test("a rebuild at another width lands on the element the place names, not the old offset", async ({ page }) => {
+    await openWalkthrough(page);
+    const key = await leaveAt(page, 4000);
+    const { a } = (await savedPlaces(page))[key];
+    expect(a, 'an anchor').toBeDefined();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await rebuild(page);
+    await expect.poll(() => page.evaluate(({ id, dy }) => {
+      const el = document.getElementById(id);
+      return el ? Math.abs(el.getBoundingClientRect().top - dy) <= 1 : false;
+    }, a!), { timeout: 10_000 }).toBe(true);
+    expect(await page.evaluate(() => window.scrollY)).not.toBe(4000);
+  });
+
+  test("a rebuild at a phone's width returns the walkthrough to the place", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWalkthrough(page);
+    await fileInstead(page, await leaveAt(page, 4000), 4400);
+    await rebuild(page);
+    await landsAt(page, 4400);
+    await staysAt(page, 4400);
+  });
+
+  test('a rebuild whose place is in the comment thread lands on its comment once the thread loads', async ({ page }) => {
+    const fx = readFixtures();
+    const created = new Date().toISOString();
+    const thread = Array.from({ length: 15 }, (_, i) => ({
+      id: 2147000100 + i, content_type: 'walkthrough', content_id: fx.walkthroughId, parent_id: null,
+      body: `E2E comment ${i}: ${'a few words of a comment '.repeat(12)}`, is_deleted: false, created_at: created, updated_at: created,
+      user: { id: 1, username: 'e2e_someone', avatar_url: null, role: 'user' }, replies: [],
+    }));
+    let held: Promise<void> = Promise.resolve();
+    await page.route(`**/api/comments/walkthrough/${fx.walkthroughId}`, async route => {
+      await held;
+      await route.fulfill({ json: thread });
+    });
+    const path = `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
+    await page.goto(path);
+    const tenth = page.locator('#comment-2147000110');
+    await expect(tenth).toBeVisible();
+    await settle(page);
+    const y = await tenth.evaluate(el => Math.round(el.getBoundingClientRect().top + window.scrollY - 120));
+    const key = await leaveAt(page, y);
+    const { a } = (await savedPlaces(page))[key];
+    expect(a?.id, 'the place names the comment at the top').toMatch(/^comment-/);
+
+    let release!: () => void;
+    held = new Promise<void>(resolve => { release = resolve; });
+    await page.goto('about:blank');
+    await page.goBack();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await page.waitForTimeout(500);
+    release();
+    await expect.poll(() => page.evaluate(({ id, dy }) => {
+      const el = document.getElementById(id);
+      return el ? Math.abs(el.getBoundingClientRect().top - dy) <= 1 : false;
+    }, a!), { timeout: 10_000 }).toBe(true);
+  });
+
+  test("a place beyond the page's end when the content arrives is reached as the page grows", async ({ page }) => {
+    await openWalkthrough(page);
+    const key = await leaveAt(page, 3000);
+    const end = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+    await fileInstead(page, key, end + 1500);
+    // The rebuilt page grows by 3000 px, 800 ms after its sections show.
+    await page.addInitScript(() => {
+      new MutationObserver((_, observer) => {
+        const main = document.querySelector('main');
+        if (!main || !document.querySelector('div.walkthrough-content[id]')) return;
+        observer.disconnect();
+        setTimeout(() => {
+          const spacer = document.createElement('div');
+          spacer.style.height = '3000px';
+          main.append(spacer);
+        }, 800);
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await rebuild(page);
+    await landsAt(page, end + 1500);
+  });
+
+  test('on a phone, a place in the comments waits for Previous and Next, which land above them', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const { id } = (await (await page.request.get('/api/walkthroughs/main-story/eye-of-the-hurricane')).json()) as { id: number };
+    const created = new Date().toISOString();
+    await page.route(`**/api/comments/walkthrough/${id}`, route => route.fulfill({
+      json: Array.from({ length: 15 }, (_, i) => ({
+        id: 2147000200 + i, content_type: 'walkthrough', content_id: id, parent_id: null,
+        body: `E2E comment ${i}: ${'a few words of a comment '.repeat(12)}`, is_deleted: false, created_at: created, updated_at: created,
+        user: { id: 1, username: 'e2e_someone', avatar_url: null, role: 'user' }, replies: [],
+      })),
+    }));
+    await openWalkthrough(page);
+    const tenth = page.locator('#comment-2147000210');
+    await expect(tenth).toBeVisible();
+    await expect(page.locator('main a').filter({ hasText: /^Previous/ })).toBeVisible();
+    const y = await tenth.evaluate(el => Math.round(el.getBoundingClientRect().top + window.scrollY - 120));
+    const key = await leaveAt(page, y);
+    const { a } = (await savedPlaces(page))[key];
+    expect(a?.id).toBe('comment-2147000210');
+    // No scroll anchoring to hide a landing made before the rows came in.
+    await page.addInitScript(() => {
+      addEventListener('DOMContentLoaded', () => { document.documentElement.style.overflowAnchor = 'none'; });
+    });
+    await page.goto('about:blank');
+    const { release, seen } = await holdRoute(page, '**/api/walkthroughs/main-story');
+    await page.goBack();
+    await seen;
+    await expect(tenth).toBeVisible();
+    await page.waitForTimeout(800);
+    release();
+    await expect(page.locator('main a').filter({ hasText: /^Previous/ })).toBeVisible();
+    const atPlace = () => page.evaluate(({ id, dy }) => {
+      const el = document.getElementById(id);
+      return el ? Math.abs(el.getBoundingClientRect().top - dy) <= 1 : false;
+    }, a!);
+    await expect.poll(atPlace, { timeout: 10_000 }).toBe(true);
+    await page.waitForTimeout(500);
+    expect(await atPlace(), 'still there with the rows in').toBe(true);
+  });
+
+  test('at another width, a place in the comments waits for its comment, then lands on it', async ({ page }) => {
+    const { id } = (await (await page.request.get('/api/walkthroughs/main-story/eye-of-the-hurricane')).json()) as { id: number };
+    const created = new Date().toISOString();
+    let held: Promise<void> = Promise.resolve();
+    await page.route(`**/api/comments/walkthrough/${id}`, async route => {
+      await held;
+      await route.fulfill({
+        json: Array.from({ length: 15 }, (_, i) => ({
+          id: 2147000300 + i, content_type: 'walkthrough', content_id: id, parent_id: null,
+          body: `E2E comment ${i}: ${'a few words of a comment '.repeat(12)}`, is_deleted: false, created_at: created, updated_at: created,
+          user: { id: 1, username: 'e2e_someone', avatar_url: null, role: 'user' }, replies: [],
+        })),
+      });
+    });
+    await openWalkthrough(page);
+    const tenth = page.locator('#comment-2147000310');
+    await expect(tenth).toBeVisible();
+    const y = await tenth.evaluate(el => Math.round(el.getBoundingClientRect().top + window.scrollY - 120));
+    const key = await leaveAt(page, y);
+    const { a } = (await savedPlaces(page))[key];
+    expect(a?.id).toBe('comment-2147000310');
+    // Narrower, the old offset falls mid-walkthrough, well above the comments.
+    await page.setViewportSize({ width: 390, height: 844 });
+    let release!: () => void;
+    held = new Promise<void>(resolve => { release = resolve; });
+    await page.goto('about:blank');
+    await page.goBack();
+    await sectionsShow(page);
+    await page.waitForTimeout(600);
+    release();
+    await expect.poll(() => page.evaluate(({ id, dy }) => {
+      const el = document.getElementById(id);
+      return el ? Math.abs(el.getBoundingClientRect().top - dy) <= 1 : false;
+    }, a!), { timeout: 10_000 }).toBe(true);
+  });
+
+  test("a quick Back and Forward keeps the browser's own place for a page it still holds", async ({ page }) => {
+    await openLevel(page);
+    await scrollThenClick(page, 1500, 'main a', 'Next');
+    await expect(heading(page, 'Xion')).toBeVisible();
+    await cardsShow(page);
+    await page.evaluate(() => new Promise<void>(resolve => {
+      addEventListener('scroll', () => setTimeout(() => { history.back(); resolve(); }, 25), { once: true });
+      window.scrollTo(0, 2400);
+    }));
+    await expect(heading(page, 'Eidos 7')).toBeVisible();
+    await page.goForward();
+    await expect(heading(page, 'Xion')).toBeVisible();
+    await landsAt(page, 2400);
+    await staysAt(page, 2400);
+  });
+});
+
+test.describe('a saved place and the hash', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  const OFFSET = 97;
+  const sectionTop = (page: Page) => page.evaluate(() => {
+    const el = document.getElementById('parking-tower');
+    return el ? Math.round(el.getBoundingClientRect().top) : null;
+  });
+
+  test('a new visit to a #hash lands on the anchor, whatever an older entry saved', async ({ page }) => {
+    await page.goto(`${LEVEL}#parking-tower`);
+    await expect.poll(() => sectionTop(page)).toBe(OFFSET);
+    await settle(page);
+    await leaveAt(page, 6000);
+    await page.goto('about:blank');
+    await page.goto(`${LEVEL}#parking-tower`);
+    await expect.poll(() => sectionTop(page)).toBe(OFFSET);
+  });
+
+  test("a rebuilt Back to a #hash entry returns to the reader's place, not the anchor", async ({ page }) => {
+    await page.goto(`${LEVEL}#parking-tower`);
+    await expect.poll(() => sectionTop(page)).toBe(OFFSET);
+    await settle(page);
+    await fileInstead(page, await leaveAt(page, 6000), 6400);
+    await page.addInitScript(() => {
+      const w = window as unknown as { appScrolls: unknown[] };
+      w.appScrolls = [];
+      const scrollTo = window.scrollTo.bind(window) as (...args: unknown[]) => void;
+      window.scrollTo = ((...args: unknown[]) => { w.appScrolls.push(args); scrollTo(...args); }) as typeof window.scrollTo;
+    });
+    await rebuild(page);
+    await landsAt(page, 6400);
+    await staysAt(page, 6400);
+    // The top first, which ends Firefox's own restore, then the place.
+    expect(await page.evaluate(() => (window as unknown as { appScrolls: unknown[] }).appScrolls[0])).toEqual([0, 0]);
+  });
+
+  test('a #hash entry left at the top comes back at the top, not on the anchor', async ({ page }) => {
+    await page.goto(`${LEVEL}#parking-tower`);
+    await expect.poll(() => sectionTop(page)).toBe(OFFSET);
+    await settle(page);
+    const key = await entryKeyHere(page);
+    await scrollAndWait(page, 0);
+    expect(await savedY(page, key)).toBe(0);
+    await rebuild(page);
+    await cardsShow(page);
+    await staysAt(page, 0);
+  });
+
+  test("with no Navigation API, a new visit to the address never takes an older visit's place", async ({ page }) => {
+    // As in Safari before 26.
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'navigation', { configurable: true, value: undefined });
+    });
+    await page.goto(`${LEVEL}#parking-tower`);
+    await expect.poll(() => sectionTop(page)).toBe(OFFSET);
+    await settle(page);
+    await leaveAt(page, 6000);
+    await page.goto('about:blank');
+    await page.goto(`${LEVEL}#parking-tower`);
+    await expect.poll(() => sectionTop(page)).toBe(OFFSET);
+    await page.waitForTimeout(700);
+    expect(await sectionTop(page)).toBe(OFFSET);
+  });
+
+  test('a rebuilt Back to a #hash entry with no saved place lands on the anchor', async ({ page }) => {
+    await page.goto(`${LEVEL}#parking-tower`);
+    await expect.poll(() => sectionTop(page)).toBe(OFFSET);
+    await settle(page);
+    const key = await leaveAt(page, 6000);
+    // As an entry saved before this release, or with storage refused.
+    await page.evaluate((key) => {
+      const stored = JSON.parse(sessionStorage.getItem('sb_scroll')!);
+      delete stored.entries[key];
+      sessionStorage.setItem('sb_scroll', JSON.stringify(stored));
+    }, key);
+    await rebuild(page);
+    await expect.poll(() => sectionTop(page)).toBe(OFFSET);
+  });
+});
+
+// Leaves the walkthrough at 4000 and rebuilds it with its content held, then gives `act`
+// the skeleton, lets the content in once the page has had the input, and says where the page
+// ends up. Playwright's wheel doesn't wait for the page to get its event.
+async function actDuringLoad(page: Page, act: () => Promise<void>) {
+  await openWalkthrough(page);
+  await fileInstead(page, await leaveAt(page, 4000), 3600);
+  await page.addInitScript(() => {
+    const w = window as unknown as { inputs: number };
+    w.inputs = 0;
+    for (const type of ['wheel', 'keydown', 'pointerdown', 'touchmove']) {
+      addEventListener(type, () => { w.inputs += 1; }, { capture: true, passive: true });
+    }
+  });
+  await page.goto('about:blank');
+  const { release, seen } = await holdRoute(page, WALKTHROUGH_API);
+  await page.goBack();
+  await seen;
+  await page.mouse.move(640, 450);
+  await act();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { inputs: number }).inputs)).toBeGreaterThan(0);
+  release();
+  await sectionsShow(page);
+  await page.waitForTimeout(800);
+  return Math.round(await page.evaluate(() => window.scrollY));
+}
+
+test.describe('input before the restore', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+
+  for (const [name, act] of [
+    ['a wheel', (page: Page) => page.mouse.wheel(0, 300)],
+    ['PageDown', (page: Page) => page.keyboard.press('PageDown')],
+    ['Space', (page: Page) => page.keyboard.press(' ')],
+    // A link takes only Enter, so Space on the navbar's logo scrolls the page.
+    ['Space on a link', async (page: Page) => { await page.keyboard.press('Tab'); await page.keyboard.press(' '); }],
+    ['ArrowDown', (page: Page) => page.keyboard.press('ArrowDown')],
+    ["the middle button's autoscroll", async (page: Page) => { await page.mouse.down({ button: 'middle' }); await page.mouse.up({ button: 'middle' }); }],
+  ] as const) {
+    test(`${name} while the page loads cancels the restore`, async ({ page }) => {
+      expect(await actDuringLoad(page, () => act(page))).not.toBe(3600);
+    });
+  }
+
+  for (const [name, act] of [
+    ['a press on the page', (page: Page) => page.mouse.click(640, 450)],
+    ['Tab', (page: Page) => page.keyboard.press('Tab')],
+    ['Shift', (page: Page) => page.keyboard.press('Shift')],
+  ] as const) {
+    test(`${name} while the page loads leaves the restore to land`, async ({ page }) => {
+      expect(await actDuringLoad(page, () => act(page))).toBe(3600);
+    });
+  }
+
+  test('a restore cancelled during the load leaves the place where the reader then is', async ({ page }) => {
+    const at = await actDuringLoad(page, () => page.mouse.wheel(0, 300));
+    expect(at).not.toBe(3600);
+    // Noted once the content has settled, though the reader doesn't scroll again.
+    await expect.poll(async () => savedY(page, await entryKeyHere(page))).toBe(at);
+  });
+
+  test('a wheel begun before the landing but reaching the page after it takes the page back', async ({ page }) => {
+    await openWalkthrough(page);
+    await fileInstead(page, await leaveAt(page, 4000), 3600);
+    await page.goto('about:blank');
+    const { release, seen } = await holdRoute(page, WALKTHROUGH_API);
+    await page.goBack();
+    await seen;
+    // Made while the page loads, as the reader turns the wheel; a busy page hands it on later.
+    await page.evaluate(() => { (window as unknown as { heldWheel: Event }).heldWheel = new WheelEvent('wheel', { deltaY: 200 }); });
+    release();
+    await landsAt(page, 3600);
+    await page.evaluate(() => dispatchEvent((window as unknown as { heldWheel: Event }).heldWheel));
+    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).not.toBe(3600);
+  });
+
+  test('Try Again on a page that failed to load still lands on the place', async ({ page }) => {
+    await openWalkthrough(page);
+    await fileInstead(page, await leaveAt(page, 4000), 3600);
+    await page.goto('about:blank');
+    // Refused once, as a rate limit would (no retries), then answered.
+    let refused = false;
+    await page.route(WALKTHROUGH_API, async route => {
+      if (refused) return route.fallback();
+      refused = true;
+      await route.fulfill({ status: 429, json: { detail: 'Too many requests' } });
+    });
+    await page.goBack();
+    await page.getByRole('button', { name: 'Try Again' }).click();
+    await sectionsShow(page);
+    await landsAt(page, 3600);
+  });
+});
+
+test.describe('touch before the restore', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  const touch = (page: Page, dy: number) => async () => {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 500 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 200, y: 500 - dy }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+
+  test('a touch drag while the page loads cancels the restore', async ({ page }) => {
+    expect(await actDuringLoad(page, touch(page, 150))).not.toBe(3600);
+  });
+
+  test("a tap whose finger drifts a few pixels leaves the restore to land", async ({ page }) => {
+    // Chromium holds back a touch's moves within its own slop; WebKit sends them, so they're sent here.
+    const drift = () => page.evaluate(() => {
+      const at = (clientY: number) => new Touch({ identifier: 1, target: document.body, clientX: 200, clientY });
+      dispatchEvent(new TouchEvent('touchstart', { touches: [at(500)] }));
+      dispatchEvent(new TouchEvent('touchmove', { touches: [at(496)] }));
+      dispatchEvent(new TouchEvent('touchend', { touches: [] }));
+    });
+    expect(await actDuringLoad(page, drift)).toBe(3600);
+  });
+});
+
+test.describe('the guard after a restore', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  // Rebuilds the walkthrough with its place filed at 3600, with `then` run in the page the frame
+  // after the restore lands there.
+  async function afterLanding(page: Page, then: string) {
+    await openWalkthrough(page);
+    await fileInstead(page, await leaveAt(page, 4000), 3600);
+    await page.addInitScript(({ path, then }) => {
+      if (location.pathname !== path) return;
+      addEventListener('scroll', function landed() {
+        if (Math.abs(window.scrollY - 3600) > 1) return;
+        removeEventListener('scroll', landed);
+        requestAnimationFrame(() => new Function(then)());
+      });
+    }, { path: WALKTHROUGH, then });
+    await rebuild(page);
+    await page.waitForTimeout(1500);
+    return Math.round(await page.evaluate(() => window.scrollY));
+  }
+
+  test("puts the place back after the browser's late move to the top", async ({ page }) => {
+    expect(await afterLanding(page, 'window.scrollTo(0, 0)')).toBe(3600);
+  });
+
+  test("puts the place back after the browser's own restore to its raw offset", async ({ page }) => {
+    await openWalkthrough(page);
+    const key = await leaveAt(page, 4000);
+    // The place's element 200 px lower, so the landing goes by it and the raw offset differs.
+    const { a } = (await savedPlaces(page))[key];
+    await page.evaluate(({ key, a }) => {
+      const stored = JSON.parse(sessionStorage.getItem('sb_scroll')!);
+      stored.entries[key].a = { id: a.id, dy: a.dy + 200 };
+      sessionStorage.setItem('sb_scroll', JSON.stringify(stored));
+    }, { key, a: a! });
+    await page.addInitScript(({ path }) => {
+      if (location.pathname !== path) return;
+      addEventListener('scroll', function landed() {
+        if (Math.abs(window.scrollY - 3800) > 1) return;
+        removeEventListener('scroll', landed);
+        requestAnimationFrame(() => window.scrollTo(0, 4000));
+      });
+    }, { path: WALKTHROUGH });
+    await rebuild(page);
+    await page.waitForTimeout(1500);
+    expect(Math.round(await page.evaluate(() => window.scrollY))).toBe(3800);
+  });
+
+  test("puts the place back after a late move to the hash's landing", async ({ page }) => {
+    await page.goto(`${LEVEL}#parking-tower`);
+    await cardsShow(page);
+    await settle(page);
+    await fileInstead(page, await leaveAt(page, 6000), 6400);
+    await page.addInitScript(({ path }) => {
+      if (location.pathname !== path) return;
+      addEventListener('scroll', function landed() {
+        if (Math.abs(window.scrollY - 6400) > 1) return;
+        removeEventListener('scroll', landed);
+        requestAnimationFrame(() => {
+          const el = document.getElementById('parking-tower')!;
+          window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - parseFloat(getComputedStyle(el).scrollMarginTop));
+        });
+      });
+    }, { path: LEVEL });
+    await rebuild(page);
+    await page.waitForTimeout(1500);
+    expect(Math.round(await page.evaluate(() => window.scrollY))).toBe(6400);
+  });
+
+  test('leaves any other move alone', async ({ page }) => {
+    expect(await afterLanding(page, 'window.scrollTo(0, 4500)')).toBe(4500);
+  });
+
+  test("stops at the reader's first press", async ({ page }) => {
+    const reader = "dispatchEvent(new PointerEvent('pointerdown', { button: 0 })); window.scrollTo(0, 0)";
+    expect(await afterLanding(page, reader)).toBe(0);
+  });
+
+  test("stops at the reader's first key", async ({ page }) => {
+    const reader = "dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' })); window.scrollTo(0, 0)";
+    expect(await afterLanding(page, reader)).toBe(0);
+  });
+});
+
+// A signed-in reader's progress can wrap a level or type page's found line and move what is below
+// it, so the restore waits for progress: it lands when progress does, at once when it fails, and
+// 1.5 s after the content at the latest. Timed in the page: from the first card to the landing.
+test.describe("a signed-in reader's restore", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  let ip: string;
+  let user: TestUser;
+
+  test.beforeEach(async ({ page, context }) => {
+    ip = nextTestIp();
+    await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: ip });
+    user = makeUser(readFixtures().token, 'restore');
+    await apiRegister(page, user, ip);
+    await page.addInitScript(() => localStorage.setItem('sb_has_session', '1'));
+  });
+
+  test.afterEach(async ({ page }) => {
+    await apiDeleteUser(page, user, ip);
+  });
+
+  // Ticks the first two items of Eidos 7, so the found line shows.
+  async function tickTwo(page: Page) {
+    const login = await page.request.post('/api/auth/login', { data: { email: user.email, password: user.password }, headers: { [TEST_IP_HEADER]: ip } });
+    expect(login.status()).toBe(200);
+    const { access_token } = (await login.json()) as { access_token: string };
+    const levels = (await (await page.request.get('/api/levels/eidos-7')).json()) as { collectibles: { id: number }[] }[];
+    for (const { id } of levels.flatMap(l => l.collectibles).slice(0, 2)) {
+      const r = await page.request.put(`/api/progress/${id}`, { headers: { Authorization: `Bearer ${access_token}`, [TEST_IP_HEADER]: ip } });
+      expect(r.status()).toBe(200);
+    }
+  }
+
+  // Leaves Eidos 7 with its place filed at 3300 and rebuilds it with progress held, timing the
+  // first card, the found line and the landing in the page. Gives the held route once the cards show.
+  async function rebuildHeld(page: Page) {
+    await tickTwo(page);
+    await page.goto(LEVEL);
+    await cardsShow(page);
+    await expect(page.getByText(/^· (all )?\d+ found$/)).toBeVisible();
+    await settle(page);
+    await fileInstead(page, await leaveAt(page, 3000), 3300);
+    await page.addInitScript(() => {
+      const w = window as unknown as { cardsAt?: number; foundAt?: number; landedAt?: number };
+      new MutationObserver(() => {
+        if (w.cardsAt === undefined && document.querySelector('section[id] article[id]')) w.cardsAt = performance.now();
+        if (w.foundAt === undefined && [...document.querySelectorAll('main span, main p')].some(el => /found$/.test(el.textContent ?? ''))) {
+          w.foundAt = performance.now();
+        }
+      }).observe(document, { childList: true, subtree: true, characterData: true });
+      addEventListener('scroll', () => {
+        if (w.landedAt === undefined && Math.abs(window.scrollY - 3300) <= 1) w.landedAt = performance.now();
+      });
+    });
+    await page.goto('about:blank');
+    const progress = await holdRoute(page, '**/api/progress');
+    await page.goBack();
+    await progress.seen;
+    await cardsShow(page);
+    return progress;
+  }
+  const timings = (page: Page) => page.evaluate(() => {
+    const w = window as unknown as { cardsAt: number; foundAt?: number; landedAt?: number };
+    return { landed: w.landedAt === undefined ? null : Math.round(w.landedAt - w.cardsAt), found: w.foundAt === undefined ? null : Math.round(w.foundAt - w.cardsAt) };
+  });
+
+  // Where "· N found" takes the count line onto a second line in the container's font (DejaVu Sans,
+  // wider than Apple's): a level page and a type page, each under a filter.
+  for (const { name, path, width, items, filter } of [
+    {
+      name: 'Xion under NG+', path: '/levels/xion', width: 320,
+      items: async (page: Page) => ((await (await page.request.get('/api/levels/xion')).json()) as { collectibles: { id: number; cycle: string }[] }[])
+        .flatMap(l => l.collectibles).filter(c => c.cycle === 'NG+'),
+      filter: (page: Page) => page.getByRole('button', { name: 'NG+', exact: true }).click(),
+    },
+    {
+      name: 'Documents under Log Data', path: '/collectibles/documents', width: 360,
+      items: async (page: Page) => ((await (await page.request.get('/api/collectibles/documents')).json()) as { locations: { collectibles: { id: number; subtype: string | null }[] }[] }[])
+        .flatMap(l => l.locations.flatMap(loc => loc.collectibles)).filter(c => c.subtype === 'Log Data'),
+      filter: (page: Page) => page.locator('main select').first().selectOption('Log Data'),
+    },
+  ]) {
+    test(`${name} at ${width} px: the found line that wraps is in before the restore lands`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 });
+      const login = await page.request.post('/api/auth/login', { data: { email: user.email, password: user.password }, headers: { [TEST_IP_HEADER]: ip } });
+      const { access_token } = (await login.json()) as { access_token: string };
+      for (const { id } of (await items(page)).slice(0, 2)) {
+        await page.request.put(`/api/progress/${id}`, { headers: { Authorization: `Bearer ${access_token}`, [TEST_IP_HEADER]: ip } });
+      }
+      await page.goto(path);
+      await cardsShow(page);
+      await filter(page);
+      const found = page.getByText(/^· (all )?\d+ found$/);
+      await expect(found).toBeVisible();
+      // The precondition: the found text takes the count line onto a second line here.
+      const lines = await found.evaluate(el => {
+        const line = el.parentElement!;
+        const withIt = line.getBoundingClientRect().height;
+        (el as HTMLElement).style.display = 'none';
+        const without = line.getBoundingClientRect().height;
+        (el as HTMLElement).style.display = '';
+        return { withIt, without };
+      });
+      expect(lines.withIt, 'the found text wraps the count line').toBeGreaterThan(lines.without);
+      await settle(page);
+      const key = await leaveAt(page, 1500);
+      const saved = (await savedPlaces(page))[key].a;
+      expect(saved, 'an anchor').toBeDefined();
+      // 200 px lower than where the page was left, so only the app's restore can put it there.
+      const a = { id: saved!.id, dy: saved!.dy + 200 };
+      await page.evaluate(({ key, a }) => {
+        const stored = JSON.parse(sessionStorage.getItem('sb_scroll')!);
+        stored.entries[key].a = a;
+        sessionStorage.setItem('sb_scroll', JSON.stringify(stored));
+      }, { key, a });
+      // No scroll anchoring to hide a landing made before the line wrapped. Set once the document
+      // has its root element, which an init script runs before; the data comes later still.
+      await page.addInitScript(() => {
+        addEventListener('DOMContentLoaded', () => { document.documentElement.style.overflowAnchor = 'none'; });
+      });
+      await page.goto('about:blank');
+      const progress = await holdRoute(page, '**/api/progress');
+      await page.goBack();
+      await progress.seen;
+      await cardsShow(page);
+      progress.release();
+      await expect(found).toBeVisible();
+      const atPlace = () => page.evaluate(({ id, dy }) => {
+        const el = document.getElementById(id);
+        return el ? Math.abs(el.getBoundingClientRect().top - dy) <= 1 : false;
+      }, a);
+      await expect.poll(atPlace, { timeout: 10_000 }).toBe(true);
+      await page.waitForTimeout(500);
+      expect(await atPlace(), 'still there once the line has wrapped').toBe(true);
+    });
+  }
+
+  test('progress still held: the restore lands 1.5 s after the content', async ({ page }) => {
+    const progress = await rebuildHeld(page);
+    await landsAt(page, 3300);
+    const { landed } = await timings(page);
+    expect(landed).toBeGreaterThanOrEqual(1400);
+    expect(landed).toBeLessThan(2600);
+    progress.release();
+  });
+
+  test('a Contents jump while the restore waits for progress ends the restore', async ({ page }) => {
+    const progress = await rebuildHeld(page);
+    await page.locator('aside a[href="#parking-tower"]').click();
+    const top = () => page.evaluate(() => Math.round(document.getElementById('parking-tower')!.getBoundingClientRect().top));
+    await expect.poll(top).toBe(97);
+    // Past the 1.5 s the restore would have waited.
+    await page.waitForTimeout(2000);
+    expect(await top()).toBe(97);
+    expect((await timings(page)).landed).toBeNull();
+    progress.release();
+  });
+
+  test('progress that fails: the restore lands at once', async ({ page }) => {
+    await tickTwo(page);
+    await page.goto(LEVEL);
+    await cardsShow(page);
+    await settle(page);
+    await fileInstead(page, await leaveAt(page, 3000), 3300);
+    await page.goto('about:blank');
+    await page.route('**/api/progress', route => route.fulfill({ status: 403, json: { detail: 'Not allowed' } }));
+    const shown = Date.now();
+    await page.goBack();
+    await landsAt(page, 3300);
+    expect(Date.now() - shown, 'well inside the 1.5 s the wait allows').toBeLessThan(1400);
+  });
+
+  test('progress on time: the restore lands once it is in', async ({ page }) => {
+    const progress = await rebuildHeld(page);
+    await page.waitForTimeout(500);
+    expect((await timings(page)).landed, 'not before progress').toBeNull();
+    progress.release();
+    await landsAt(page, 3300);
+    const { landed, found } = await timings(page);
+    expect(found).not.toBeNull();
+    expect(landed!).toBeGreaterThanOrEqual(found!);
   });
 });
