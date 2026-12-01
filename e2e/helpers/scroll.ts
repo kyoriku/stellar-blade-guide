@@ -60,9 +60,9 @@ export async function rebuild(page: Page) {
   await page.goBack();
 }
 
-// The page sits at `y`, within a pixel.
-export const landsAt = (page: Page, y: number, message?: string) =>
-  expect.poll(() => page.evaluate((y) => Math.abs(window.scrollY - y) <= 1, y), { message, timeout: 10_000 }).toBe(true);
+// The page sits at `y`, within a pixel, within `timeout`.
+export const landsAt = (page: Page, y: number, message?: string, timeout = 10_000) =>
+  expect.poll(() => page.evaluate((y) => Math.abs(window.scrollY - y) <= 1, y), { message, timeout }).toBe(true);
 
 // Scrolls to `y` and waits for the place to be saved there.
 export async function leaveAt(page: Page, y: number): Promise<string> {

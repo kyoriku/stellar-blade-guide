@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { readFixtures } from '../helpers/db';
 import { holdRoute } from '../helpers/route';
@@ -1111,6 +1111,527 @@ test.describe("Chrome's landing on the anchor", () => {
     await expect(heading(page, 'Eidos 7')).toBeVisible();
     await page.waitForTimeout(600);
     expect(await sectionTop(page), "Chromium's landing on the anchor stands").toBe(97);
+  });
+});
+
+// A link to a comment lands it centred and lit for 2 s (CommentSection). A Back, Forward or reload
+// to that entry returns to the reader's place instead, whenever the thread comes in, and lights
+// nothing; a typed fragment and an entry with no saved place still land on the comment, lit.
+const LIT = `comment-${COMMENTS + 6}`;
+const OTHER = `comment-${COMMENTS + 11}`;
+
+// Every comment lit from document start, read and emptied by the function returned.
+async function recordLit(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { lit: string[] };
+    w.lit = [];
+    const note = (el: Element) => {
+      if (el.id.startsWith('comment-') && el.classList.contains('ring-2')) w.lit.push(el.id);
+    };
+    new MutationObserver(records => {
+      for (const r of records) {
+        if (r.type === 'attributes') note(r.target as Element);
+        for (const node of r.addedNodes) {
+          if (node instanceof Element) [node, ...node.querySelectorAll('[id^="comment-"]')].forEach(note);
+        }
+      }
+    }).observe(document, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
+  });
+  return () => page.evaluate(() => {
+    const w = window as unknown as { lit: string[] };
+    const lit = w.lit;
+    w.lit = [];
+    return lit;
+  });
+}
+
+// How far centring the element would move the page: within a pixel once it is centred.
+const centringMoves = (el: Locator) => el.evaluate(el => {
+  const before = window.scrollY;
+  el.scrollIntoView({ behavior: 'instant', block: 'center' });
+  const moved = Math.abs(window.scrollY - before);
+  window.scrollTo({ top: before, behavior: 'instant' });
+  return moved;
+});
+
+test.describe('a link to a comment', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  // Opens the walkthrough at the lit comment, as a shared link does, and leaves the place at `y`.
+  async function openAtComment(page: Page, y: number) {
+    await page.goto(`${WALKTHROUGH}#${LIT}`);
+    await expect(page.locator(`#${LIT}`)).toHaveClass(/ring-2/);
+    await settle(page);
+    return leaveAt(page, y);
+  }
+
+  test("Back with the thread in memory returns to the reader's place and lights nothing", async ({ page }) => {
+    await stubThread(page);
+    const takeLit = await recordLit(page);
+    await openAtComment(page, 3000);
+    await followNext(page);
+    await takeLit();
+    await page.goBack();
+    await sectionsShow(page);
+    await landsAt(page, 3000);
+    await staysAt(page, 3000);
+    expect(await takeLit(), 'nothing lit').toEqual([]);
+  });
+
+  test('Back with the thread fetched again returns to the place at once, and lights nothing once the thread is in', async ({ page }) => {
+    await page.clock.install();
+    const hold = await stubThread(page);
+    const takeLit = await recordLit(page);
+    await openAtComment(page, 3000);
+    await followNext(page);
+    // An hour on, TanStack has let the walkthrough and its thread go.
+    await page.clock.fastForward('01:01:00');
+    await takeLit();
+    const { release, seen } = hold();
+    await page.goBack();
+    await seen;
+    await landsAt(page, 3000, 'well before the 5 s a restore waits for late content', 3000);
+    await expect(page.locator(`#${LIT}`), 'the thread is still out').not.toBeAttached();
+    release();
+    await expect(page.locator(`#${LIT}`)).toBeAttached();
+    await staysAt(page, 3000);
+    expect(await takeLit(), 'nothing lit').toEqual([]);
+  });
+
+  test('Back with the thread fetched again keeps the top as a place if the reader goes there before the thread is in', async ({ page }) => {
+    await page.clock.install();
+    const hold = await stubThread(page);
+    await openAtComment(page, 3000);
+    await followNext(page);
+    await page.clock.fastForward('01:01:00');
+    const { release, seen } = hold();
+    await page.goBack();
+    await seen;
+    await landsAt(page, 3000);
+    await settle(page);
+    const key = await entryKeyHere(page);
+    // Back at the reader's place, nothing waits for the comment: the top is their place too.
+    await scrollAndWait(page, 0);
+    await expect.poll(() => savedY(page, key), 'the top is their place').toBe(0);
+    release();
+    await expect(page.locator(`#${LIT}`)).toBeAttached();
+    expect(await savedY(page, key), 'still the top').toBe(0);
+  });
+
+  test('Back with only the thread let go returns to a place in it once it is in, and lights nothing', async ({ page }) => {
+    await page.clock.install();
+    const hold = await stubThread(page);
+    const takeLit = await recordLit(page);
+    await page.goto(`${WALKTHROUGH}#${LIT}`);
+    await expect(page.locator(`#${LIT}`)).toHaveClass(/ring-2/);
+    await settle(page);
+    // A place in the thread, which the page without it can't reach.
+    const y = await page.locator(`#${OTHER}`).evaluate(el => Math.round(el.getBoundingClientRect().top + window.scrollY - 120));
+    const key = await leaveAt(page, y);
+    const { a } = (await savedPlaces(page))[key];
+    expect(a?.id, 'the place names a comment').toMatch(/^comment-/);
+    await followNext(page);
+    // Three quarters of an hour on, a hover over Previous fetches the walkthrough again, which
+    // TanStack then keeps another hour; nothing fetches its thread, which goes at the hour.
+    await page.clock.fastForward('45:00');
+    const refetched = page.waitForResponse(r => new URL(r.url()).pathname === '/api/walkthroughs/main-story/eye-of-the-hurricane');
+    await page.locator('main a').filter({ hasText: /^Previous/ }).hover();
+    await refetched;
+    await page.clock.fastForward('20:00');
+    await takeLit();
+    const { release, seen } = hold();
+    await page.goBack();
+    await seen;
+    await sectionsShow(page);
+    await expect(page.locator(`#${LIT}`), 'the thread is still out').not.toBeAttached();
+    release();
+    const atPlace = () => page.evaluate(({ id, dy }) => {
+      const el = document.getElementById(id);
+      return el ? Math.abs(el.getBoundingClientRect().top - dy) <= 1 : false;
+    }, a!);
+    await expect.poll(atPlace, { timeout: 10_000 }).toBe(true);
+    await page.waitForTimeout(500);
+    expect(await atPlace(), 'still there').toBe(true);
+    expect(await takeLit(), 'nothing lit').toEqual([]);
+  });
+
+  for (const [name, again] of [
+    ['a rebuilt Back', rebuild],
+    ['a reload', (page: Page) => page.reload()],
+  ] as const) {
+    test(`${name} returns to the place and lights nothing once the thread is in`, async ({ page }) => {
+      const hold = await stubThread(page);
+      const takeLit = await recordLit(page);
+      await fileInstead(page, await openAtComment(page, 3000), 3400);
+      const { release, seen } = hold();
+      await again(page);
+      await seen;
+      await landsAt(page, 3400, 'well before the 5 s a restore waits for late content', 3000);
+      release();
+      await expect(page.locator(`#${LIT}`)).toBeAttached();
+      await staysAt(page, 3400);
+      expect(await takeLit(), 'nothing lit').toEqual([]);
+    });
+  }
+
+  test('a reader who scrolls while the thread loads keeps their place', async ({ page }) => {
+    const hold = await stubThread(page);
+    const takeLit = await recordLit(page);
+    await page.goto(`${WALKTHROUGH}#${LIT}`);
+    await expect(page.locator(`#${LIT}`)).toHaveClass(/ring-2/);
+    await settle(page);
+    // A place in the thread, so the restore waits for it.
+    const y = await page.locator(`#${OTHER}`).evaluate(el => Math.round(el.getBoundingClientRect().top + window.scrollY - 120));
+    await leaveAt(page, y);
+    // No scroll anchoring to move the page as the thread comes in.
+    await page.addInitScript(() => {
+      addEventListener('DOMContentLoaded', () => { document.documentElement.style.overflowAnchor = 'none'; });
+      const w = window as unknown as { wheels: number };
+      w.wheels = 0;
+      addEventListener('wheel', () => { w.wheels += 1; }, { capture: true, passive: true });
+    });
+    const { release, seen } = hold();
+    await rebuild(page);
+    await seen;
+    await sectionsShow(page);
+    await page.mouse.move(640, 450);
+    await page.mouse.wheel(0, 300);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { wheels: number }).wheels)).toBeGreaterThan(0);
+    await settle(page);
+    const at = Math.round(await page.evaluate(() => window.scrollY));
+    release();
+    await expect(page.locator(`#${LIT}`)).toBeAttached();
+    await staysAt(page, at);
+    expect(await takeLit(), 'nothing lit').toEqual([]);
+  });
+
+  test('a typed fragment to a second comment lands on it, lit', async ({ page }) => {
+    await stubThread(page);
+    await page.goto(`${WALKTHROUGH}#${LIT}`);
+    await expect(page.locator(`#${LIT}`)).toHaveClass(/ring-2/);
+    await settle(page);
+    // A fragment navigation the browser makes: its entry has no key of React Router's, as the
+    // visit's first hasn't. Chromium's own landing on the anchor comes after the app centres it.
+    await page.goto(`${WALKTHROUGH}#${OTHER}`);
+    const other = page.locator(`#${OTHER}`);
+    await expect(other).toHaveClass(/ring-2/);
+    await expect(other).toBeInViewport();
+  });
+
+  for (const [name, back] of [
+    ['Back from the next page', async (page: Page) => { await followNext(page); await page.goBack(); }],
+    ['a reload', async (page: Page) => { await page.reload(); }],
+  ] as const) {
+    test(`${name} after a shared link's comment lands, with no scroll, returns to the landing and lights nothing`, async ({ page }) => {
+      await stubThread(page);
+      const takeLit = await recordLit(page);
+      // When the walkthrough shows and when its comment lights.
+      await page.addInitScript((id) => {
+        const w = window as unknown as { shownAt?: number; litAt?: number };
+        new MutationObserver(() => {
+          if (w.shownAt === undefined && document.querySelector('div.walkthrough-content[id]')) w.shownAt = performance.now();
+          if (w.litAt === undefined && document.getElementById(id)?.classList.contains('ring-2')) w.litAt = performance.now();
+        }).observe(document, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
+      }, LIT);
+      await page.goto(`${WALKTHROUGH}#${LIT}`);
+      await expect(page.locator(`#${LIT}`)).toHaveClass(/ring-2/);
+      const { shownAt, litAt } = await page.evaluate(() => {
+        const w = window as unknown as { shownAt: number; litAt: number };
+        return { shownAt: w.shownAt, litAt: w.litAt };
+      });
+      expect(litAt - shownAt, 'the comment lands in the quiet after the load, where its scroll counts for nothing').toBeLessThan(250);
+      const landed = Math.round(await page.evaluate(() => window.scrollY));
+      const key = await entryKeyHere(page);
+      await expect.poll(() => savedY(page, key), 'the landing is the reader\'s place').toBe(landed);
+      await takeLit();
+      await back(page);
+      await sectionsShow(page);
+      await landsAt(page, landed);
+      await staysAt(page, landed);
+      expect(await takeLit(), 'nothing lit').toEqual([]);
+    });
+  }
+
+  test("a reload from the top before a shared link's comment has landed still lands on it, lit", async ({ page }) => {
+    const hold = await stubThread(page);
+    const { release, seen } = hold();
+    await page.goto(`${WALKTHROUGH}#${LIT}`);
+    await seen;
+    await sectionsShow(page);
+    await settle(page);
+    const key = await entryKeyHere(page);
+    // Back at the top, as a pull to refresh gets there, before the comment is in.
+    await scrollAndWait(page, 1000);
+    await scrollAndWait(page, 0);
+    await page.waitForTimeout(400);
+    expect(await savedY(page, key), "no place of the reader's own").toBeUndefined();
+    await page.reload();
+    await sectionsShow(page);
+    release();
+    const lit = page.locator(`#${LIT}`);
+    await expect(lit).toHaveClass(/ring-2/);
+    expect(await centringMoves(lit)).toBeLessThanOrEqual(1);
+  });
+
+  test('an entry with no saved place still lands on its comment, lit', async ({ page }) => {
+    const hold = await stubThread(page);
+    const key = await openAtComment(page, 3000);
+    // As an entry saved before this release, or with storage refused.
+    await page.evaluate((key) => {
+      const stored = JSON.parse(sessionStorage.getItem('sb_scroll')!);
+      delete stored.entries[key];
+      sessionStorage.setItem('sb_scroll', JSON.stringify(stored));
+    }, key);
+    const { release, seen } = hold();
+    await rebuild(page);
+    await seen;
+    await sectionsShow(page);
+    release();
+    const lit = page.locator(`#${LIT}`);
+    await expect(lit).toHaveClass(/ring-2/);
+    expect(await centringMoves(lit)).toBeLessThanOrEqual(1);
+  });
+});
+
+// The bell's links to comments: each makes an entry with React Router's own key, and one followed
+// from another page opens the walkthrough at its top while the thread loads.
+test.describe("the bell's links to comments", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  let ip: string;
+  let user: TestUser;
+
+  test.beforeEach(async ({ page, context }) => {
+    ip = nextTestIp();
+    await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: ip });
+    user = makeUser(readFixtures().token, 'bell');
+    await apiRegister(page, user, ip);
+    await page.addInitScript(() => localStorage.setItem('sb_has_session', '1'));
+  });
+
+  test.afterEach(async ({ page }) => {
+    await apiDeleteUser(page, user, ip);
+  });
+
+  // Answers the bell with replies to the lit comment and the other one, whose hover warms the thread.
+  async function stubBell(page: Page) {
+    const { id: walkthrough } = (await (await page.request.get('/api/walkthroughs/main-story/eye-of-the-hurricane')).json()) as { id: number };
+    const at = new Date().toISOString();
+    const reply = (id: number, label: string) => ({
+      id, type: 'comment_reply', actor_username: 'e2e_someone', label, url: `${WALKTHROUGH}#comment-${id}`,
+      content_type: 'walkthrough', content_id: walkthrough, is_read: false, created_at: at,
+    });
+    const items = [
+      reply(COMMENTS + 6, 'the first comment'),
+      reply(COMMENTS + 11, 'the second comment'),
+      reply(COMMENTS + 14, 'the last comment'),
+      // A reply deleted since: the thread leaves it out.
+      reply(COMMENTS + 99, 'a deleted reply'),
+      { ...reply(COMMENTS + 98, 'a section since renamed'), url: `${WALKTHROUGH}#no-such-section` },
+    ];
+    await page.route('**/api/notifications', route => route.fulfill({ json: { items, unread_count: items.length } }));
+    await page.route('**/api/notifications/*/read', route => route.fulfill({ status: 204 }));
+  }
+  const bell = (page: Page) => page.getByRole('button', { name: /^Notifications/ });
+
+  test("Back between links to two comments on the open page returns to the reader's place and lights nothing", async ({ page }) => {
+    await stubThread(page);
+    await stubBell(page);
+    const takeLit = await recordLit(page);
+    // When the second comment's ring goes on and off.
+    await page.addInitScript((id) => {
+      const w = window as unknown as { ring: { on?: number; off?: number } };
+      w.ring = {};
+      new MutationObserver(() => {
+        const lit = document.getElementById(id)?.classList.contains('ring-2');
+        if (lit && w.ring.on === undefined) w.ring.on = performance.now();
+        if (!lit && w.ring.on !== undefined && w.ring.off === undefined) w.ring.off = performance.now();
+      }).observe(document, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
+    }, OTHER);
+    await page.goto(WALKTHROUGH);
+    await sectionsShow(page);
+    await settle(page);
+    await bell(page).click();
+    await page.getByRole('link', { name: /on the first comment/ }).click();
+    await expect(page.locator(`#${LIT}`)).toHaveClass(/ring-2/);
+    await settle(page);
+    await leaveAt(page, 3000);
+    await bell(page).click();
+    await page.getByRole('link', { name: /on the second comment/ }).click();
+    await expect(page.locator(`#${OTHER}`)).toHaveClass(/ring-2/);
+    await takeLit();
+    const backAt = await page.evaluate(() => performance.now());
+    await page.goBack();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe(`#${LIT}`);
+    await landsAt(page, 3000);
+    await staysAt(page, 3000);
+    expect(await takeLit(), 'nothing lit').toEqual([]);
+    // The second comment's ring goes with the Back, not 2 s after it lit.
+    const ring = await page.evaluate(() => {
+      const r = (window as unknown as { ring: { on: number; off: number } }).ring;
+      return { on: r.on, off: r.off };
+    });
+    expect(backAt - ring.on, 'Back comes well inside the ring\'s 2 s').toBeLessThan(1000);
+    expect(ring.off - backAt, 'the ring goes with the Back').toBeLessThan(500);
+  });
+
+  test('Back to the comment a link opened from another page returns there and lights nothing', async ({ page }) => {
+    const hold = await stubThread(page);
+    await stubBell(page);
+    const takeLit = await recordLit(page);
+    await openLevel(page);
+    await scrollAndWait(page, 2000);
+    const { release, seen } = hold();
+    await bell(page).click();
+    await page.getByRole('link', { name: /on the first comment/ }).click();
+    await seen;
+    await sectionsShow(page);
+    release();
+    await expect(page.locator(`#${LIT}`)).toHaveClass(/ring-2/);
+    // The landing is the reader's place, though they don't scroll.
+    const centred = Math.round(await page.evaluate(() => window.scrollY));
+    const key = await entryKeyHere(page);
+    await expect.poll(() => savedY(page, key)).toBe(centred);
+    await followNext(page);
+    await takeLit();
+    await page.goBack();
+    await sectionsShow(page);
+    await landsAt(page, centred);
+    await staysAt(page, centred);
+    expect(await takeLit(), 'nothing lit').toEqual([]);
+  });
+
+  test("a Forward the browser puts back at the top, after the comment lands off screen, keeps the top as no place", async ({ page }) => {
+    const hold = await stubThread(page);
+    await stubBell(page);
+    await openLevel(page);
+    await scrollAndWait(page, 2000);
+    const { release, seen } = hold();
+    await bell(page).click();
+    await page.getByRole('link', { name: /on the first comment/ }).click();
+    await seen;
+    await sectionsShow(page);
+    const key = await entryKeyHere(page);
+    // Back before the thread is in, from the top: the entry keeps no place. The thread lands meanwhile.
+    await page.goBack();
+    await expect(heading(page, 'Eidos 7')).toBeVisible();
+    const answered = page.waitForResponse(r => new URL(r.url()).pathname.startsWith('/api/comments/walkthrough/'));
+    release();
+    await (await answered).finished();
+    expect(await savedY(page, key), 'no place yet').toBeUndefined();
+    // The page load's second Back or Forward: the app lands the comment inside popstate, and
+    // Chromium then puts back the entry's own offset.
+    await page.goForward();
+    await sectionsShow(page);
+    await expect(page.locator(`#${LIT}`)).toHaveClass(/ring-2/);
+    expect(Math.round(await page.evaluate(() => window.scrollY)), 'the browser put back the top').toBe(0);
+    await settle(page);
+    expect(await savedY(page, key), "the top is no place of the reader's").toBeUndefined();
+    // The comment hasn't landed for the reader, so the top still forgets any place they make.
+    await leaveAt(page, 1000);
+    await scrollAndWait(page, 0);
+    await expect.poll(() => savedY(page, key), "the top is no place of the reader's").toBeUndefined();
+    await page.reload();
+    await sectionsShow(page);
+    const lit = page.locator(`#${LIT}`);
+    await expect(lit).toHaveClass(/ring-2/);
+    expect(await centringMoves(lit)).toBeLessThanOrEqual(1);
+  });
+
+  test("a link to a comment at the page's end, which moves nothing, saves the landing as the reader's place", async ({ page }) => {
+    await stubThread(page);
+    await stubBell(page);
+    await page.goto(WALKTHROUGH);
+    await sectionsShow(page);
+    await expect(page.locator(`#comment-${COMMENTS + 14}`), 'the thread is in').toBeAttached();
+    await settle(page);
+    const bottom = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+    await leaveAt(page, bottom);
+    await bell(page).click();
+    await page.getByRole('link', { name: /on the last comment/ }).click();
+    await expect(page.locator(`#comment-${COMMENTS + 14}`)).toHaveClass(/ring-2/);
+    expect(Math.round(await page.evaluate(() => window.scrollY)), 'the landing moved nothing').toBe(bottom);
+    const key = await entryKeyHere(page);
+    await expect.poll(() => savedY(page, key), "the landing is the reader's place").toBe(bottom);
+  });
+
+  test("a link to a comment the thread doesn't hold saves any place but the top", async ({ page }) => {
+    await stubThread(page);
+    await stubBell(page);
+    await openLevel(page);
+    await scrollAndWait(page, 2000);
+    await bell(page).click();
+    await page.getByRole('link', { name: /on a deleted reply/ }).click();
+    await sectionsShow(page);
+    await expect(page.locator(`#${LIT}`), 'the thread is in').toBeAttached();
+    const key = await entryKeyHere(page);
+    // A scroll with no input (find in page, Tab, an overlay scrollbar) is the reader's place at once.
+    await scrollAndWait(page, 3000);
+    await expect.poll(() => savedY(page, key)).toBe(3000);
+    // The top isn't, while the comment hasn't landed: a return from there goes where the link went.
+    await scrollAndWait(page, 0);
+    await expect.poll(() => savedY(page, key), "no place of the reader's own").toBeUndefined();
+  });
+
+  test("a link to a section the page doesn't have keeps its top as the reader's place", async ({ page }) => {
+    await stubThread(page);
+    await stubBell(page);
+    await openLevel(page);
+    await scrollAndWait(page, 2000);
+    await bell(page).click();
+    const link = page.getByRole('link', { name: /on a section since renamed/ });
+    // The hover warms the walkthrough, so the click shows it in its first commit.
+    const warmed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/walkthroughs/main-story/eye-of-the-hurricane');
+    await link.hover();
+    await (await warmed).finished();
+    await link.click();
+    await sectionsShow(page);
+    const key = await entryKeyHere(page);
+    // Only a comment lands after its page's first ready commit; this link's top is a place like any.
+    await expect.poll(() => savedY(page, key)).toBe(0);
+  });
+
+  test("once the comment a link opened has landed, the top is the reader's place again", async ({ page }) => {
+    const hold = await stubThread(page);
+    await stubBell(page);
+    await openLevel(page);
+    await scrollAndWait(page, 2000);
+    const { release, seen } = hold();
+    await bell(page).click();
+    await page.getByRole('link', { name: /on the first comment/ }).click();
+    await seen;
+    await sectionsShow(page);
+    release();
+    await expect(page.locator(`#${LIT}`)).toHaveClass(/ring-2/);
+    const key = await entryKeyHere(page);
+    await scrollAndWait(page, 0);
+    await expect.poll(() => savedY(page, key)).toBe(0);
+  });
+
+  test('a reload before the comment a link opens has landed still lands on the comment, lit', async ({ page }) => {
+    const hold = await stubThread(page);
+    await stubBell(page);
+    await openLevel(page);
+    await scrollAndWait(page, 2000);
+    const { release, seen } = hold();
+    await bell(page).click();
+    const link = page.getByRole('link', { name: /on the first comment/ });
+    // The hover warms the walkthrough, so the click shows it in its first commit, and asks for its
+    // thread, which is held.
+    const warmed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/walkthroughs/main-story/eye-of-the-hurricane');
+    await link.hover();
+    await (await warmed).finished();
+    await seen;
+    await link.click();
+    await sectionsShow(page);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await savedY(page, await entryKeyHere(page)), 'the top it opened at is no place of the reader\'s').toBeUndefined();
+    await page.reload();
+    await sectionsShow(page);
+    release();
+    const lit = page.locator(`#${LIT}`);
+    await expect(lit).toHaveClass(/ring-2/);
+    expect(await centringMoves(lit)).toBeLessThanOrEqual(1);
   });
 });
 

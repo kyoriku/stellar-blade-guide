@@ -3,6 +3,7 @@ import { NavigationType, useLocation, useNavigationType, type Location } from 'r
 import { readSessionItem, writeSessionItem } from '../utils/storage'
 import { hashTarget } from '../utils/hashTarget'
 import { browserEntryKey } from '../utils/historyEntry'
+import { isCommentId } from '../utils/pageAnchors'
 import {
   cancelsRestore, endsGuard, entryKey, guardAction, placeFor, readPlaces, storedPlaces, withPlace,
   SCROLL_KEY, type Anchor, type InputLike, type Place, type Places,
@@ -121,6 +122,9 @@ let traversedBefore = false
 let fragmentFix: object | null = null
 // The last Back or Forward's start.
 let popAt = 0
+// The comment the address names, while it hasn't landed (a link's, or a visit's with no saved
+// place): the top isn't the reader's place till then, so a return from there lands on it.
+let awaiting: Location | null = null
 // Each navigation's word on whether it goes back to a saved place, decided at its first commit.
 const restoring = new WeakMap<Location, boolean>()
 
@@ -230,7 +234,16 @@ function flush(fresh: boolean): void {
 function noteScroll(): void {
   if (!counts() || locked()) return
   // Pulled past the top, iOS reports a negative offset: that is the top.
-  place = { y: Math.max(0, window.scrollY), a: null }
+  const y = Math.max(0, window.scrollY)
+  if (y === 0 && onScreen && awaiting === onScreen.location) {
+    // The link's top, or a pull to refresh, before the comment lands: the entry keeps no place.
+    window.clearTimeout(timer)
+    place = null
+    dirty = false
+    forget(onScreen.key)
+    return
+  }
+  place = { y, a: null }
   dirty = true
   // At the top at once, so a pull to refresh comes back to the top.
   if (place.y === 0) {
@@ -385,6 +398,8 @@ function arrive(location: Location, type: NavigationType): void {
   // other Back or Forward is the browser's to restore.
   const firstLoad = leaving === null
   const saved = restoredFor(location, type) ? savedAt(onScreen) : null
+  const target = hashTarget(location.hash)
+  awaiting = !saved && target !== null && isCommentId(target) && !document.getElementById(target) ? location : null
   if (saved && (firstLoad || !isReady() || lateFor(saved).length > 0)) {
     restore = { location, at: saved, start: firstLoad ? 0 : popAt, firstLoad, readyAt: null, observer: null, timer: undefined }
     tryLand()
@@ -495,7 +510,8 @@ function onInput(e: Event): void {
 /**
  * Whether this navigation goes back to its entry's saved place: a Back or Forward, a reload, or a
  * rebuilt or restored tab whose entry holds a place, other than the top of a page with no hash.
- * Then the hash's own landing (useHashJump) steps aside. Decided at the navigation's first commit.
+ * Then the hash's own landing (useHashJump) steps aside, as do a comment's centring and highlight
+ * (CommentSection). Decided at the navigation's first commit.
  */
 export function restoredFor(location: Location, type: NavigationType): boolean {
   let decided = restoring.get(location)
@@ -514,17 +530,39 @@ export function restoredFor(location: Location, type: NavigationType): boolean {
 
 /**
  * After the app's own jump (a Contents entry, Back to top, a hash landing): the reader's choice ends
- * any restore still to come, and its place is written as it lands.
+ * any restore still to come, and its place is written as it lands. A comment's landing passes its
+ * navigation, and its place counts even where its scroll doesn't (in the quiet after a first load or
+ * a Back, or when the page was already there), if the comment is still on screen a frame later.
  */
-export function noteJump(): void {
+export function noteJump(landedFor?: Location): void {
   endRestore()
   stopGuard()
   landing = null
   fragmentFix = null
+  awaiting = null
   // The jump's scroll event comes first in the next frame.
   requestAnimationFrame(() => safely(() => {
+    if (landedFor && onScreen?.location === landedFor && document.visibilityState === 'visible'
+      && crashedFor !== landedFor && isReady() && !locked()) {
+      if (shows(landedFor)) {
+        place = { y: Math.max(0, window.scrollY), a: null }
+        dirty = true
+      } else {
+        // The browser's own restore after a Back or Forward undid it: it hasn't landed yet.
+        awaiting = landedFor
+      }
+    }
     if (dirty) flush(true)
   }))
+}
+
+// Whether what the address names is on screen, below the navbar.
+function shows(location: Location): boolean {
+  const id = hashTarget(location.hash)
+  const el = id ? document.getElementById(id) : null
+  if (!el) return false
+  const { top, bottom } = el.getBoundingClientRect()
+  return bottom > BAND && top < window.innerHeight
 }
 
 /** From the page's error boundary: nothing counts until the next navigation. */
