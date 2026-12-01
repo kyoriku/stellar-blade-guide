@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, type RefObject } from 'react'
 import { NavigationType, useLocation, useNavigationType, type Location } from 'react-router-dom'
 import { readSessionItem, writeSessionItem } from '../utils/storage'
 import { hashTarget } from '../utils/hashTarget'
+import { browserEntryKey } from '../utils/historyEntry'
 import {
   cancelsRestore, endsGuard, entryKey, guardAction, placeFor, readPlaces, storedPlaces, withPlace,
   SCROLL_KEY, type Anchor, type InputLike, type Place, type Places,
@@ -184,6 +185,12 @@ function entryFor(location: Location): Entry {
   return { key, path: location.pathname, location }
 }
 
+// The entry the browser is on: already the next one while a navigation renders, before arrive.
+function browserEntry(): string {
+  const navigation = (window as { navigation?: { currentEntry?: { key?: string } | null } }).navigation
+  return entryKey(browserEntryKey(), window.history.state, navigation?.currentEntry?.key ?? null, window.location.pathname, window.location.hash)
+}
+
 function stored(): Places {
   return readPlaces(readSessionItem(SCROLL_KEY))
 }
@@ -290,21 +297,27 @@ function checkGuard(): void {
   else if (action === 'stop') stopGuard()
 }
 
+// Late content still to come that the place reaches, or that may bring its element: one not on the
+// page yet (a comment, at another width) may come with any late content.
+function lateFor(at: At): Late[] {
+  const reach = at.y + window.innerHeight
+  const missing = at.a !== null && !document.getElementById(at.a.id)
+  return [...late.values()].filter(item => !item.settled && (missing || item.top() <= reach))
+}
+
 // Waits for the page's content, then for late content the place reaches, then lands, following
 // the page's growth while the place is out of reach, for a while.
 function tryLand(): void {
   const r = restore
-  if (!r || onScreen?.location !== r.location || crashedFor === r.location || !isReady()) return
+  // Never once the browser has moved on: the next page's effects run before arrive ends it.
+  if (!r || onScreen?.location !== r.location || browserEntry() !== onScreen.key || crashedFor === r.location || !isReady()) return
   const now = performance.now()
   r.readyAt ??= now
   window.clearTimeout(r.timer)
-  const reach = r.at.y + window.innerHeight
-  // An element not on the page yet (a comment, at another width) may come with any late content.
-  const missing = r.at.a !== null && !document.getElementById(r.at.a.id)
   let wait = Infinity
-  for (const item of late.values()) {
+  for (const item of lateFor(r.at)) {
     const left = r.readyAt + item.waitMs - now
-    if (!item.settled && left > 0 && (missing || item.top() <= reach)) wait = Math.min(wait, left)
+    if (left > 0) wait = Math.min(wait, left)
   }
   if (wait !== Infinity) {
     r.timer = window.setTimeout(() => safely(tryLand), wait)
@@ -367,18 +380,17 @@ function arrive(location: Location, type: NavigationType): void {
   }
   quietUntil = type === NavigationType.Pop ? performance.now() + QUIET_MS : 0
   waitsForReady = type === NavigationType.Pop && !isReady()
-  // A first load (a reload, a rebuilt Back or Forward, a restored tab), or a Back or Forward whose
-  // content left memory. A cached Back or Forward is the browser's to restore.
+  // A first load (a reload, a rebuilt Back or Forward, a restored tab), a Back or Forward whose
+  // content left memory, or one whose place waits for late content (a thread fetched again). Any
+  // other Back or Forward is the browser's to restore.
   const firstLoad = leaving === null
-  const restoring = restoredFor(location, type)
-  const at = restoring && (firstLoad || !isReady()) ? savedAt(onScreen) : null
-  if (at) {
-    restore = { location, at, start: firstLoad ? 0 : popAt, firstLoad, readyAt: null, observer: null, timer: undefined }
+  const saved = restoredFor(location, type) ? savedAt(onScreen) : null
+  if (saved && (firstLoad || !isReady() || lateFor(saved).length > 0)) {
+    restore = { location, at: saved, start: firstLoad ? 0 : popAt, firstLoad, readyAt: null, observer: null, timer: undefined }
     tryLand()
-  } else if (restoring && traversal && !traversedBefore && hashTarget(location.hash) !== null) {
-    const saved = savedAt(onScreen)
-    if (saved) correctFragment(location, saved, popAt)
   }
+  // Chromium's landing on the hash is put right at once, even while a restore waits for late content.
+  if (saved && traversal && !traversedBefore && hashTarget(location.hash) !== null) correctFragment(location, saved, popAt)
   if (traversal) traversedBefore = true
 }
 

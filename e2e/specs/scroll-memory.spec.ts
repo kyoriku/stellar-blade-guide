@@ -487,6 +487,41 @@ async function staysAt(page: Page, y: number) {
   expect(Math.round(await page.evaluate(() => window.scrollY))).toBe(y);
 }
 
+// The walkthrough's thread, answered with 15 comments.
+const COMMENTS = 2147000400;
+
+// The function returned holds its next answers until their release, and says when the first of
+// them has arrived.
+async function stubThread(page: Page) {
+  const { id } = (await (await page.request.get('/api/walkthroughs/main-story/eye-of-the-hurricane')).json()) as { id: number };
+  const created = new Date().toISOString();
+  const thread = Array.from({ length: 15 }, (_, i) => ({
+    id: COMMENTS + i, content_type: 'walkthrough', content_id: id, parent_id: null,
+    body: `E2E comment ${i}: ${'a few words of a comment '.repeat(12)}`, is_deleted: false, created_at: created, updated_at: created,
+    user: { id: 1, username: 'e2e_someone', avatar_url: null, role: 'user' }, replies: [],
+  }));
+  let held: Promise<void> = Promise.resolve();
+  let arrived = () => {};
+  await page.route(`**/api/comments/walkthrough/${id}`, async route => {
+    arrived();
+    await held;
+    await route.fulfill({ json: thread });
+  });
+  return () => {
+    let release!: () => void;
+    held = new Promise<void>(resolve => { release = resolve; });
+    const seen = new Promise<void>(resolve => { arrived = resolve; });
+    return { release, seen };
+  };
+}
+
+// The walkthrough's Next link, followed with the DOM's click, which scrolls nothing first.
+async function followNext(page: Page) {
+  const title = await page.getByRole('heading', { level: 1 }).textContent();
+  await page.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>('main a')].find(a => a.textContent?.trim().startsWith('Next'))!.click());
+  await expect(page.getByRole('heading', { level: 1 })).not.toHaveText(title!);
+}
+
 test.describe('restoring', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
@@ -581,6 +616,68 @@ test.describe('restoring', () => {
     await reloaded;
     await landsAt(page, 3000);
     await staysAt(page, 3000);
+  });
+
+  test('Back to a page still in memory whose thread left it returns to a place in the thread once it is in', async ({ page }) => {
+    await page.clock.install();
+    const hold = await stubThread(page);
+    await openWalkthrough(page);
+    const tenth = page.locator(`#comment-${COMMENTS + 10}`);
+    await expect(tenth).toBeVisible();
+    const y = await tenth.evaluate(el => Math.round(el.getBoundingClientRect().top + window.scrollY - 120));
+    const key = await leaveAt(page, y);
+    const { a } = (await savedPlaces(page))[key];
+    expect(a?.id, 'the place names a comment').toMatch(/^comment-/);
+    await followNext(page);
+    // Three quarters of an hour on, a hover over Previous fetches the walkthrough again, which
+    // TanStack then keeps another hour; nothing fetches its thread, which goes at the hour.
+    await page.clock.fastForward('45:00');
+    const refetched = page.waitForResponse(r => new URL(r.url()).pathname === '/api/walkthroughs/main-story/eye-of-the-hurricane');
+    await page.locator('main a').filter({ hasText: /^Previous/ }).hover();
+    await refetched;
+    await page.clock.fastForward('20:00');
+    const { release, seen } = hold();
+    await page.goBack();
+    await seen;
+    await sectionsShow(page);
+    await expect(tenth, 'the thread is still out').not.toBeAttached();
+    release();
+    const atPlace = () => page.evaluate(({ id, dy }) => {
+      const el = document.getElementById(id);
+      return el ? Math.abs(el.getBoundingClientRect().top - dy) <= 1 : false;
+    }, a!);
+    await expect.poll(atPlace, { timeout: 10_000 }).toBe(true);
+    await page.waitForTimeout(500);
+    expect(await atPlace(), 'still there').toBe(true);
+  });
+
+  test('a link followed while the restore waits for the thread opens its page at the top, and keeps the place', async ({ page }) => {
+    const hold = await stubThread(page);
+    await openWalkthrough(page);
+    const y = await page.locator(`#comment-${COMMENTS + 11}`).evaluate(el => Math.round(el.getBoundingClientRect().top + window.scrollY - 120));
+    const key = await leaveAt(page, y);
+    const { y: savedAtFirst, a } = (await savedPlaces(page))[key];
+    expect(a?.id, 'the place names a comment').toMatch(/^comment-/);
+    const { release, seen } = hold();
+    await rebuild(page);
+    await seen;
+    await sectionsShow(page);
+    // The restore waits for the thread. The reader, who doesn't scroll, opens Main Story's list from
+    // the navbar's menu: Previous and Next come from that list, so it is in memory and the page is
+    // ready in its first commit, with no thread of its own to wait for.
+    await expect(page.locator('main a').filter({ hasText: /^Next/ })).toBeAttached();
+    await page.mouse.move(5, 700);
+    await page.locator('nav').getByRole('link', { name: 'Walkthroughs', exact: true }).hover();
+    await page.locator('nav').getByRole('link', { name: 'Main Story', exact: true }).click();
+    await expect(page).toHaveURL(/\/walkthroughs\/main-story$/);
+    await expect(page.locator('main a[href^="/walkthroughs/main-story/"]').first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), 'a list long enough to scroll').toBeGreaterThan(500);
+    expect(await page.evaluate(() => window.scrollY), 'the list opens at its top').toBe(0);
+    release();
+    await page.waitForTimeout(400);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    const kept = (await savedPlaces(page))[key];
+    expect({ y: kept.y, a: kept.a }, "the walkthrough's place as it was").toEqual({ y: savedAtFirst, a });
   });
 
   test("a rebuild at another width lands on the element the place names, not the old offset", async ({ page }) => {
@@ -1330,6 +1427,40 @@ test.describe("a signed-in reader's restore", () => {
       expect(await atPlace(), 'still there once the line has wrapped').toBe(true);
     });
   }
+
+  test("Back to a #hash entry while progress is still out puts Chromium's landing right at once", async ({ page }) => {
+    const progress = await holdRoute(page, '**/api/progress');
+    const top = () => page.evaluate(() => {
+      const el = document.getElementById('parking-tower');
+      return el ? Math.round(el.getBoundingClientRect().top) : null;
+    });
+    await page.goto(`${LEVEL}#parking-tower`);
+    await cardsShow(page);
+    // Progress was asked for and is held, so a restore at the Back waits for it.
+    await progress.seen;
+    await expect.poll(top).toBe(97);
+    await settle(page);
+    await leaveAt(page, 6000);
+    await page.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>('main a')].find(a => a.textContent?.trim().startsWith('Next'))!.click());
+    await expect(heading(page, 'Xion')).toBeVisible();
+    await page.evaluate(() => {
+      const w = window as unknown as { popAt: number; reachedAt?: number };
+      addEventListener('popstate', () => { w.popAt = performance.now(); }, { once: true });
+      addEventListener('scroll', () => {
+        if (w.reachedAt === undefined && Math.abs(window.scrollY - 6000) <= 1) w.reachedAt = performance.now();
+      });
+    });
+    await page.goBack();
+    await expect(heading(page, 'Eidos 7')).toBeVisible();
+    await landsAt(page, 6000);
+    // At the first frame, not when the restore, waiting for progress, lands 1.5 s on.
+    const { popAt, reachedAt } = await page.evaluate(() => {
+      const w = window as unknown as { popAt: number; reachedAt: number };
+      return { popAt: w.popAt, reachedAt: w.reachedAt };
+    });
+    expect(reachedAt - popAt).toBeLessThan(800);
+    progress.release();
+  });
 
   test('progress still held: the restore lands 1.5 s after the content', async ({ page }) => {
     const progress = await rebuildHeld(page);
