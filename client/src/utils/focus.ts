@@ -13,3 +13,11 @@ export function focusLeftNowhere(leaving?: Element | null): boolean {
 export function focusIfLeftNowhere(heading: HTMLElement | null): void {
   if (heading && focusLeftNowhere()) heading.focus()
 }
+
+// Whether any of el shows on screen below the fixed navbar, whose height is defined once, in
+// index.css: what keeps focus without leaving it where the reader can't see it.
+export function showsBelowNavbar(el: Element): boolean {
+  const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--nav-height')) || 0
+  const { top, bottom } = el.getBoundingClientRect()
+  return bottom > bar && top < window.innerHeight
+}

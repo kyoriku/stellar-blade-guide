@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { useLocation } from 'react-router-dom'
 import { isValidGalleryImage } from '../utils/image'
 import { setTo } from '../utils/setTo'
+import { showsBelowNavbar } from '../utils/focus'
 
 // The image lightbox on the level, type and walkthrough pages: one slide per
 // thumbnail the page shows, in page order, opened on the thumbnail clicked. A
@@ -138,12 +139,43 @@ export function usePageLightbox<T>(rendered: T, galleriesOf: (rendered: T) => re
     committed.current = page;
   }, [page]);
 
+  // What had focus as a thumbnail opened the viewer: the viewer gives focus back to it on close.
+  const opener = useRef<HTMLElement | null>(null);
+
   const onImageClick = useCallback<ImageClickHandler>((galleryKey, position) => {
     const slide = slideIndex(committed.current, galleryKey, position);
     if (slide === null) return;
+    const focused = document.activeElement;
+    opener.current = focused instanceof HTMLElement && focused !== document.body ? focused : null;
     setIndex(slide);
     setOpen(true);
   }, []);
+
+  // Two frames after it closes, once a Back's or Forward's restore has landed: what it gave focus
+  // back to, off screen now or behind the navbar, gives it up, so the reader's next Space scrolls
+  // the page rather than opening the viewer again. Escape and the close button leave it on screen,
+  // where it keeps focus.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open) {
+      wasOpen.current = true;
+      return;
+    }
+    if (!wasOpen.current) return;
+    wasOpen.current = false;
+    const el = opener.current;
+    if (!el) return;
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        if (document.activeElement === el && !showsBelowNavbar(el)) el.blur();
+      });
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [open]);
 
   const close = useCallback(() => setOpen(false), []);
 
