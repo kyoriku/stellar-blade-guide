@@ -300,6 +300,95 @@ test.describe('saving', () => {
     await expect.poll(() => savedY(page, key)).toBe(1888);
   });
 
+  // Eidos 7 left at 1200 for Xion by its Next link: the key of the entry left.
+  async function leaveForXion(page: Page) {
+    await openLevel(page);
+    const key = await entryKeyHere(page);
+    await scrollThenClick(page, 1200, 'main a', 'Next');
+    await expect(heading(page, 'Xion')).toBeVisible();
+    await cardsShow(page);
+    return key;
+  }
+
+  test('a wheel just after Back counts, so a reload and a rebuild return to where it went', async ({ page }) => {
+    const key = await leaveForXion(page);
+    await page.mouse.move(640, 450);
+    // How long after the Back's popstate the page's last scroll came.
+    await page.evaluate(() => {
+      const w = window as unknown as { popAt?: number; lastScroll: number };
+      w.lastScroll = -1;
+      addEventListener('popstate', () => { w.popAt = performance.now(); }, { capture: true, once: true });
+      addEventListener('scroll', () => { if (w.popAt !== undefined) w.lastScroll = performance.now() - w.popAt; }, { passive: true });
+    });
+    await page.goBack();
+    // As soon as the browser has put the place back.
+    await page.waitForFunction(() => Math.abs(window.scrollY - 1200) <= 1, null, { polling: 'raf' });
+    await page.mouse.wheel(0, 300);
+    await landsAt(page, 1500);
+    const last = await page.evaluate(() => (window as unknown as { lastScroll: number }).lastScroll);
+    expect(last, "the wheel's scroll ends inside the wait after Back, or this test can't tell").toBeLessThan(300);
+    await expect.poll(() => savedY(page, key)).toBe(1500);
+
+    await page.reload();
+    await landsAt(page, 1500);
+    await rebuild(page);
+    await landsAt(page, 1500);
+  });
+
+  test('a page left alone after Back saves nothing new', async ({ page }) => {
+    const key = await leaveForXion(page);
+    const left = (await savedPlaces(page))[key];
+    expect(left?.y).toBe(1200);
+    await page.goBack();
+    await expect(heading(page, 'Eidos 7')).toBeVisible();
+    await landsAt(page, 1200);
+    await page.waitForTimeout(1000);
+    expect((await savedPlaces(page))[key], 'the place saved as the page was left, untouched').toEqual(left);
+  });
+
+  test("a press, Tab or a wheel begun before the Back doesn't end the wait for the browser's restore", async ({ page }) => {
+    const key = await leaveForXion(page);
+    // Once the Back has committed; none of them scrolls the page, and Firefox's restore in steps does, 50 ms on.
+    await page.evaluate(() => new Promise<void>(resolve => {
+      const held = new WheelEvent('wheel', { deltaY: 200 });
+      addEventListener('popstate', () => {
+        setTimeout(() => {
+          dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 640, clientY: 450 }));
+          dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+          dispatchEvent(held);
+        }, 20);
+        setTimeout(() => { window.scrollTo(0, 1777); resolve(); }, 50);
+      }, { once: true });
+      history.back();
+    }));
+    await expect(heading(page, 'Eidos 7')).toBeVisible();
+    await page.waitForTimeout(400);
+    expect(await savedY(page, key)).toBe(1200);
+  });
+
+  test('a wheel just after a load counts too', async ({ page }) => {
+    await page.mouse.move(640, 450);
+    // How long after the first card showed the page's last scroll came.
+    await page.addInitScript(() => {
+      const w = window as unknown as { shownAt?: number; lastScroll: number };
+      w.lastScroll = -1;
+      new MutationObserver((_, observer) => {
+        if (!document.querySelector('section[id] article[id]')) return;
+        observer.disconnect();
+        w.shownAt = performance.now();
+      }).observe(document, { childList: true, subtree: true });
+      addEventListener('scroll', () => { if (w.shownAt !== undefined) w.lastScroll = performance.now() - w.shownAt; }, { passive: true });
+    });
+    await page.goto(LEVEL);
+    await page.waitForFunction(() => (window as unknown as { shownAt?: number }).shownAt !== undefined, null, { polling: 'raf' });
+    await page.mouse.wheel(0, 300);
+    await landsAt(page, 300);
+    const last = await page.evaluate(() => (window as unknown as { lastScroll: number }).lastScroll);
+    expect(last, "the wheel's scroll ends inside the wait after the load, or this test can't tell").toBeLessThan(300);
+    const key = await entryKeyHere(page);
+    await expect.poll(() => savedY(page, key)).toBe(300);
+  });
+
   test('saving makes no history call', async ({ page }) => {
     const calls = await recordHistoryCalls(page);
     await openLevel(page);
@@ -1530,6 +1619,43 @@ test.describe("the bell's links to comments", () => {
     await leaveAt(page, 1000);
     await scrollAndWait(page, 0);
     await expect.poll(() => savedY(page, key), "the top is no place of the reader's").toBeUndefined();
+    await page.reload();
+    await sectionsShow(page);
+    const lit = page.locator(`#${LIT}`);
+    await expect(lit).toHaveClass(/ring-2/);
+    expect(await centringMoves(lit)).toBeLessThanOrEqual(1);
+  });
+
+  test("that Forward keeps the top as no place when the reader's input ends the wait before the browser puts it back", async ({ page }) => {
+    const hold = await stubThread(page);
+    await stubBell(page);
+    await openLevel(page);
+    await scrollAndWait(page, 2000);
+    const { release, seen } = hold();
+    await bell(page).click();
+    await page.getByRole('link', { name: /on the first comment/ }).click();
+    await seen;
+    await sectionsShow(page);
+    const key = await entryKeyHere(page);
+    await page.goBack();
+    await expect(heading(page, 'Eidos 7')).toBeVisible();
+    const answered = page.waitForResponse(r => new URL(r.url()).pathname.startsWith('/api/comments/walkthrough/'));
+    release();
+    await (await answered).finished();
+    // The reader's wheel in popstate, once the app has landed the comment: a page's own event,
+    // which ends the wait and scrolls nothing.
+    await page.evaluate((id) => addEventListener('popstate', () => {
+      const r = document.getElementById(id)?.getBoundingClientRect();
+      (window as unknown as { landedAtWheel: boolean }).landedAtWheel = !!r && r.bottom > 0 && r.top < innerHeight;
+      dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+    }, { once: true }), LIT);
+    await page.goForward();
+    await sectionsShow(page);
+    await expect(page.locator(`#${LIT}`)).toHaveClass(/ring-2/);
+    expect(await page.evaluate(() => (window as unknown as { landedAtWheel: boolean }).landedAtWheel), 'the comment had landed').toBe(true);
+    expect(Math.round(await page.evaluate(() => window.scrollY)), 'the browser put back the top').toBe(0);
+    await settle(page);
+    expect(await savedY(page, key), "the top is no place of the reader's").toBeUndefined();
     await page.reload();
     await sectionsShow(page);
     const lit = page.locator(`#${LIT}`);

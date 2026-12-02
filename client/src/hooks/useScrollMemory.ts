@@ -22,7 +22,7 @@ import {
 const SAVE_PAUSE_MS = 300
 // After a Back or Forward (and the first load, React Router's initial POP), the browser's own
 // restore can land in steps (Firefox's same-document restore does), so nothing counts until it
-// has settled.
+// has settled or the reader scrolls.
 const QUIET_MS = 300
 // The elements a place can name: every jump target carries scroll-anchor, and comments their id.
 const ANCHORS = '.scroll-anchor[id], [id^="comment-"]'
@@ -489,6 +489,8 @@ function onInput(e: Event): void {
     control: !!target?.closest('button, summary, [role="button"]'),
   }
   const scrollbarX = document.documentElement.clientWidth
+  // The reader's own scroll counts at once, never the gesture that went Back.
+  if (cancelsRestore(input, popAt, scrollbarX)) quietUntil = 0
   if (restore && cancelsRestore(input, restore.start, scrollbarX)) {
     endRestore()
     if (isReady() && !waitsForReady) noteOnceSettled()
@@ -532,25 +534,24 @@ export function restoredFor(location: Location, type: NavigationType): boolean {
  * After the app's own jump (a Contents entry, Back to top, a hash landing): the reader's choice ends
  * any restore still to come, and its place is written as it lands. A comment's landing passes its
  * navigation, and its place counts even where its scroll doesn't (in the quiet after a first load or
- * a Back, or when the page was already there), if the comment is still on screen a frame later.
+ * a Back, or when the page was already there), if the comment is still on screen a frame later;
+ * until then the top isn't the reader's place.
  */
 export function noteJump(landedFor?: Location): void {
   endRestore()
   stopGuard()
   landing = null
   fragmentFix = null
-  awaiting = null
+  // A comment hasn't landed till its frame shows it: the browser's own restore after a Back or
+  // Forward can undo the landing first.
+  awaiting = landedFor ?? null
   // The jump's scroll event comes first in the next frame.
   requestAnimationFrame(() => safely(() => {
     if (landedFor && onScreen?.location === landedFor && document.visibilityState === 'visible'
-      && crashedFor !== landedFor && isReady() && !locked()) {
-      if (shows(landedFor)) {
-        place = { y: Math.max(0, window.scrollY), a: null }
-        dirty = true
-      } else {
-        // The browser's own restore after a Back or Forward undid it: it hasn't landed yet.
-        awaiting = landedFor
-      }
+      && crashedFor !== landedFor && isReady() && !locked() && shows(landedFor)) {
+      place = { y: Math.max(0, window.scrollY), a: null }
+      dirty = true
+      awaiting = null
     }
     if (dirty) flush(true)
   }))
