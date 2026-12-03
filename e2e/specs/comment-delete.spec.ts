@@ -3,6 +3,7 @@ import { readFixtures, createCommentThread, deleteFixtureComments, type Fixtures
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
 import { expectBusyNow, expectBusyPattern, idleBox } from '../helpers/busy';
+import { entryKeyHere, savedY, settle } from '../helpers/scroll';
 
 // The comment delete dialog (components/ConfirmModal.tsx), on the bulk dialog's
 // pattern: a labelled modal that takes focus and gives it back, and refuses every
@@ -21,6 +22,7 @@ test.describe('comment delete dialog', () => {
   let ip: string;
   let user: TestUser;
   let parentId: number;
+  let replyId: number;
   let pagePath: string;
   // A walkthrough section near the top of the page.
   let sectionId: string;
@@ -34,7 +36,7 @@ test.describe('comment delete dialog', () => {
     await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: ip });
     user = makeUser(fx.token, 'cdel');
     await apiRegister(page, user, ip);
-    ({ parentId } = await createCommentThread(fx, user.username));
+    ({ parentId, replyId } = await createCommentThread(fx, user.username));
     pagePath = `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
     sectionId = fx.titledSection.anchor;
     await page.addInitScript(() => localStorage.setItem('sb_has_session', '1'));
@@ -260,6 +262,39 @@ test.describe('comment delete dialog', () => {
         await closed(page);
         expect(await offset(page), 'the offset Back restored').toBe(y);
         expect(await focusOnPage(page), 'focus on the page, not on Delete behind the navbar').toBe(true);
+        // So Space pages the window, rather than pressing a Delete they can't see.
+        await page.keyboard.press('Space');
+        await expect.poll(() => offset(page)).toBeGreaterThan(y);
+        await expect(dialog(page)).toHaveCount(0);
+      });
+
+      // Chrome lands a page load's first Back to an entry with a hash on its anchor, where the dialog's
+      // close gives focus back to a Delete that shows there; the scroll memory then puts the page
+      // right, a frame later, to a place that hides it.
+      test(`the first Back to a comment's address, put right to a place that hides Delete, leaves focus on the page (click as in ${browser})`, async ({ page }) => {
+        // A document loaded on the parent's address, so the Back to that entry is its first.
+        await page.goto('about:blank');
+        await page.goto(`${pagePath}#comment-${parentId}`);
+        await expect(deleteAction(page)).toBeInViewport();
+        if (browser === 'Safari') await clickAsSafari(page);
+        await settle(page);
+        const nav = await navBottom(page);
+        const { y, bottom } = await leaveDeleteAt(page, 'bottom', nav - 15);
+        expect(bottom, 'Delete ends behind the navbar').toBeLessThanOrEqual(nav);
+        const key = await entryKeyHere(page);
+        await expect.poll(() => savedY(page, key), 'that place is saved').toBe(y);
+        // The reply's address, with the parent's Delete brought into view there.
+        await page.goto(`${pagePath}#comment-${replyId}`);
+        await deleteAction(page).evaluate(el => el.scrollIntoView({ block: 'center' }));
+        await expect(deleteAction(page)).toBeInViewport();
+        await deleteAction(page).click();
+        await expect(dialog(page)).toBeVisible();
+
+        await page.goBack();
+        await expect.poll(() => page.evaluate(() => location.hash)).toBe(`#comment-${parentId}`);
+        await closed(page);
+        await expect.poll(() => offset(page), 'put right to the place saved').toBe(y);
+        await expect.poll(() => focusOnPage(page), 'focus on the page, not on Delete behind the navbar').toBe(true);
         // So Space pages the window, rather than pressing a Delete they can't see.
         await page.keyboard.press('Space');
         await expect.poll(() => offset(page)).toBeGreaterThan(y);

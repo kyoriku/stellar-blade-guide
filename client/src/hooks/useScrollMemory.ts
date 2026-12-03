@@ -4,6 +4,7 @@ import { readSessionItem, writeSessionItem } from '../utils/storage'
 import { hashTarget } from '../utils/hashTarget'
 import { browserEntryKey } from '../utils/historyEntry'
 import { isCommentId } from '../utils/pageAnchors'
+import { showsBelowNavbar } from '../utils/focus'
 import {
   cancelsRestore, endsGuard, entryKey, guardAction, placeFor, readPlaces, storedPlaces, withPlace,
   SCROLL_KEY, type Anchor, type InputLike, type Place, type Places,
@@ -149,6 +150,23 @@ function locked(): boolean {
 }
 
 const maxScroll = () => document.documentElement.scrollHeight - window.innerHeight
+
+// What a key acts on where it is, out of sight: Space or Enter presses or toggles it, an arrow changes
+// it. A text field isn't one, since typing brings it back into view.
+const PRESSABLE = 'a[href], button, summary, select, input[type="checkbox"], input[type="radio"], [role="button"], [role="link"], [role^="menuitem"]'
+
+// The scroll memory's own moves (a restore landing, the guard putting the place back, Chrome's landing
+// on the hash put right): a control that has focus and that the move carries out of sight gives it up,
+// so the reader's next key can't act on what they can't see. What the move leaves where it was keeps
+// it: the navbar's controls, and an overlay's, such as the image viewer's toolbar over the navbar.
+function moveTo(y: number): void {
+  const focused = document.activeElement
+  const control = focused instanceof HTMLElement && focused.matches(PRESSABLE) ? focused : null
+  const before = control?.getBoundingClientRect().top
+  window.scrollTo(0, y)
+  if (!control || before === undefined || document.activeElement !== control) return
+  if (Math.abs(control.getBoundingClientRect().top - before) > 1 && !showsBelowNavbar(control)) control.blur()
+}
 
 // Now, on input events' clock (a page clock that tests fake leaves this alone).
 const eventNow = () => new Event('').timeStamp
@@ -308,7 +326,7 @@ function checkGuard(): void {
   if (!guard) return
   const browsers = [guard.raw, fragmentY()].filter((v): v is number => v !== null)
   const action = guardAction(window.scrollY, guard.y, maxScroll(), browsers)
-  if (action === 'reapply') window.scrollTo(0, guard.y)
+  if (action === 'reapply') moveTo(guard.y)
   else if (action === 'stop') stopGuard()
 }
 
@@ -340,7 +358,7 @@ function tryLand(): void {
   }
   const y = targetY(r.at)
   const from = window.scrollY
-  window.scrollTo(0, y)
+  moveTo(y)
   if (Math.abs(window.scrollY - y) <= 1) {
     endRestore()
     landing = { location: r.location, at: eventNow(), from, start: r.start }
@@ -426,7 +444,7 @@ function correctFragment(location: Location, at: At, start: number): void {
     const landing = fragmentY()
     if (landing === null || Math.abs(window.scrollY - Math.min(landing, maxScroll())) > 1) return false
     const y = targetY(at)
-    if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y)
+    if (Math.abs(window.scrollY - y) > 1) moveTo(y)
     fragmentFix = null
     return true
   }

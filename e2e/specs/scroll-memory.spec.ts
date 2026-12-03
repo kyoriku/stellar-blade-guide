@@ -2154,4 +2154,82 @@ test.describe("a signed-in reader's restore", () => {
     expect(found).not.toBeNull();
     expect(landed!).toBeGreaterThanOrEqual(found!);
   });
+
+  // The restore's landing takes focus off a button or link it carries out of sight, so the reader's
+  // next Space can't press what they can't see; a text field keeps it, since typing brings it back.
+  test('a button focused while the restore waits gives up focus when the landing carries it out of sight', async ({ page }) => {
+    const progress = await rebuildHeld(page);
+    const pill = page.getByRole('button', { name: 'NG+', exact: true });
+    await pill.focus();
+    await expect(pill).toBeFocused();
+    expect((await timings(page)).landed, 'before the landing').toBeNull();
+    progress.release();
+    await landsAt(page, 3300);
+    await expect(pill, 'carried out of sight').not.toBeInViewport();
+    await expect.poll(() => page.evaluate(() => document.activeElement === document.body), 'focus on the page').toBe(true);
+  });
+
+  test('a text field focused while the restore waits keeps focus when the landing carries it out of sight', async ({ page }) => {
+    const progress = await rebuildHeld(page);
+    const box = page.getByPlaceholder('Share your thoughts, tips, or questions…');
+    await box.focus();
+    await expect(box).toBeFocused();
+    expect((await timings(page)).landed, 'before the landing').toBeNull();
+    progress.release();
+    await landsAt(page, 3300);
+    await expect(box, 'carried out of sight').not.toBeInViewport();
+    await expect(box).toBeFocused();
+  });
+
+  // Leaves `path` with its place filed at 3300 and rebuilds it with progress held, so the restore waits
+  // with the page up; gives the held route once the cards show.
+  async function rebuildHeldAt(page: Page, path: string) {
+    await page.goto(path);
+    await cardsShow(page);
+    await settle(page);
+    await fileInstead(page, await leaveAt(page, 3000), 3300);
+    await page.goto('about:blank');
+    const progress = await holdRoute(page, '**/api/progress');
+    await page.goBack();
+    await progress.seen;
+    await cardsShow(page);
+    return progress;
+  }
+
+  test('a select focused while the restore waits gives up focus when the landing carries it out of sight', async ({ page }) => {
+    // Documents spans one cycle, so its subtype select stands where other types show their pills.
+    const progress = await rebuildHeldAt(page, '/collectibles/documents');
+    const select = page.locator('main select');
+    await select.focus();
+    await expect(select).toBeFocused();
+    expect(Math.round(await page.evaluate(() => window.scrollY)), 'before the landing').not.toBe(3300);
+    progress.release();
+    await landsAt(page, 3300);
+    await expect(select, 'carried out of sight').not.toBeInViewport();
+    await expect.poll(() => page.evaluate(() => document.activeElement === document.body), 'focus on the page').toBe(true);
+    // So ArrowDown scrolls the page, rather than changing the filter out of sight.
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThan(3300);
+    await expect(select).toHaveValue('All');
+  });
+
+  test("a landing under the open image viewer leaves focus on its toolbar, which the move doesn't carry", async ({ page }) => {
+    const progress = await rebuildHeld(page);
+    // The viewer opened while the restore waits, with focus on its Close button, drawn over the navbar.
+    const thumbnail = page.locator('section[id] article[id] button[type="button"]:has(img)').first();
+    await thumbnail.scrollIntoViewIfNeeded();
+    await thumbnail.click();
+    const viewer = page.locator('.yarl__portal');
+    await expect(viewer).toHaveCount(1);
+    const close = viewer.getByRole('button', { name: 'Close' });
+    await close.focus();
+    await expect(close).toBeFocused();
+    expect((await timings(page)).landed, 'before the landing').toBeNull();
+    progress.release();
+    await landsAt(page, 3300);
+    await expect(close).toBeFocused();
+    // So Escape still closes it.
+    await page.keyboard.press('Escape');
+    await expect(viewer).toHaveCount(0);
+  });
 });
