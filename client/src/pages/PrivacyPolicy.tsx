@@ -166,7 +166,7 @@ export default function PrivacyPolicy() {
           </section>
 
           <div className="text-sm text-gray-400 text-center pt-6 border-t border-gray-700">
-            Last Updated: November 29, 2026
+            Last Updated: December 3, 2026
           </div>
         </div>
       </div>
