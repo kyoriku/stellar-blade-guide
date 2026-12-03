@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { isValidGalleryImage } from '../utils/image'
 import { setTo } from '../utils/setTo'
 import { showsBelowNavbar } from '../utils/focus'
+import { notePlace } from './useScrollMemory'
 
 // The image lightbox on the level, type and walkthrough pages: one slide per
 // thumbnail the page shows, in page order, opened on the thumbnail clicked. A
@@ -154,7 +155,9 @@ export function usePageLightbox<T>(rendered: T, galleriesOf: (rendered: T) => re
   // Two frames after it closes, once a Back's or Forward's restore has landed: what it gave focus
   // back to, off screen now or behind the navbar, gives it up, so the reader's next Space scrolls
   // the page rather than opening the viewer again. Escape and the close button leave it on screen,
-  // where it keeps focus.
+  // where it keeps focus. Where the page is then is noted as the reader's place, as PageLightbox
+  // notes it when the close starts (onClosing): a focus return that scrolls later (WebKit's) lands
+  // between the two, under the viewer's scroll lock, where no scroll counts.
   const wasOpen = useRef(false);
   useEffect(() => {
     if (open) {
@@ -164,11 +167,11 @@ export function usePageLightbox<T>(rendered: T, galleriesOf: (rendered: T) => re
     if (!wasOpen.current) return;
     wasOpen.current = false;
     const el = opener.current;
-    if (!el) return;
     let second = 0;
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
-        if (document.activeElement === el && !showsBelowNavbar(el)) el.blur();
+        if (el && document.activeElement === el && !showsBelowNavbar(el)) el.blur();
+        notePlace();
       });
     });
     return () => {
@@ -179,5 +182,5 @@ export function usePageLightbox<T>(rendered: T, galleriesOf: (rendered: T) => re
 
   const close = useCallback(() => setOpen(false), []);
 
-  return { onImageClick, lightbox: { open, close, slides: page.slides, index } };
+  return { onImageClick, lightbox: { open, close, onClosing: notePlace, slides: page.slides, index } };
 }

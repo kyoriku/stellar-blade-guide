@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { pressAsSafari } from '../helpers/safari';
-import { leaveAt, settle } from '../helpers/scroll';
+import { landsAt, leaveAt, savedY, settle } from '../helpers/scroll';
 
 // The image viewer (PageLightbox, run by usePageLightbox) closes at once, without its fade, on
 // any navigation, which can bring other slides: Back and Forward keep the page mounted when the
@@ -333,4 +333,85 @@ test.describe('focus after Back or Forward closes the viewer', () => {
       expect(await hasFocus(thumbnail), 'the thumbnail has focus').toBe(true);
     });
   }
+});
+
+// The viewer's own close (Escape, the close button, the backdrop) gives focus back to the thumbnail,
+// which scrolls it into view while the viewer's scroll lock is still on, where no scroll counts:
+// where the page is then is the reader's place, from the moment the close starts. In the dev build
+// StrictMode's second pass makes that move as the viewer opens instead, so each test puts the page
+// back first, under the lock, where that counts for nothing either.
+test.describe('the place the viewer leaves the page at', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test.beforeEach(async ({ context, page }) => {
+    await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: nextTestIp() });
+    await page.goto(TYPE);
+    await page.locator(THUMBNAILS).first().waitFor();
+    await settle(page);
+  });
+
+  // The third thumbnail with only its top 60 px showing at the window's bottom, that place saved,
+  // clicked there; then the page put back there under the viewer's lock.
+  async function openNearTheBottom(page: Page) {
+    const thumbnail = page.locator(THUMBNAILS).nth(2);
+    const y = await thumbnail.evaluate(el => Math.round(el.getBoundingClientRect().top + window.scrollY - window.innerHeight + 60));
+    const key = await leaveAt(page, y);
+    const box = (await thumbnail.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, 900 - 30);
+    await expect(viewer(page)).toHaveCount(1);
+    await page.evaluate(y => window.scrollTo(0, y), y);
+    await frames(page, 2);
+    expect(await page.evaluate(() => Math.round(window.scrollY)), 'back where it was').toBe(y);
+    expect(await savedY(page, key), 'nothing counts under the lock').toBe(y);
+    return { y, key };
+  }
+
+  const closeButton = 'button[aria-label="Close"]';
+
+  for (const [how, close] of [
+    ['Escape', (page: Page) => page.keyboard.press('Escape')],
+    ['the close button', (page: Page) => viewer(page).locator(closeButton).click()],
+  ] as const) {
+    test(`${how} saves the place its focus return scrolls to`, async ({ page }) => {
+      const { y, key } = await openNearTheBottom(page);
+      await close(page);
+      await expect(viewer(page)).toHaveCount(0);
+      const moved = await page.evaluate(() => Math.round(window.scrollY));
+      expect(moved, "the close's focus return scrolled the thumbnail into view").toBeGreaterThan(y);
+      await expect.poll(() => savedY(page, key)).toBe(moved);
+    });
+  }
+
+  test('a reload as the viewer fades out comes back to where its close left the page', async ({ page }) => {
+    const { y, key } = await openNearTheBottom(page);
+    const reloaded = page.waitForEvent('framenavigated');
+    // The close button, then a reload a task later: well inside the 150 ms fade, before the lock goes.
+    const moved = await page.evaluate((selector) => {
+      document.querySelector<HTMLButtonElement>(`.yarl__portal ${selector}`)!.click();
+      setTimeout(() => location.reload(), 0);
+      return Math.round(window.scrollY);
+    }, closeButton);
+    expect(moved, "the close's focus return scrolled the thumbnail into view").toBeGreaterThan(y);
+    await reloaded;
+    await page.locator(THUMBNAILS).first().waitFor();
+    // The app's restore, which would otherwise take the place saved before the viewer opened.
+    await landsAt(page, moved);
+    expect(await savedY(page, key)).toBe(moved);
+  });
+
+  test("a move made as the viewer fades out, as WebKit's later focus return makes one, is saved too", async ({ page }) => {
+    const { key } = await openNearTheBottom(page);
+    // A further 200 px, 50 ms into the fade.
+    const { later, locked } = await page.evaluate((selector) => new Promise<{ later: number; locked: boolean }>(resolve => {
+      document.querySelector<HTMLButtonElement>(`.yarl__portal ${selector}`)!.click();
+      const moved = window.scrollY;
+      setTimeout(() => {
+        window.scrollTo(0, moved + 200);
+        resolve({ later: Math.round(window.scrollY), locked: document.body.classList.contains('yarl__no_scroll') });
+      }, 50);
+    }), closeButton);
+    expect(locked, "under the viewer's lock").toBe(true);
+    await expect(viewer(page)).toHaveCount(0);
+    await expect.poll(() => savedY(page, key)).toBe(later);
+  });
 });

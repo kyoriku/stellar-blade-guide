@@ -231,8 +231,10 @@ function flush(fresh: boolean): void {
   store(onScreen, place)
 }
 
-function noteScroll(): void {
-  if (!counts() || locked()) return
+// `despiteLock`: an overlay's own close moved the page under its scroll lock, which is where its
+// reader will be.
+function noteScroll(despiteLock = false): void {
+  if (!counts() || (!despiteLock && locked())) return
   // Pulled past the top, iOS reports a negative offset: that is the top.
   const y = Math.max(0, window.scrollY)
   if (y === 0 && onScreen && awaiting === onScreen.location) {
@@ -564,6 +566,15 @@ function shows(location: Location): boolean {
   if (!el) return false
   const { top, bottom } = el.getBoundingClientRect()
   return bottom > BAND && top < window.innerHeight
+}
+
+/**
+ * Where the page is now is the reader's place, though no scroll counted: the image viewer moves the
+ * page as it closes (its focus return scrolls a thumbnail into view) while its scroll lock is still
+ * on. Counts only where a scroll would, that lock aside.
+ */
+export function notePlace(): void {
+  safely(() => noteScroll(true))
 }
 
 /** From the page's error boundary: nothing counts until the next navigation. */
