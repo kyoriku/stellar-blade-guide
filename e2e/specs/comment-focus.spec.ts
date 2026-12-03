@@ -145,6 +145,22 @@ test.describe('comment edit and reply focus', () => {
     await button(page, 'Reply').click();
   }
 
+  // The navbar's bottom edge: what sits wholly above it, though inside the window, is out of sight.
+  const navBottom = (page: Page) => page.evaluate(() => document.querySelector('nav')!.getBoundingClientRect().bottom);
+
+  // Scrolls until `part` of what `box` sits in ends 15 px above the navbar's bottom edge, with room
+  // below the page to get there, and says where it then sits.
+  async function hideBehindNavbar(page: Page, box: Locator, part: 'editor' | 'reply form') {
+    await page.addStyleTag({ content: 'body { padding-bottom: 100vh }' });
+    const nav = await navBottom(page);
+    return box.evaluate((el, { part, nav }) => {
+      const target = part === 'editor' ? el.parentElement! : el.closest('form')!.parentElement!;
+      window.scrollTo(0, window.scrollY + target.getBoundingClientRect().bottom - (nav - 15));
+      const { top, bottom } = target.getBoundingClientRect();
+      return { top, bottom, nav };
+    }, { part, nav });
+  }
+
   async function startSave(page: Page): Promise<void> {
     await button(page, 'Edit').click();
     await editBox(page).fill(edited());
@@ -206,6 +222,27 @@ test.describe('comment edit and reply focus', () => {
     await settle(page);
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    // So Space pages the window, rather than pressing an Edit they can't see.
+    await page.keyboard.press('Space');
+    await settle(page);
+    await expect(editBox(page)).toHaveCount(0);
+  });
+
+  test('a save that lands with the editor behind the navbar leaves focus on the page', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 400 });
+    const save = await stubSave(page, true);
+    await startSave(page);
+    await save.seen;
+    // They read on down the page while it runs, until the editor sits behind the navbar.
+    const { bottom, nav } = await hideBehindNavbar(page, editBox(page), 'editor');
+    expect(bottom, 'the editor ends behind the navbar').toBeLessThanOrEqual(nav);
+    expect(bottom, 'inside the window, where its top edge alone would count it on screen').toBeGreaterThan(0);
+
+    save.release();
+    // The editor closes only once the save lands.
+    await expect(editBox(page)).toHaveCount(0);
+    await settle(page);
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
     // So Space pages the window, rather than pressing an Edit they can't see.
     await page.keyboard.press('Space');
     await settle(page);
@@ -277,6 +314,27 @@ test.describe('comment edit and reply focus', () => {
     await settle(page);
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    // So Space pages the window, rather than pressing a Reply they can't see.
+    await page.keyboard.press('Space');
+    await settle(page);
+    await expect(replyBox(page)).toHaveCount(0);
+  });
+
+  test('a reply that lands with the reply form behind the navbar leaves focus on the page', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 400 });
+    const post = await stubPost(page, true);
+    await startReply(page);
+    await post.seen;
+    // They read on down the page while it posts, until the form sits behind the navbar.
+    const { bottom, nav } = await hideBehindNavbar(page, replyBox(page), 'reply form');
+    expect(bottom, 'the form ends behind the navbar').toBeLessThanOrEqual(nav);
+    expect(bottom, 'inside the window, where its top edge alone would count it on screen').toBeGreaterThan(0);
+
+    post.release();
+    // The form closes only once the reply lands.
+    await expect(replyBox(page)).toHaveCount(0);
+    await settle(page);
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
     // So Space pages the window, rather than pressing a Reply they can't see.
     await page.keyboard.press('Space');
     await settle(page);

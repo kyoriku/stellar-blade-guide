@@ -14,10 +14,13 @@ export function focusIfLeftNowhere(heading: HTMLElement | null): void {
   if (heading && focusLeftNowhere()) heading.focus()
 }
 
-// Whether any of el shows on screen below the fixed navbar, whose height is defined once, in
-// index.css: what keeps focus without leaving it where the reader can't see it.
+// Whether any of el shows on screen below the fixed navbar: what keeps focus without leaving it
+// where the reader can't see it. The bar is measured, since its height follows the reader's default
+// font size; it is the page's first nav (RootLayout renders it first), and a control in it counts
+// from the window's top edge, as SearchTrigger's onScreen counts one.
 export function showsBelowNavbar(el: Element): boolean {
-  const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--nav-height')) || 0
-  const { top, bottom } = el.getBoundingClientRect()
-  return bottom > bar && top < window.innerHeight
+  const bar = document.querySelector('nav')
+  const top = bar && !bar.contains(el) ? bar.getBoundingClientRect().bottom : 0
+  const r = el.getBoundingClientRect()
+  return r.bottom > top && r.top < window.innerHeight
 }

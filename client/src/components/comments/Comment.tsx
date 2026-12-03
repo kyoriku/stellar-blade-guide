@@ -7,7 +7,7 @@ import { ApiError, errorMessage } from '../../services/api'
 import { COMMENT_CHALLENGE_MESSAGE } from '../../constants/errorCopy'
 import { useToast } from '../../context/ToastContext'
 import { canDeleteComment, roleRank } from '../../utils/roles'
-import { focusLeftNowhere } from '../../utils/focus'
+import { focusLeftNowhere, showsBelowNavbar } from '../../utils/focus'
 import CommentForm from './CommentForm'
 import ConfirmModal from '../ConfirmModal'
 import BusyLabel from '../BusyLabel'
@@ -64,10 +64,10 @@ export default function Comment({
   const deleteModalOpen = useRef(false)
   // Where focus goes after the dialog follows the outcome. A cancel or a failed
   // delete gives it back to the Delete button, unless the server refused it
-  // (below) or the button is off screen. A successful delete takes that button with the comment's actions,
-  // so the heading gets it once both the dialog's close and the list's update
-  // have landed: the list updates on TanStack's timer, in no fixed order with
-  // the close.
+  // (below) or the button is off screen or behind the navbar. A successful delete
+  // takes that button with the comment's actions, so the heading gets it once both
+  // the dialog's close and the list's update have landed: the list updates on
+  // TanStack's timer, in no fixed order with the close.
   const deleted = useRef(false)
   const dialogGone = useRef(false)
   const listUpdated = useRef(false)
@@ -103,7 +103,7 @@ export default function Comment({
   const editBoxRef = useRef<HTMLTextAreaElement>(null)
   const editButtonRef = useRef<HTMLButtonElement>(null)
   const editClosed = useRef(false)
-  // Whether the editor was on screen as it closed. If not, the reader scrolled away
+  // Whether the editor showed below the navbar as it closed. If not, the reader scrolled away
   // while a save was out, and focus stays on the page: an Edit they can't see would
   // take their next Space, and moving focus to it mustn't scroll them back either.
   const editorOnScreen = useRef(true)
@@ -122,7 +122,7 @@ export default function Comment({
   }, [isEditing])
   // Focus goes back to Reply once Cancel or a reply that landed closes the reply form,
   // on the same terms as Edit: not if someone moved on while a reply was posting, or
-  // scrolled the form off the screen.
+  // scrolled the form off the screen or behind the navbar.
   const replyFormRef = useRef<HTMLDivElement>(null)
   const replyButtonRef = useRef<HTMLButtonElement>(null)
   const replyClosed = useRef(false)
@@ -143,8 +143,8 @@ export default function Comment({
   const saveRefused = !editBody.trim() || editBody.trim() === comment.body || !!editError
 
   const closeReply = () => {
-    const form = replyFormRef.current?.getBoundingClientRect()
-    replyFormOnScreen.current = !form || (form.bottom > 0 && form.top < window.innerHeight)
+    const form = replyFormRef.current
+    replyFormOnScreen.current = !form || showsBelowNavbar(form)
     replyClosed.current = true
     setShowReplyForm(false)
   }
@@ -154,8 +154,8 @@ export default function Comment({
   }
 
   const closeEdit = () => {
-    const editor = editorRef.current?.getBoundingClientRect()
-    editorOnScreen.current = !editor || (editor.bottom > 0 && editor.top < window.innerHeight)
+    const editor = editorRef.current
+    editorOnScreen.current = !editor || showsBelowNavbar(editor)
     editClosed.current = true
     setIsEditing(false)
     setEditError(null)
@@ -195,10 +195,10 @@ export default function Comment({
     else if (refused.current) headingRef.current?.focus({ preventScroll: true })
     else if (deleteButtonRef.current) {
       const button = deleteButtonRef.current
-      const box = button.getBoundingClientRect()
-      // Back, Forward or a typed fragment can leave it off screen, where it would take the
-      // reader's next Space: focus stays on the page then, even where the dialog's close gave it.
-      if (box.bottom > 0 && box.top < window.innerHeight) button.focus()
+      // Back, Forward or a typed fragment can leave it off screen or behind the navbar, where it
+      // would take the reader's next Space: focus stays on the page then, even where the dialog's
+      // close gave it.
+      if (showsBelowNavbar(button)) button.focus()
       else if (document.activeElement === button) button.blur()
     }
     // Gone for good already: the session ended, or a refresh landed after a reopen.
