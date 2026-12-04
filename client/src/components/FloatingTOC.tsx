@@ -189,7 +189,7 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
           <div className="p-1.5 bg-cyan-500/10 rounded-lg">
             <List className="w-4 h-4 text-cyan-400" />
           </div>
-          <h4 className="text-base font-bold text-white flex-1">Contents</h4>
+          <h2 className="text-base font-bold text-white flex-1">Contents</h2>
           <button
             onClick={close}
             aria-label="Close table of contents"

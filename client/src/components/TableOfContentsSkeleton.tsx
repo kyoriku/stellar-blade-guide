@@ -17,7 +17,7 @@ function TableOfContentsSkeleton() {
         <div className="p-2 bg-cyan-500/10 rounded-lg">
           <List className="w-5 h-5 text-cyan-400" />
         </div>
-        <h4 className="text-xl font-bold text-white">Contents</h4>
+        <h2 className="text-xl font-bold text-white">Contents</h2>
       </div>
 
       <div className="overflow-y-auto max-h-[calc(100vh-11rem-var(--nav-height))] custom-scrollbar pr-2">

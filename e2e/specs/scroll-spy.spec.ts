@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
+import { holdRoute } from '../helpers/route';
 
 // The Contents list lights the section in the active band (useActiveSection), on level,
 // type and walkthrough pages. Above the first section nothing is lit, after a load, a
@@ -160,6 +161,24 @@ test.describe('scroll-spy', () => {
     await expect.poll(() => lit(page)).toEqual([id]);
     await toTop(page);
     await expect.poll(() => lit(page)).toEqual([]);
+  });
+
+  // A landmark's heading level, whichever Contents shows: not an h4 ahead of the page's h1.
+  test('every Contents panel heads its list with an h2, the loading one included', async ({ page }) => {
+    const heading = page.getByRole('heading', { name: 'Contents', exact: true });
+    const level = await holdRoute(page, '**/api/levels/eidos-7');
+    await page.goto(LEVEL);
+    await level.seen;
+    // The sidebar's skeleton: nothing else can show while the level is held.
+    await expect(heading).toBeVisible();
+    await expect(heading).toHaveJSProperty('tagName', 'H2');
+    level.release();
+    await expect(sections(page).first()).toBeVisible();
+    await expect(heading).toHaveJSProperty('tagName', 'H2');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Open table of contents' }).click();
+    await expect(heading).toBeVisible();
+    await expect(heading).toHaveJSProperty('tagName', 'H2');
   });
 
   test("the phone's floating Contents marks the lit section too", async ({ page }) => {

@@ -110,7 +110,7 @@ function TableOfContents({ links, currentLevel, activeSection, onNavigate }: Tab
         <div className="p-2 bg-cyan-500/10 rounded-lg">
           <List className="w-5 h-5 text-cyan-400" />
         </div>
-        <h4 className="text-xl font-bold text-white">Contents</h4>
+        <h2 className="text-xl font-bold text-white">Contents</h2>
       </div>
 
       {linksContent}
