@@ -12,11 +12,12 @@ import type { LightboxSlide } from '../hooks/usePageLightbox'
 interface PageLightboxProps {
   open: boolean;
   close: () => void;
+  onClosing: () => void;
   slides: LightboxSlide[];
   index: number;
 }
 
-export default function PageLightbox({ open, close, slides, index }: PageLightboxProps) {
+export default function PageLightbox({ open, close, onClosing, slides, index }: PageLightboxProps) {
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
 
   useEffect(() => {
@@ -29,6 +30,10 @@ export default function PageLightbox({ open, close, slides, index }: PageLightbo
     <Lightbox
       open={open}
       close={close}
+      // Its own close (Escape, the close button, the backdrop) first gives focus back to the
+      // thumbnail, which can scroll the page under its scroll lock: that is the reader's place at
+      // once, for a reader who leaves during the fade. A navigation's close never calls it.
+      on={{ exiting: onClosing }}
       slides={slides}
       index={index}
       plugins={[Zoom]}

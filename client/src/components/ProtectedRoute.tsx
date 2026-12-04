@@ -1,5 +1,6 @@
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
+import { usePageReady } from '../hooks/useScrollMemory'
 import ErrorPage from '../pages/ErrorPage'
 
 export default function ProtectedRoute({
@@ -23,6 +24,7 @@ export default function ProtectedRoute({
 }) {
   const { user, isLoading } = useAuth()
   const location = useLocation()
+  usePageReady(!isLoading || (renderWhileRestoring && !adminOnly))
 
   if (isLoading) {
     if (renderWhileRestoring && !adminOnly) return <>{children}</>

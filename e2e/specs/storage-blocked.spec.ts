@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFixtures, type Fixtures } from '../helpers/db';
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
+import { cardsShow, landsAt, rebuild, scrollAndWait, settle } from '../helpers/scroll';
 import { oauthErrorNotice } from '../../client/src/utils/oauthError';
 import { STORAGE_COPY } from '../../client/src/constants/storageCopy';
 import { COLLECTIBLES, UPGRADES, COSMETICS } from '../../client/src/constants/navigation';
@@ -189,6 +190,72 @@ async function expectGuestTickHolds(page: Page) {
   await expect(toggle).toHaveAccessibleName('Mark as not found');
 }
 
+// The scroll memory keeps each entry's place in the tab's session storage: scrolling, a link and
+// Back, with each pause, top and commit that saves, must throw nothing (the crash guard checks)
+// when storage refuses it.
+async function scrollAndMoveAround(page: Page) {
+  await page.goto('/levels/eidos-7');
+  await cardsShow(page);
+  await settle(page);
+  for (const y of [1500, 0, 2000]) {
+    await scrollAndWait(page, y);
+    await page.waitForTimeout(400);
+  }
+  await page.locator('main a').filter({ hasText: /^Next/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Xion', exact: true })).toBeVisible();
+  await cardsShow(page);
+  await scrollAndWait(page, 800);
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'Eidos 7', exact: true })).toBeVisible();
+  await page.waitForTimeout(400);
+}
+
+// With no place stored, a rebuild comes back as it did before places were kept: ScrollToTop's
+// first scroll, and nothing of the restore's.
+async function rebuildKeepsNothing(page: Page) {
+  await page.goto('/levels/eidos-7');
+  await cardsShow(page);
+  await settle(page);
+  await scrollAndWait(page, 3000);
+  await page.waitForTimeout(400);
+  await page.addInitScript(() => {
+    const w = window as unknown as { appScrolls: unknown[] };
+    w.appScrolls = [];
+    const scrollTo = window.scrollTo.bind(window) as (...args: unknown[]) => void;
+    window.scrollTo = ((...args: unknown[]) => { w.appScrolls.push(args); scrollTo(...args); }) as typeof window.scrollTo;
+  });
+  await rebuild(page);
+  await cardsShow(page);
+  await page.waitForTimeout(800);
+  // ScrollToTop's first scroll, and nothing of the restore's.
+  expect(await page.evaluate(() => (window as unknown as { appScrolls: unknown[] }).appScrolls)).toEqual([[0, 0]]);
+}
+
+// Places live in memory for the page load: a Back whose content left memory still returns.
+async function backRestoresFromMemory(page: Page) {
+  // A walkthrough, whose short skeleton the browser's own restore at Back can't take to 3000.
+  const walkthrough = '/walkthroughs/main-story/eye-of-the-hurricane';
+  const sections = page.locator('div.walkthrough-content[id]').first();
+  await page.clock.install();
+  await page.goto(walkthrough);
+  await expect(sections).toBeVisible();
+  await settle(page);
+  await page.evaluate(() => new Promise<void>(resolve => {
+    addEventListener('scroll', () => setTimeout(() => {
+      [...document.querySelectorAll<HTMLAnchorElement>('main a')].find(a => a.textContent?.trim().startsWith('Next'))!.click();
+      resolve();
+    }, 25), { once: true });
+    window.scrollTo(0, 3000);
+  }));
+  await expect(page).not.toHaveURL(new RegExp(`${walkthrough}$`));
+  await expect(sections).toBeVisible();
+  await page.clock.fastForward('01:01:00');
+  const reloaded = page.waitForRequest(r => new URL(r.url()).pathname === `/api${walkthrough}`);
+  await page.goBack();
+  await reloaded;
+  await landsAt(page, 3000);
+}
+
 test.beforeAll(() => {
   fx = readFixtures();
 });
@@ -221,12 +288,15 @@ test.afterEach(async ({ page }) => {
 test.describe('storage refused', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
-      Object.defineProperty(window, 'localStorage', {
-        configurable: true,
-        get() {
-          throw new DOMException('Access is denied for this document.', 'SecurityError');
-        },
-      });
+      // A browser that refuses site storage refuses the tab's session storage too.
+      for (const name of ['localStorage', 'sessionStorage']) {
+        Object.defineProperty(window, name, {
+          configurable: true,
+          get() {
+            throw new DOMException('Access is denied for this document.', 'SecurityError');
+          },
+        });
+      }
     });
   });
 
@@ -239,6 +309,18 @@ test.describe('storage refused', () => {
 
   test('a guide page renders signed out and a guest toggle holds in memory', async ({ page }) => {
     await expectGuestTickHolds(page);
+  });
+
+  test('scrolling, a link and Back throw nothing when no place can be kept', async ({ page }) => {
+    await scrollAndMoveAround(page);
+  });
+
+  test('a rebuild comes back as it did before places were kept: no restore of the app', async ({ page }) => {
+    await rebuildKeepsNothing(page);
+  });
+
+  test('Back to a page whose content left memory still returns to the place, from memory', async ({ page }) => {
+    await backRestoresFromMemory(page);
   });
 
   test("a guest's checkmarks stay through moves within the site, until a reload", async ({ page }) => {
@@ -378,12 +460,27 @@ test.describe('storage refused', () => {
 test.describe('storage switched off', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
-      Object.defineProperty(window, 'localStorage', { configurable: true, get: () => null });
+      // Storage switched off takes the tab's session storage with it.
+      for (const name of ['localStorage', 'sessionStorage']) {
+        Object.defineProperty(window, name, { configurable: true, get: () => null });
+      }
     });
   });
 
   test('a guide page renders signed out and a guest toggle holds in memory', async ({ page }) => {
     await expectGuestTickHolds(page);
+  });
+
+  test('scrolling, a link and Back throw nothing when no place can be kept', async ({ page }) => {
+    await scrollAndMoveAround(page);
+  });
+
+  test('a rebuild comes back as it did before places were kept: no restore of the app', async ({ page }) => {
+    await rebuildKeepsNothing(page);
+  });
+
+  test('Back to a page whose content left memory still returns to the place, from memory', async ({ page }) => {
+    await backRestoresFromMemory(page);
   });
 
   test("a guest's checkmark stays through a move to another page", async ({ page }) => {
@@ -432,6 +529,8 @@ test.describe('storage switched off', () => {
 test.describe('storage that refuses writes', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
+      // about:blank, which a rebuild passes through, has no storage of the site's.
+      if (location.protocol === 'about:') return;
       const setItem = Storage.prototype.setItem;
       setItem.call(window.localStorage, 'oauth_redirect', '/levels');
       Storage.prototype.setItem = function () {
@@ -448,6 +547,19 @@ test.describe('storage that refuses writes', () => {
   test.afterEach(async ({ page }) => {
     for (const user of users) await apiDeleteUser(page, user, ip);
     users = [];
+  });
+
+  test('scrolling, a link and Back throw nothing, and no place is kept', async ({ page }) => {
+    await scrollAndMoveAround(page);
+    expect(await page.evaluate(() => sessionStorage.getItem('sb_scroll'))).toBeNull();
+  });
+
+  test('a rebuild comes back as it did before places were kept: no restore of the app', async ({ page }) => {
+    await rebuildKeepsNothing(page);
+  });
+
+  test('Back to a page whose content left memory still returns to the place, from memory', async ({ page }) => {
+    await backRestoresFromMemory(page);
   });
 
   test('a password sign-in lands on the home page, signed in', async ({ page, context }) => {

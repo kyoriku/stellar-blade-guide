@@ -1,4 +1,5 @@
 import { scrollToElement } from './scrollToElement';
+import { replaceAddress } from './historyEntry';
 
 export interface SubLink {
   href: string;
@@ -34,6 +35,6 @@ export function scrollToSection(href: string) {
   const element = document.getElementById(href.substring(1));
   if (element) {
     scrollToElement(element);
-    history.replaceState(history.state, '', href);
+    replaceAddress(href);
   }
 }

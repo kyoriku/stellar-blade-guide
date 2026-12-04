@@ -5,6 +5,8 @@ interface Props {
   children: ReactNode;
   // Compared by identity: a new value clears a caught error. RootLayout passes the router's location.
   resetKey?: unknown;
+  // Told of each crash it catches.
+  onCatch?: () => void;
 }
 
 interface State {
@@ -33,6 +35,7 @@ class ErrorBoundary extends Component<Props, State> {
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     // In production this could be sent to an error tracking service like Sentry
     console.error('Uncaught error:', error, errorInfo);
+    this.props.onCatch?.();
   }
 
   render() {

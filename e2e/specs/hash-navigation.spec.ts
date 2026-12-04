@@ -290,6 +290,32 @@ test.describe('hash navigation', () => {
     await settle(page);
     expect(await takeAppScrolls(page), 'one jump, to the first card').toEqual([await landingOf(page, source)]);
   });
+
+  test("Back to the first entry, where the reader's place was saved, returns to that place", async ({ page }) => {
+    await spyOnAppScrolls(page);
+    await page.goto(TYPE);
+    const [source, target] = await twoReachableCards(page);
+    await page.goto('about:blank');
+    await page.goto(`${TYPE}#${encodeURIComponent(source)}`);
+    await expectJumpedTo(page, source);
+    // Past the quiet after a load, the reader scrolls on, and the pause saves the place.
+    await page.waitForTimeout(400);
+    const place = await page.evaluate(() => { window.scrollTo(0, window.scrollY + 600); return window.scrollY; });
+    await page.waitForTimeout(400);
+    await takeAppScrolls(page);
+
+    await page.goto(`${TYPE}#${encodeURIComponent(target)}`);
+    await expect.poll(() => page.evaluate(() => decodeURIComponent(location.hash.slice(1)))).toBe(target);
+    await settle(page);
+    expect(await takeAppScrolls(page), 'one jump, to the typed card').toEqual([await landingOf(page, target)]);
+
+    await page.goBack();
+    await expect.poll(() => page.evaluate(() => decodeURIComponent(location.hash.slice(1)))).toBe(source);
+    await settle(page);
+    // Chromium lands on the card; the app's one scroll takes the reader back to their place.
+    expect(await takeAppScrolls(page), 'no jump to the card: the saved place wins').toEqual([place]);
+    expect(await page.evaluate(() => window.scrollY)).toBe(place);
+  });
 });
 
 // A link to a comment on the open page lands it centred, where its thread centres it, with no

@@ -19,6 +19,7 @@ import { useActiveSection } from '../hooks/useActiveSection'
 import { useHashJump } from '../hooks/useHashJump'
 import { useOpeningHash } from '../hooks/useOpeningHash'
 import { usePageLightbox, levelPageGalleries } from '../hooks/usePageLightbox'
+import { usePageReady, useLateContent, PROGRESS_WAIT_MS } from '../hooks/useScrollMemory'
 import { ogImageUrl } from '../utils/image'
 import { scrollToCard } from '../utils/scrollToElement'
 import { hashTarget } from '../utils/hashTarget'
@@ -54,7 +55,7 @@ function LevelDetailPage() {
   // reducer, so a pill always applies (utils/setTo.ts).
   const [cycleFilter, setCycleFilter] = useReducer(setTo<string>, location, l => readFilters(l.state, l.pathname).cycle);
   const { prefetchLevel } = usePrefetch()
-  const { isCompleted, isToggling, toggle, completedIds } = useProgress()
+  const { isCompleted, isToggling, toggle, completedIds, isLoading: progressLoading } = useProgress()
   // Manage progress names a level by its exact name, which only the nav holds.
   const tipLevel = LEVELS.find(level => level.slug === levelName)
   const noteToggle = useHandClearTip(tipLevel ? `level:${tipLevel.name}` : null, tipLevel?.name ?? '')
@@ -65,7 +66,11 @@ function LevelDetailPage() {
   }, [toggle, noteToggle])
 
   // Once per navigation, when the cards are on screen.
-  useHashJump(locationData.length > 0 && !isError, scrollToCard);
+  const ready = locationData.length > 0 && !isError;
+  useHashJump(ready, scrollToCard);
+  usePageReady(ready);
+  // A signed-in reader's progress can wrap the found line, so a restore waits for it, a little.
+  useLateContent(null, !progressLoading, PROGRESS_WAIT_MS);
 
   const displayLevelName = levelName?.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) || '';
 

@@ -1,5 +1,6 @@
 import { List, ChevronRight } from 'lucide-react'
 import { scrollToSection, type TocLink } from '../utils/toc'
+import { noteJump } from '../hooks/useScrollMemory'
 
 interface TableOfContentsProps {
   links: TocLink[];
@@ -12,11 +13,13 @@ function TableOfContents({ links, currentLevel, activeSection, onNavigate }: Tab
   const handleSubLinkClick = (href: string) => {
     onNavigate?.(href);
     scrollToSection(href);
+    noteJump();
   };
 
   const handleMainLinkClick = (href: string) => {
     onNavigate?.(href);
     scrollToSection(href);
+    noteJump();
   };
 
   const linksContent = (

@@ -3,6 +3,7 @@ import { readFixtures, createCommentThread, deleteFixtureComments, type Fixtures
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
 import { expectBusyNow, expectBusyPattern, idleBox } from '../helpers/busy';
+import { entryKeyHere, savedY, settle } from '../helpers/scroll';
 
 // The comment delete dialog (components/ConfirmModal.tsx), on the bulk dialog's
 // pattern: a labelled modal that takes focus and gives it back, and refuses every
@@ -21,6 +22,7 @@ test.describe('comment delete dialog', () => {
   let ip: string;
   let user: TestUser;
   let parentId: number;
+  let replyId: number;
   let pagePath: string;
   // A walkthrough section near the top of the page.
   let sectionId: string;
@@ -34,7 +36,7 @@ test.describe('comment delete dialog', () => {
     await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: ip });
     user = makeUser(fx.token, 'cdel');
     await apiRegister(page, user, ip);
-    ({ parentId } = await createCommentThread(fx, user.username));
+    ({ parentId, replyId } = await createCommentThread(fx, user.username));
     pagePath = `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
     sectionId = fx.titledSection.anchor;
     await page.addInitScript(() => localStorage.setItem('sb_has_session', '1'));
@@ -212,6 +214,27 @@ test.describe('comment delete dialog', () => {
       await expect.poll(() => scrollLock(page), 'the scroll lock let go').not.toBe('hidden');
     }
 
+    // The navbar's bottom edge: what sits wholly above it, though inside the window, is out of sight.
+    const navBottom = (page: Page) => page.evaluate(() => document.querySelector('nav')!.getBoundingClientRect().bottom);
+
+    // Scrolls the first entry so Delete's `edge` sits `at` px from the window's top, and says where.
+    async function leaveDeleteAt(page: Page, edge: 'top' | 'bottom', at: number) {
+      const y = await deleteAction(page).evaluate((el, { edge, at }) =>
+        Math.round(window.scrollY + el.getBoundingClientRect()[edge] - at), { edge, at });
+      await page.evaluate(y => window.scrollTo(0, y), y);
+      await expect.poll(() => offset(page)).toBe(y);
+      const { top, bottom } = await deleteAction(page).evaluate(el => el.getBoundingClientRect().toJSON() as DOMRect);
+      return { y, top, bottom };
+    }
+
+    // The second entry, where the comment shows, with its dialog open.
+    async function openOnSecondEntry(page: Page): Promise<void> {
+      await page.goto(`${pagePath}#comment-${parentId}`);
+      await expect(deleteAction(page)).toBeInViewport();
+      await deleteAction(page).click();
+      await expect(dialog(page)).toBeVisible();
+    }
+
     for (const browser of ['Chromium', 'Safari'] as const) {
       test(`Back to the page's other entry closes it, with focus on the page and the offset Back restored (click as in ${browser})`, async ({ page }) => {
         if (browser === 'Safari') await clickAsSafari(page);
@@ -224,6 +247,58 @@ test.describe('comment delete dialog', () => {
         await closed(page);
         expect(await focusOnPage(page), 'focus on the page, not on Delete out of view').toBe(true);
         expect(await offset(page), 'the offset Back restored').toBe(ENTRY_OFFSET);
+      });
+
+      test(`Back to an entry that leaves Delete behind the navbar closes it, with focus on the page (click as in ${browser})`, async ({ page }) => {
+        if (browser === 'Safari') await clickAsSafari(page);
+        const nav = await navBottom(page);
+        const { y, top, bottom } = await leaveDeleteAt(page, 'bottom', nav - 15);
+        expect(bottom, 'Delete ends behind the navbar').toBeLessThanOrEqual(nav);
+        expect(top, 'inside the window, where its top edge alone would count it on screen').toBeGreaterThanOrEqual(0);
+        await openOnSecondEntry(page);
+
+        await page.goBack();
+        await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+        await closed(page);
+        expect(await offset(page), 'the offset Back restored').toBe(y);
+        expect(await focusOnPage(page), 'focus on the page, not on Delete behind the navbar').toBe(true);
+        // So Space pages the window, rather than pressing a Delete they can't see.
+        await page.keyboard.press('Space');
+        await expect.poll(() => offset(page)).toBeGreaterThan(y);
+        await expect(dialog(page)).toHaveCount(0);
+      });
+
+      // Chrome lands a page load's first Back to an entry with a hash on its anchor, where the dialog's
+      // close gives focus back to a Delete that shows there; the scroll memory then puts the page
+      // right, a frame later, to a place that hides it.
+      test(`the first Back to a comment's address, put right to a place that hides Delete, leaves focus on the page (click as in ${browser})`, async ({ page }) => {
+        // A document loaded on the parent's address, so the Back to that entry is its first.
+        await page.goto('about:blank');
+        await page.goto(`${pagePath}#comment-${parentId}`);
+        await expect(deleteAction(page)).toBeInViewport();
+        if (browser === 'Safari') await clickAsSafari(page);
+        await settle(page);
+        const nav = await navBottom(page);
+        const { y, bottom } = await leaveDeleteAt(page, 'bottom', nav - 15);
+        expect(bottom, 'Delete ends behind the navbar').toBeLessThanOrEqual(nav);
+        const key = await entryKeyHere(page);
+        await expect.poll(() => savedY(page, key), 'that place is saved').toBe(y);
+        // The reply's address, with the parent's Delete brought into view there.
+        await page.goto(`${pagePath}#comment-${replyId}`);
+        await deleteAction(page).evaluate(el => el.scrollIntoView({ block: 'center' }));
+        await expect(deleteAction(page)).toBeInViewport();
+        await deleteAction(page).click();
+        await expect(dialog(page)).toBeVisible();
+
+        await page.goBack();
+        await expect.poll(() => page.evaluate(() => location.hash)).toBe(`#comment-${parentId}`);
+        await closed(page);
+        await expect.poll(() => offset(page), 'put right to the place saved').toBe(y);
+        await expect.poll(() => focusOnPage(page), 'focus on the page, not on Delete behind the navbar').toBe(true);
+        // So Space pages the window, rather than pressing a Delete they can't see.
+        await page.keyboard.press('Space');
+        await expect.poll(() => offset(page)).toBeGreaterThan(y);
+        await expect(dialog(page)).toHaveCount(0);
       });
 
       test(`Forward to the entry where the comment shows closes it, and gives focus back to Delete (click as in ${browser})`, async ({ page }) => {
@@ -241,6 +316,40 @@ test.describe('comment delete dialog', () => {
         await expect(deleteAction(page)).toBeFocused();
       });
     }
+
+    // The navbar is 4rem and a border, so its height follows the reader's default font size, which
+    // the root's font size stands in for here. At 16px it is 65px.
+    test('with a larger default font, Back to an entry that leaves Delete behind the taller navbar leaves focus on the page', async ({ page }) => {
+      await page.addStyleTag({ content: 'html { font-size: 20px }' });
+      const nav = await navBottom(page);
+      expect(nav, 'the navbar grows with the font').toBeGreaterThan(65);
+      const { y, bottom } = await leaveDeleteAt(page, 'bottom', nav - 10);
+      expect(bottom, 'Delete ends behind the navbar').toBeLessThanOrEqual(nav);
+      expect(bottom, 'below where the navbar ends at 16px').toBeGreaterThan(65);
+      await openOnSecondEntry(page);
+
+      await page.goBack();
+      await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+      await closed(page);
+      expect(await offset(page), 'the offset Back restored').toBe(y);
+      expect(await focusOnPage(page), 'focus on the page, not on Delete behind the navbar').toBe(true);
+    });
+
+    test('with a smaller default font, Back to an entry that leaves Delete just below the shorter navbar gives focus back to it', async ({ page }) => {
+      await page.addStyleTag({ content: 'html { font-size: 12px }' });
+      const nav = await navBottom(page);
+      expect(nav, 'the navbar shrinks with the font').toBeLessThan(65);
+      const { y, top, bottom } = await leaveDeleteAt(page, 'top', nav + 2);
+      expect(top, 'Delete shows below the navbar').toBeGreaterThan(nav);
+      expect(bottom, 'all of it above where the navbar ends at 16px').toBeLessThanOrEqual(65);
+      await openOnSecondEntry(page);
+
+      await page.goBack();
+      await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+      await closed(page);
+      expect(await offset(page), 'the offset Back restored').toBe(y);
+      await expect(deleteAction(page)).toBeFocused();
+    });
 
     test('a fragment typed with it open closes it, and leaves focus on the page at the fragment', async ({ page }) => {
       await deleteAction(page).scrollIntoViewIfNeeded();

@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { readItem, removeItem, storageProblem, storageSetting, writeItem, type StorageLike } from './storage'
+import { readItem, readSessionItem, removeItem, storageProblem, storageSetting, writeItem, writeSessionItem, type StorageLike } from './storage'
 
 // Vitest runs in Node, which has no window, so a Map stands in for storage, and each
 // way a browser's storage can refuse gets a stand-in of its own.
@@ -179,5 +179,50 @@ describe('the default store, which reads window.localStorage on each call', () =
     expect(readItem('a')).toBeNull()
     expect(writeItem('a', '1')).toBe(false)
     expect(() => removeItem('a')).not.toThrow()
+  })
+})
+
+describe('the session helpers, which read window.sessionStorage on each call', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('read and write session storage, never local storage', () => {
+    const local = memoryStore()
+    const session = memoryStore({ a: '1' })
+    vi.stubGlobal('window', { localStorage: local.store, sessionStorage: session.store })
+    expect(readSessionItem('a')).toBe('1')
+    expect(writeSessionItem('b', '2')).toBe(true)
+    expect(session.items.get('b')).toBe('2')
+    expect(local.calls).toEqual([])
+  })
+
+  it('never throw, with no window to reach (Node)', () => {
+    expect(readSessionItem('a')).toBeNull()
+    expect(writeSessionItem('a', '1')).toBe(false)
+  })
+
+  it('read null and write nothing when storage is switched off (null)', () => {
+    vi.stubGlobal('window', { sessionStorage: null })
+    expect(readSessionItem('a')).toBeNull()
+    expect(writeSessionItem('a', '1')).toBe(false)
+  })
+
+  it('read null and write nothing when the browser refuses it (the getter throws)', () => {
+    vi.stubGlobal('window', {
+      get sessionStorage(): Storage {
+        throw securityError()
+      },
+    })
+    expect(readSessionItem('a')).toBeNull()
+    expect(writeSessionItem('a', '1')).toBe(false)
+  })
+
+  it('say a refused write failed', () => {
+    const { store } = memoryStore()
+    vi.stubGlobal('window', {
+      sessionStorage: { ...store, setItem: () => { throw quotaError() } },
+    })
+    expect(writeSessionItem('a', '1')).toBe(false)
   })
 })

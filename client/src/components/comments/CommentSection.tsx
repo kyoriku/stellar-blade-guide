@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigationType, type Location } from 'react-router-dom'
 import { MessageSquare } from 'lucide-react'
 import Comment from './Comment'
 import CommentForm from './CommentForm'
 import { useComments } from '../../hooks/useComments'
+import { useLateContent, LATE_WAIT_MS, noteJump, restoredFor } from '../../hooks/useScrollMemory'
 
 interface CommentSectionProps {
   contentType: 'walkthrough' | 'collectible' | 'level'
@@ -30,29 +31,40 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
   } = useComments(contentType, contentId)
 
   const location = useLocation()
+  const navigationType = useNavigationType()
   const [highlightId, setHighlightId] = useState<number | null>(null)
-  // The navigation we've already highlighted for. location.key is unique per
-  // navigation, so this lets comment mutations (which change `comments` and
-  // re-run the effect) bail out — only a real navigation re-fires the highlight.
-  const highlightedKey = useRef<string | null>(null)
+  // The navigation handled: its location object, since a key can repeat ('default'). Comment
+  // mutations change `comments` and re-run the effect; only a new navigation lands again.
+  const landedFor = useRef<Location | null>(null)
   // Focus lands here after a delete, which takes its own Delete button with it.
   const headingRef = useRef<HTMLHeadingElement>(null)
+  // A restore whose place reaches the thread waits for it.
+  const sectionRef = useRef<HTMLElement>(null)
+  useLateContent(sectionRef, !isLoading, LATE_WAIT_MS)
 
   // Highlight on navigation to a #comment-<id> anchor — from the notification
-  // bell/toast, or a directly-shared link. Waits for comments to render (the
+  // bell, or a directly-shared link. Waits for comments to render (the
   // `comments` dep) then scrolls + highlights once per navigation. No-op if the
   // target isn't present (deleted/collapsed) — you just land on the page.
   useEffect(() => {
-    if (isLoading) return
-    if (location.key === highlightedKey.current) return
+    if (isLoading || landedFor.current === location) return
+    // Each navigation leaves lit only the comment it lands on, so none after a Back the restore claims.
+    setHighlightId(null)
     const m = location.hash.match(/^#comment-(\d+)$/)
     if (!m) return
+    // A Back, Forward or reload to an entry with a saved place goes back there, with no highlight.
+    if (restoredFor(location, navigationType)) {
+      landedFor.current = location
+      return
+    }
     const el = document.getElementById(`comment-${m[1]}`)
     if (!el) return // not rendered yet; re-runs when `comments` updates
-    highlightedKey.current = location.key
+    landedFor.current = location
     el.scrollIntoView({ behavior: 'instant', block: 'center' })
+    // Its landing is the reader's place, even where its scroll doesn't count.
+    noteJump(location)
     setHighlightId(Number(m[1]))
-  }, [isLoading, comments, location.key, location.hash])
+  }, [isLoading, comments, location, navigationType])
 
   // Clear the highlight a moment later — decoupled from the nav effect so a
   // comment mutation mid-highlight can't cancel or restart the timer.
@@ -65,7 +77,7 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
   const totalCount = comments.reduce((sum, c) => sum + 1 + (c.replies?.length ?? 0), 0)
 
   return (
-    <section className="my-8 pt-8 border-t border-gray-800">
+    <section ref={sectionRef} className="my-8 pt-8 border-t border-gray-800">
       {/* Header */}
       <div className="flex items-center gap-2 mb-4">
         <MessageSquare className="w-5 h-5 text-cyan-400" />

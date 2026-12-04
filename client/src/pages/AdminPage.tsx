@@ -7,6 +7,7 @@ import AdminUserRow from '../components/admin/AdminUserRow'
 import { useAuth } from '../hooks/useAuth'
 import { useAdminUsers } from '../hooks/useAdminUsers'
 import type { AdminUser } from '../hooks/useAdminUsers'
+import { usePageReady } from '../hooks/useScrollMemory'
 import { useToast } from '../context/ToastContext'
 import { ApiError } from '../services/api'
 import { ADMIN_COPY } from '../constants/adminCopy'
@@ -62,6 +63,7 @@ export default function AdminPage() {
   const { showToast } = useToast()
   const [search, setSearch] = useState('')
   const { list, term, searching, setRole, setActive, deleteUser, revealEmail } = useAdminUsers(search)
+  usePageReady(list.data !== undefined)
 
   const [revealed, setRevealed] = useState<ReadonlyMap<number, string>>(() => new Map())
   const [revealing, setRevealing] = useState<ReadonlySet<number>>(() => new Set())

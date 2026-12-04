@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef } from 'react';
 import { NavigationType, useLocation, useNavigationType } from 'react-router-dom';
+import { restoredFor } from '../hooks/useScrollMemory';
 
 function ScrollToTop() {
-  const { pathname, hash } = useLocation();
+  const location = useLocation();
+  const { pathname, hash } = location;
   const navigationType = useNavigationType();
   // The address last decided on: only a change of page or hash can scroll.
   const seen = useRef<{ pathname: string; hash: string } | null>(null);
@@ -16,8 +18,11 @@ function ScrollToTop() {
     if (last?.pathname === pathname && navigationType === NavigationType.Replace) return;
     // A link to another page opens at its top, hash or not; useHashJump then lands on the hash.
     const newPage = last !== null && last.pathname !== pathname && navigationType !== NavigationType.Pop;
-    if (!hash || newPage) window.scrollTo(0, 0);
-  }, [pathname, hash, navigationType]);
+    // A load whose entry has a saved place starts at the top too, ending Firefox's own restore,
+    // and the scroll memory takes it there once the content is on screen.
+    const restoring = last === null && restoredFor(location, navigationType);
+    if (!hash || newPage || restoring) window.scrollTo(0, 0);
+  }, [location, pathname, hash, navigationType]);
 
   return null;
 }

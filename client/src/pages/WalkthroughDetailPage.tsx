@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useParams, Link, useLocation } from 'react-router-dom'
 import { useWalkthrough, useWalkthroughsByType } from '../hooks/useWalkthroughs'
 import QueryError from '../components/QueryError'
@@ -16,6 +16,7 @@ import { useActiveSection } from '../hooks/useActiveSection'
 import { useHashJump } from '../hooks/useHashJump'
 import { useOpeningHash } from '../hooks/useOpeningHash'
 import { usePageLightbox, walkthroughGalleries } from '../hooks/usePageLightbox'
+import { usePageReady, useLateContent, LATE_WAIT_MS } from '../hooks/useScrollMemory'
 import { ogImageUrl } from '../utils/image'
 import { scrollToElement } from '../utils/scrollToElement'
 import { walkthroughTypeName } from '../utils/walkthroughTypeName'
@@ -40,7 +41,7 @@ function WalkthroughDetailPage() {
   const pageSeo = walkthroughPageSeo(type!, slug!);
 
   const { data: walkthrough, isLoading, isError, error, refetch } = useWalkthrough(type!, slug!);
-  const { data: allWalkthroughs = [], isError: navError } = useWalkthroughsByType(type!);
+  const { data: allWalkthroughs = [], isLoading: navLoading, isError: navError } = useWalkthroughsByType(type!);
   const { prefetchWalkthroughBySlug } = usePrefetch();
   const { showToast } = useToast();
   const [activeSection] = useActiveSection('.walkthrough-content', [walkthrough]);
@@ -55,7 +56,14 @@ function WalkthroughDetailPage() {
   }, [navError, isError, showToast]);
 
   // Once per navigation, when the walkthrough is on screen.
-  useHashJump(!!walkthrough && !isError, scrollToElement);
+  const ready = !!walkthrough && !isError;
+  useHashJump(ready, scrollToElement);
+  usePageReady(ready);
+  // Below sm, Previous and Next show above the comments once the category list lands; from sm up
+  // they take the row the Finished card held, at its height.
+  const footerRef = useRef<HTMLDivElement>(null);
+  const footerGrows = window.matchMedia('(width < 40rem)').matches;
+  useLateContent(footerRef, !navLoading || !footerGrows, LATE_WAIT_MS);
 
   // Places the gallery the page loads first (priorityIdx, set after the loading state's early return).
   const openingHash = useOpeningHash(`${type}/${slug}`);
@@ -312,7 +320,7 @@ function WalkthroughDetailPage() {
             )}
 
             {/* Footer navigation */}
-            <div className="mt-8 pt-8 border-t border-gray-800">
+            <div ref={footerRef} className="mt-8 pt-8 border-t border-gray-800">
               <div className="flex flex-col sm:flex-row justify-between items-stretch gap-3">
                 {/* Next Walkthrough - first on mobile, right on desktop */}
                 {nextWalkthrough ? (

@@ -6,6 +6,7 @@ import { focusLeftNowhere } from '../utils/focus'
 import { browserEntryKey } from '../utils/historyEntry'
 import { setTo } from '../utils/setTo'
 import { useFloatingControl } from '../hooks/useFloatingControl'
+import { noteJump } from '../hooks/useScrollMemory'
 
 interface FloatingTOCProps {
   links: TocLink[]
@@ -106,6 +107,7 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
     if (!href) return
     pendingJump.current = null
     scrollToSection(href)
+    noteJump()
   }, [isOpen])
 
   // The Contents button takes back the focus a closing drawer held, unless focus has moved on.
