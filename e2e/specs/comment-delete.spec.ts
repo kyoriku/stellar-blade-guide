@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFixtures, createCommentThread, deleteFixtureComments, type Fixtures } from '../helpers/db';
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
+import { holdCloseEvent } from '../helpers/dialog';
 import { expectBusyNow, expectBusyPattern, idleBox } from '../helpers/busy';
 import { entryKeyHere, savedY, settle } from '../helpers/scroll';
 import { SERVER_ERROR_MESSAGE } from '../../client/src/constants/errorCopy';
@@ -397,26 +398,6 @@ test.describe('comment delete dialog', () => {
       await expect(toast(page, DELETED), 'it landed out of sight, so a toast says so').toBeVisible();
       expect(await offset(page), 'the delete landed where the reader was').toBe(ENTRY_OFFSET);
     });
-
-    // The browser closes the dialog at once and sends its close event a task or a frame later, so a
-    // delete can land in between. The event is held here until `letGo` sends it on.
-    async function holdCloseEvent(page: Page): Promise<() => Promise<void>> {
-      await page.evaluate(() => {
-        const w = window as unknown as { __held: HTMLDialogElement[]; __holding: boolean };
-        w.__held = [];
-        w.__holding = true;
-        window.addEventListener('close', e => {
-          if (!w.__holding || !(e.target instanceof HTMLDialogElement)) return;
-          e.stopImmediatePropagation();
-          w.__held.push(e.target);
-        }, { capture: true });
-      });
-      return () => page.evaluate(() => {
-        const w = window as unknown as { __held: HTMLDialogElement[]; __holding: boolean };
-        w.__holding = false;
-        for (const d of w.__held) d.dispatchEvent(new Event('close'));
-      });
-    }
 
     // Deletes with the answer held, holds the close event, and goes Back: the dialog is closed, though
     // the comment hasn't heard yet.

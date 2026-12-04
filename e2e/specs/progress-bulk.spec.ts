@@ -2,11 +2,12 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFixtures, type Fixtures } from '../helpers/db';
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
+import { holdCloseEvent } from '../helpers/dialog';
 import { expectBusyNow, expectBusyPattern, idleBox } from '../helpers/busy';
 import { EDGE } from '../helpers/edge';
 import { BULK_COPY } from '../../client/src/constants/bulkProgressCopy';
 import { cycleLabel } from '../../client/src/constants/cycleLabels';
-import { CHALLENGE_MESSAGE } from '../../client/src/constants/errorCopy';
+import { CHALLENGE_MESSAGE, SERVER_ERROR_MESSAGE } from '../../client/src/constants/errorCopy';
 
 // Counts in the copy are formatted by the page; pin the locale the spec formats with.
 test.use({ locale: 'en-US' });
@@ -534,6 +535,37 @@ test.describe('bulk progress, signed in', () => {
     release();
     const scope = { label: 'Xion', everything: false };
     await expect(toast(page, BULK_COPY.successMarkFound(quantity, fmt(quantity), scope))).toBeVisible();
+    await expect(mark).toHaveAttribute('aria-busy', 'false');
+  });
+
+  test('a write that fails as the browser closes its dialog says so in a toast', async ({ page }) => {
+    await gotoProgress(page);
+    await openManage(page);
+    // The write is held, then fails, so nothing is written.
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let arrived!: () => void;
+    const seen = new Promise<void>(resolve => { arrived = resolve; });
+    await page.route('**/api/progress/bulk', async route => {
+      arrived();
+      await gate;
+      await route.fulfill({ status: 500, json: { detail: 'Internal server error' } });
+    });
+    await page.getByLabel(BULK_COPY.scopeLabel).selectOption('level:Xion');
+    const mark = page.getByRole('button', { name: BULK_COPY.markButton });
+    await mark.click();
+    await page.getByRole('alertdialog').getByRole('button', { name: /^Mark .* found$/ }).click();
+    await seen;
+
+    // As Chrome's close watcher does: the dialog closes at once, and the failure lands before its
+    // close event.
+    const letGo = await holdCloseEvent(page);
+    await page.locator('dialog').evaluate(d => (d as HTMLDialogElement).close());
+    expect(await page.evaluate(() => document.body.style.overflow), 'still mounted').toBe('hidden');
+    release();
+    await expect(toast(page, SERVER_ERROR_MESSAGE)).toBeVisible();
+    await letGo();
+    await expect.poll(() => page.evaluate(() => document.body.style.overflow), 'the dialog has gone').not.toBe('hidden');
     await expect(mark).toHaveAttribute('aria-busy', 'false');
   });
 

@@ -99,6 +99,9 @@ export default function AdminPage() {
   // Back to another page takes the dialog with the page before its own close runs: an action
   // still out then lands as it does after a close the browser forced.
   useEffect(() => () => { openDialogRef.current = null }, [])
+  // The open dialog itself, read when an action fails. The browser closes it at once, a task or a
+  // frame before its close event clears openDialogRef.
+  const dialogElRef = useRef<HTMLDialogElement>(null)
   // The dialog opened last, read once it has closed, to move focus.
   const lastDialogRef = useRef<DialogState | null>(null)
   // The account that dialog deleted, if it did.
@@ -239,7 +242,7 @@ export default function AdminPage() {
     } catch (err) {
       const text = adminErrorMessage(err, kind === 'delete' ? 'delete' : 'status')
       // An open dialog keeps its own error; one the browser closed mid-action cannot.
-      if (stillOpen()) {
+      if (stillOpen() && dialogElRef.current?.open) {
         setDialogError(text)
       } else {
         setAnnouncement('')
@@ -430,6 +433,7 @@ export default function AdminPage() {
           onCancel={closeDialog}
           onForcedClose={onForcedClose}
           onClosed={onDialogClosed}
+          dialogRef={dialogElRef}
           isLoading={busy.has(dialog.user.id)}
           error={dialogError}
         />
@@ -445,6 +449,7 @@ export default function AdminPage() {
           onCancel={closeDialog}
           onForcedClose={onForcedClose}
           onClosed={onDialogClosed}
+          dialogRef={dialogElRef}
           isLoading={busy.has(dialog.user.id)}
           error={dialogError}
         />
