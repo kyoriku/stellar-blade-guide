@@ -8,8 +8,9 @@ database exactly as it was, and a reader sees either the old rows or the new one
 mix. Exits 1 on any failure, so prod_seed.py stops before its purge.
 
 --check refuses an entry still holding a local image path, which works on dev and breaks on
-prod, and any level link in the seed files that lands on nothing (scripts/db/page_anchors.py);
-prod_seed.py runs it before any seeder writes.
+prod, and any link in the seed files that lands on nothing: a level page, type page, or
+walkthrough that doesn't exist, or an anchor that names nothing on one
+(scripts/db/page_anchors.py). prod_seed.py runs it before any seeder writes.
 """
 
 import sys
@@ -32,7 +33,7 @@ from app.core.cache import invalidate_cache_pattern
 from app.models.collectibles import Level, Location, CollectibleType, Collectible, CollectibleImage
 from scripts.images.paths import local_image_paths, normalize_image_path
 from scripts.cache import purge_manifest
-from scripts.db.page_anchors import check_level_links
+from scripts.db.page_anchors import check_links
 from scripts.db.seed_guard import (
     NO_ANSWER, NO_ANSWER_SECONDS, Watchdog, failure_line, seed_engine, seed_sessionmaker,
     watch_engine,
@@ -448,12 +449,12 @@ async def seed_database():
 
 def check_main():
     """--check: load the seed files and refuse local image paths (scripts/images/paths.py) and
-    any level link that lands on nothing, a walkthrough's included, since renaming a location
-    breaks the links to it (scripts/db/page_anchors.py). Dev serves /assets/images/...
-    from the masters folder, which the production image leaves out, so a path the URL swap never
-    turned into an R2 URL would break on prod. Dev seeds keep accepting both: new images are
-    previewed before the swap, and a draft may link a section still to come. 0 when every check
-    passes, else 1."""
+    any link that lands on nothing, a walkthrough's included, since renaming a location or
+    retitling an entry breaks the links to it (scripts/db/page_anchors.py). Dev serves
+    /assets/images/... from the masters folder, which the production image leaves out, so a path
+    the URL swap never turned into an R2 URL would break on prod. Dev seeds keep accepting both:
+    new images are previewed before the swap, and a draft may link a section still to come. 0
+    when every check passes, else 1."""
     seed_data = load_all_seed_files()
     if not seed_data:
         print("\033[31m✗ No seed data found!\033[0m")
@@ -466,7 +467,7 @@ def check_main():
             print(f"\033[31m✗ {item.get('title', '?')} [{item.get('id', '?')}]: {len(paths)} image "
                   f"path(s) still point at the local masters folder, such as {paths[0]}. Run the "
                   f"image pipeline (dev_workflow.py collectibles), commit, then seed prod.\033[0m")
-    ok = check_level_links(project_root / 'seed-data') and ok
+    ok = check_links(project_root / 'seed-data') and ok
     return 0 if ok else 1
 
 

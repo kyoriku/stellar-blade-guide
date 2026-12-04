@@ -76,7 +76,9 @@ async def seed_database():
             levels = {level.name: level for level in levels_data}  # Now levels[name].id works
 
             # 2c️ Insert Collectible Types
-            # Collectible types with categories
+            # Collectible types with categories. The seed check (page_anchors.py's type_rows) reads
+            # these rows without running this file, so each stays a CollectibleType(...) call with
+            # name, category_group, and slug as literal keyword arguments.
             types_data = [
                 # Collectibles category
                 CollectibleType(name='Camp', category_group='collectibles', display_order=1, slug='camps'),

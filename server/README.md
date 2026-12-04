@@ -48,7 +48,7 @@ scripts/
   db/                schema bootstrap with the starting levels, types, and locations
                      (seed_db.py), the content writers (seed_collectibles.py,
                      seed_walkthroughs.py), their bounded engine (seed_guard.py), the
-                     level link check their --check runs (page_anchors.py), and the
+                     link check their --check runs (page_anchors.py), and the
                      production connection check (check_connections.py)
   cache/             Redis clears and stats, and the scoped Cloudflare purge with its ledger
                      (purge_api_cache.py, purge_manifest.py)
@@ -184,7 +184,7 @@ All guide content is authored as JSON in `seed-data/`, its own private git repos
 
 - `collectibles/<level>/<location>.json` holds an array of collectibles, one file per location; walkthroughs are one JSON object per file under `walkthroughs/<category>/` (the two DLCs under `dlc/nier` and `dlc/nikke`). The loaders ignore folder names: a collectible's `level` and `location` fields place it, and a walkthrough's `mission_type` sets its category.
 - Collectible IDs are append-only: new items take `max id + 1`, gaps are fine, and IDs are never renumbered, because user progress references them and a content deploy upserts by ID.
-- Descriptions, walkthrough text, and rewards support a `[[path#anchor|Link text]]` wikilink syntax, where the path is a site path without its leading slash and the anchor is optional (parsed client-side into prefetching links). On a level page the anchor names a location's section (`#gwen-hair-salon`) or a card (`#collectible-914`), and both seeders' `--check` refuse a level link anywhere in the seed files whose page, section, or card doesn't exist (`scripts/db/page_anchors.py`). `\n\n` separates paragraphs, and a block of two or more lines that each start with `- ` renders as a bulleted list.
+- Descriptions, walkthrough text, and rewards support a `[[path#anchor|Link text]]` wikilink syntax, where the path is a site path without its leading slash and the anchor is optional (parsed client-side into prefetching links). On a level page the anchor names a location's section (`#gwen-hair-salon`) or a card (`#collectible-914`), on a type page a card by its title (`#aarons-journal`), and on a walkthrough a section by its title (`#fish-slice`). Both seeders' `--check` refuse a link anywhere in the seed files to a level page, type page, or walkthrough, or a section or card on one, that doesn't exist (`scripts/db/page_anchors.py`). `\n\n` separates paragraphs, and a block of two or more lines that each start with `- ` renders as a bulleted list.
 - `cycle` (Base / NG+ / NG++ / DLC) and `quantity` describe availability; `subtype` categorizes Documents.
 - Images are authored as `/assets/images/...` paths; the image pipeline uploads them to R2 and rewrites the JSON URLs in place (see `scripts/images/PIPELINE.md`).
 

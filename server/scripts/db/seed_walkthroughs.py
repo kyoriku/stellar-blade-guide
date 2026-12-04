@@ -5,8 +5,8 @@ Usage:
 
 Both refuse a file whose text sits deeper than search can index (see check_depth), and both
 exit 1 when there are no walkthrough files at all. --check also refuses a walkthrough still
-marked [VERIFY] or still holding a local image path, and any level link in the seed files that
-lands on nothing (scripts/db/page_anchors.py); prod_seed.py runs it before any seeder writes.
+marked [VERIFY] or still holding a local image path, and any link in the seed files that lands
+on nothing (scripts/db/page_anchors.py); prod_seed.py runs it before any seeder writes.
 
 Seeding runs in one transaction, so a run that stops before its COMMIT leaves the database
 exactly as it was. Exits 1 on any failure, so prod_seed.py stops before its purge.
@@ -32,7 +32,7 @@ from app.core.cache import invalidate_cache_pattern
 from app.models.walkthroughs import Walkthrough
 from scripts.images.paths import local_image_paths, normalize_image_path, normalize_content_images
 from scripts.cache import purge_manifest
-from scripts.db.page_anchors import check_level_links
+from scripts.db.page_anchors import check_links
 from scripts.db.seed_guard import (
     NO_ANSWER, NO_ANSWER_SECONDS, Watchdog, failure_line, seed_engine, seed_sessionmaker,
     watch_engine,
@@ -401,7 +401,7 @@ def check_main():
     ok = check_depth(data)
     ok = check_markers(data) and ok
     ok = check_local_paths(data) and ok
-    ok = check_level_links(project_root / 'seed-data') and ok
+    ok = check_links(project_root / 'seed-data') and ok
     return 0 if ok else 1
 
 
