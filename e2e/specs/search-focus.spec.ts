@@ -512,7 +512,7 @@ test.describe('search focus, desktop', () => {
         await expect(result(page, 'E2E card')).toBeVisible();
         const searchButtonFocus = await countSearchButtonFocus(page);
         await choose(page, how, 'E2E card');
-        await expect(page.locator(`article[id="${id}"] h2`)).toBeFocused();
+        await expect(page.locator(`article[id="${id}"]`).getByRole('heading')).toBeFocused();
         expect(await searchButtonFocus(), 'the Search button took no focus').toBe(0);
         await expect(box(page)).toHaveCount(0);
       });

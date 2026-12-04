@@ -53,7 +53,7 @@ async function chooseResult(page: Page) {
   await row.click();
 }
 
-const cardHeading = (page: Page, id: string) => page.locator(`article[id="${id}"] h2`);
+const cardHeading = (page: Page, id: string) => page.locator(`article[id="${id}"]`).getByRole('heading');
 // A level or type page section's "Level · Location" heading.
 const sectionHeading = (page: Page, id: string) => page.locator(`[id="${id}"] > [data-location-heading]`);
 const searchButton = (page: Page) => page.getByRole('button', { name: 'Search (Ctrl+K)' });

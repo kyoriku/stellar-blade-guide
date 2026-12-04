@@ -75,7 +75,7 @@ test.describe('addresses with capitals', () => {
     await expectLanded(page, id);
     // A typed address leaves focus alone. A replace made by the router would read as a link
     // and hand focus to the card's heading (jump-focus.spec.ts).
-    await expect(page.locator(`article[id="${id}"] h2`)).not.toBeFocused();
+    await expect(page.locator(`article[id="${id}"]`).getByRole('heading')).not.toBeFocused();
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
     // Replaced in place: one Back leaves it.
     await page.goBack();

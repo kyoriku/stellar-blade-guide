@@ -39,12 +39,12 @@ const CYCLE_STYLES: Record<string, string> = {
   'DLC': 'bg-green-500/20 text-green-400 border-green-500/50',
 };
 
-// "Level · Location": too wide for its line, it breaks after the dot and the divider follows the location.
-// Focusable, so a link that lands on its section can hand focus here (useHashJump).
+// The section's h2, "Level · Location": too wide for its line, it breaks after the dot and the divider follows
+// the location. Focusable, so a link that lands on its section can hand focus here (useHashJump).
 function LocationHeading({ levelName, title, empty = false }: { levelName?: string; title: string; empty?: boolean }) {
   const level = levelName && levelName !== title ? levelName : null;
   return (
-    <div data-location-heading tabIndex={-1} className={`flex flex-wrap items-center text-xl font-semibold ${empty ? 'mb-5 text-gray-400' : 'mb-4 text-gray-100'}`}>
+    <h2 data-location-heading tabIndex={-1} className={`flex flex-wrap items-center text-xl font-semibold ${empty ? 'mb-5 text-gray-400' : 'mb-4 text-gray-100'}`}>
       {level && (
         <span>
           {level}{' '}
@@ -58,7 +58,7 @@ function LocationHeading({ levelName, title, empty = false }: { levelName?: stri
           <span className={`absolute left-3 right-0 top-[calc(50%-0.5px)] h-px ${empty ? 'bg-gray-700' : 'bg-linear-to-r from-gray-700 to-transparent'}`} />
         </span>
       </span>
-    </div>
+    </h2>
   );
 }
 
@@ -76,6 +76,8 @@ function CollectibleSection({
   isLast = false,
 }: CollectibleSectionProps) {
   const sectionClass = `${isLast ? 'mb-8' : 'mb-12'} scroll-anchor`;
+  // A level below the section's heading. The A–Z list has none, so its cards are h2s.
+  const CardTitle = title ? 'h3' : 'h2';
 
   if (!collectibles || collectibles.length === 0) {
     return (
@@ -113,7 +115,7 @@ function CollectibleSection({
                       </span>
                     )}
                     {/* Focusable, so a link that lands on this card can hand focus here (useHashJump). */}
-                    <h2 tabIndex={-1} className="text-lg font-semibold text-gray-200 leading-tight">
+                    <CardTitle tabIndex={-1} className="text-lg font-semibold text-gray-200 leading-tight">
                       {collectible.title.includes(' / ') ? (
                         collectible.title.split(' / ').map((part, i, arr) => (
                           <span key={i}>
@@ -125,7 +127,7 @@ function CollectibleSection({
                       {collectible.quantity > 1 && (
                         <span className="ml-2 text-base font-medium text-gray-200">x{collectible.quantity}</span>
                       )}
-                    </h2>
+                    </CardTitle>
                     {collectible._levelName && (
                       <p className="w-full sm:w-auto text-sm text-gray-300 mt-1 sm:mt-0 pl-2 border-l border-gray-600">
                         {collectible._levelName}

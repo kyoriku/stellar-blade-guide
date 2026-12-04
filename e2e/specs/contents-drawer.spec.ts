@@ -275,7 +275,7 @@ test.describe('the phone Contents drawer', () => {
     await page.locator(`article a[href="${href}"]`).first().evaluate(a => (a as HTMLElement).click());
     // The new entry has rendered once its jump hands focus to the card's heading.
     const id = decodeURIComponent(href.slice(href.indexOf('#') + 1));
-    await expect(page.locator(`[id="${id}"] h2`)).toBeFocused();
+    await expect(page.locator(`[id="${id}"]`).getByRole('heading')).toBeFocused();
 
     await openByClick(page);
     expect(await travel(page, -1)).toEqual(PUT_AWAY);
