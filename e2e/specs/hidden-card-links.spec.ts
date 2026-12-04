@@ -92,7 +92,7 @@ test.describe('links to hidden cards, desktop', () => {
     await pressed(page, 'All');
     await expectLanded(page, anchor);
     await expect(note(page)).toHaveText(REVEAL_COPY.shown(target.title));
-    await expect(page.locator(`article[id="${anchor}"] h2`)).toBeFocused();
+    await expect(page.locator(`article[id="${anchor}"]`).getByRole('heading')).toBeFocused();
     // A filter press clears it, so the next reveal reads out again.
     await pill(page, cycleLabel(source.cycle)).click();
     await expect(note(page)).toHaveCount(0);
@@ -109,7 +109,7 @@ test.describe('links to hidden cards, desktop', () => {
     await pressed(page, 'All');
     await expect(azToggle(page)).toHaveAttribute('aria-pressed', 'true');
     await expectLanded(page, anchor);
-    await expect(page.locator(`article[id="${anchor}"] h2`)).toBeFocused();
+    await expect(page.locator(`article[id="${anchor}"]`).getByRole('heading')).toBeFocused();
   });
 
   test('a search result for a card the filter hides shows it', async ({ page }) => {
@@ -280,7 +280,7 @@ test.describe('links to hidden cards, phone', () => {
     await page.locator('#mobile-menu input[name="text"]').fill('e2e');
     await page.locator(`#mobile-menu a[href="${TYPE}#${anchor}"]`).click();
     await pressed(page, 'All');
-    await expect(page.locator(`article[id="${anchor}"] h2`)).toBeFocused();
+    await expect(page.locator(`article[id="${anchor}"]`).getByRole('heading')).toBeFocused();
   });
 });
 

@@ -219,7 +219,7 @@ test.describe('search history, desktop', () => {
     await pickByEnter(page, 'E2E card');
     await expectReplaced(page, before);
     await expectJumpedTo(page, id);
-    await expect(page.locator(`article[id="${id}"] h2`)).toBeFocused();
+    await expect(page.locator(`article[id="${id}"]`).getByRole('heading')).toBeFocused();
     await expectBackTo(page, '/');
   });
 
@@ -241,7 +241,7 @@ test.describe('search history, desktop', () => {
         const before = await entry(page);
         await pick[how](page, 'E2E card');
         await expectReplaced(page, before);
-        await expect(page.locator(`article[id="${GREEK}"] h2`), `focus after ${how}${reloaded ? ', reloaded' : ''}`).toBeFocused();
+        await expect(page.locator(`article[id="${GREEK}"]`).getByRole('heading'), `focus after ${how}${reloaded ? ', reloaded' : ''}`).toBeFocused();
       }
     }
     await expectBackTo(page, '/');
@@ -532,7 +532,7 @@ test.describe('search history, phone', () => {
     const before = await entry(page);
     await tapResult(page, 'E2E card');
     await expectReplaced(page, before);
-    await expect(page.locator(`article[id="${GREEK}"] h2`)).toBeFocused();
+    await expect(page.locator(`article[id="${GREEK}"]`).getByRole('heading')).toBeFocused();
     await expectBackTo(page, '/');
   });
 

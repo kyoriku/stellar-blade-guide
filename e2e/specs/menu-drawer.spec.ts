@@ -427,7 +427,7 @@ test.describe('the phone menu', () => {
       await expect(result(page, 'E2E card')).toBeVisible();
       const focuses = await countMenuButtonFocus(page);
       await result(page, 'E2E card').tap();
-      await expect(page.locator(`article[id="${id}"] h2`)).toBeFocused();
+      await expect(page.locator(`article[id="${id}"]`).getByRole('heading')).toBeFocused();
       await expectClosed(page);
       expect(await focuses(), 'the menu button took no focus').toBe(0);
     });
