@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { PointerEvent, MouseEvent, RefObject } from 'react'
 import { CheckCheck, Trash2, X } from 'lucide-react'
 import BusyLabel from './BusyLabel'
@@ -23,6 +23,8 @@ interface Props {
   // watcher can, on an Escape or back gesture after a refused one.
   onForcedClose: () => void
   returnFocusRef: RefObject<HTMLButtonElement | null>
+  // The dialog element, for a caller that reads whether it still shows when its write settles.
+  dialogRef?: RefObject<HTMLDialogElement | null>
 }
 
 // A native modal <dialog>: showModal() makes the page behind it inert and gives
@@ -40,8 +42,13 @@ export default function BulkProgressDialog({
   onCancel,
   onForcedClose,
   returnFocusRef,
+  dialogRef,
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
+  const setDialog = useCallback((el: HTMLDialogElement | null) => {
+    ref.current = el
+    if (dialogRef) dialogRef.current = el
+  }, [dialogRef])
   const inputRef = useRef<HTMLInputElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   const confirmRef = useRef<HTMLButtonElement>(null)
@@ -91,7 +98,7 @@ export default function BulkProgressDialog({
 
   return (
     <dialog
-      ref={ref}
+      ref={setDialog}
       role="alertdialog"
       aria-labelledby={titleId}
       aria-describedby={bodyId}

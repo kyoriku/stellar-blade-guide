@@ -5,6 +5,7 @@ import {
 } from '../helpers/db';
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
+import { holdCloseEvent } from '../helpers/dialog';
 import { expectBusyNow, expectBusyPattern, idleBox } from '../helpers/busy';
 import { EDGE } from '../helpers/edge';
 import { ADMIN_COPY } from '../../client/src/constants/adminCopy';
@@ -990,6 +991,75 @@ test.describe('the actions', () => {
     await expect(rowOf(page, target)).toHaveCount(0);
     await expect(usersHeading(page)).toBeFocused();
     expect(await userRow(target.username)).toBeNull();
+  });
+
+  test('a delete still out when Back leaves the page shows its toast once it lands', async ({ page }) => {
+    const target = await register(page, 'leaving');
+    await registerAdmin(page);
+    // From the home page through the account menu, so Back stays in the app.
+    await page.goto('/');
+    await openAdminFromMenu(page);
+    await actionsButton(page, target).click();
+    await menuItem(page, target, ADMIN_COPY.delete).click();
+    const dialog = page.getByRole('alertdialog', { name: ADMIN_COPY.deleteTitle, exact: true });
+    await dialog.getByLabel(ADMIN_COPY.deleteConfirmLabel(target.username), { exact: true }).fill(target.username);
+    const held = await holdRoute(page, `**/api/admin/users/${target.id}`);
+    await dialog.getByRole('button', { name: ADMIN_COPY.delete, exact: true }).click();
+    await held.seen;
+
+    // Back renders the home page inside its popstate event, which takes the admin page, and the
+    // dialog with it, before the dialog's own close runs.
+    await page.goBack();
+    await expect.poll(() => page.evaluate(() => location.pathname)).toBe('/');
+    await expect(usersTable(page), 'the admin page has gone').toHaveCount(0);
+    held.release();
+    await expect(toast(page, ADMIN_COPY.deleted(target.username))).toBeVisible();
+    expect(await userRow(target.username)).toBeNull();
+  });
+
+  test('a delete that fails shows its error in the dialog, or in a toast as the browser closes it', async ({ page }) => {
+    const target = await register(page, 'failing');
+    await registerAdmin(page);
+    await gotoAdmin(page);
+    await actionsButton(page, target).click();
+    await menuItem(page, target, ADMIN_COPY.delete).click();
+    const dialog = page.getByRole('alertdialog', { name: ADMIN_COPY.deleteTitle, exact: true });
+    await dialog.getByLabel(ADMIN_COPY.deleteConfirmLabel(target.username), { exact: true }).fill(target.username);
+    // The first try fails at once; the second is held, then fails.
+    let tries = 0;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let arrived!: () => void;
+    const seen = new Promise<void>(resolve => { arrived = resolve; });
+    await page.route(`**/api/admin/users/${target.id}`, async route => {
+      if (route.request().method() !== 'DELETE') return route.fallback();
+      if (++tries > 1) {
+        arrived();
+        await gate;
+      }
+      await route.fulfill({ status: 500, json: { detail: 'Internal server error' } });
+    });
+    const confirm = dialog.getByRole('button', { name: ADMIN_COPY.delete, exact: true });
+
+    // With the dialog open, the error shows there, and only there.
+    await confirm.click();
+    await expect(dialog.getByRole('alert')).toHaveText(ADMIN_COPY.deleteError);
+    expect(await toast(page, ADMIN_COPY.deleteError).count(), 'no toast while the dialog shows it').toBe(0);
+
+    await confirm.click();
+    await seen;
+
+    // As Chrome's close watcher does: the dialog closes at once, and the failure lands before its
+    // close event.
+    const letGo = await holdCloseEvent(page);
+    await page.locator('dialog').evaluate(d => (d as HTMLDialogElement).close());
+    expect(await page.evaluate(() => document.body.style.overflow), 'still mounted').toBe('hidden');
+    release();
+    await expect(toast(page, ADMIN_COPY.deleteError)).toBeVisible();
+    await letGo();
+    await expect.poll(() => page.evaluate(() => document.body.style.overflow), 'the dialog has gone').not.toBe('hidden');
+    await expect(rowOf(page, target)).toBeVisible();
+    expect(await userRow(target.username)).not.toBeNull();
   });
 
   test("admin accounts, the admin's own included, have no actions, and Settings won't delete one", async ({ page, request }) => {

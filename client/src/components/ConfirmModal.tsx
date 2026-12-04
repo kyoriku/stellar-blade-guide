@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react'
-import type { MouseEvent, PointerEvent, ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import type { MouseEvent, PointerEvent, ReactNode, RefObject } from 'react'
 import { Trash2, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import BusyLabel from './BusyLabel'
@@ -18,6 +18,8 @@ interface ConfirmModalProps {
   // Runs once the dialog has closed and left the top layer, whatever closed it, so
   // focus can move. Where it goes depends on the outcome, which only the caller knows.
   onClosed: () => void
+  // The dialog element, for a caller that reads whether it still shows when its action settles.
+  dialogRef?: RefObject<HTMLDialogElement | null>
   isLoading?: boolean
   error?: string | null
   // Typed mode (the admin page's Delete): a labelled input, which takes focus, and
@@ -42,12 +44,17 @@ export default function ConfirmModal({
   onCancel,
   onForcedClose,
   onClosed,
+  dialogRef,
   isLoading = false,
   error = null,
   confirmText,
   icon: Icon = Trash2,
 }: ConfirmModalProps) {
   const ref = useRef<HTMLDialogElement>(null)
+  const setDialog = useCallback((el: HTMLDialogElement | null) => {
+    ref.current = el
+    if (dialogRef) dialogRef.current = el
+  }, [dialogRef])
   const cancelRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const confirmRef = useRef<HTMLButtonElement>(null)
@@ -105,7 +112,7 @@ export default function ConfirmModal({
 
   return (
     <dialog
-      ref={ref}
+      ref={setDialog}
       role="alertdialog"
       aria-labelledby={titleId}
       aria-describedby={bodyId}

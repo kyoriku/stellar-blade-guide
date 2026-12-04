@@ -2,8 +2,10 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFixtures, createCommentThread, deleteFixtureComments, type Fixtures } from '../helpers/db';
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
+import { holdCloseEvent } from '../helpers/dialog';
 import { expectBusyNow, expectBusyPattern, idleBox } from '../helpers/busy';
 import { entryKeyHere, savedY, settle } from '../helpers/scroll';
+import { SERVER_ERROR_MESSAGE } from '../../client/src/constants/errorCopy';
 
 // The comment delete dialog (components/ConfirmModal.tsx), on the bulk dialog's
 // pattern: a labelled modal that takes focus and gives it back, and refuses every
@@ -54,6 +56,12 @@ test.describe('comment delete dialog', () => {
   const deletedBody = (page: Page) => own(page).locator('p', { hasText: '[deleted]' });
   const dialog = (page: Page) => page.getByRole('alertdialog', { name: 'Delete comment' });
   const heading = (page: Page) => page.getByRole('heading', { name: /^Comments/ });
+  // Toasts sit in the page's one role="status" region.
+  const toast = (page: Page, text: string) => page.getByRole('status').getByText(text, { exact: true });
+  // What a delete that lands out of the reader's sight says.
+  const DELETED = 'The comment was deleted.';
+  // The API's own refusal, worded as the server words it.
+  const REFUSED = 'Cannot delete this comment';
 
   test('opens as a labelled modal with focus on Cancel, and gives focus back on Escape', async ({ page }) => {
     await deleteAction(page).click();
@@ -148,6 +156,9 @@ test.describe('comment delete dialog', () => {
     await expect(deletedBody(page)).toBeVisible();
     await expect(heading(page)).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+    // Counted once, not polled: the toast would land with the dialog's close, before the heading took
+    // focus, and a polled count would pass once the toast had timed out.
+    expect(await toast(page, DELETED).count(), 'no toast: the comment changed in front of the reader').toBe(0);
   });
 
   test('waits for the list to update before focusing the heading, when the dialog closes first', async ({ page }) => {
@@ -384,7 +395,109 @@ test.describe('comment delete dialog', () => {
       del.release();
       await expect(deletedBody(page)).toBeVisible();
       await expect(heading(page)).toBeFocused();
+      await expect(toast(page, DELETED), 'it landed out of sight, so a toast says so').toBeVisible();
       expect(await offset(page), 'the delete landed where the reader was').toBe(ENTRY_OFFSET);
+    });
+
+    // Deletes with the answer held, holds the close event, and goes Back: the dialog is closed, though
+    // the comment hasn't heard yet.
+    async function deleteThenBackBeforeTheCloseEvent(page: Page, seen: Promise<void>) {
+      await secondEntry(page);
+      await deleteAction(page).click();
+      await dialog(page).getByRole('button', { name: 'Delete', exact: true }).click();
+      await seen;
+      const letGo = await holdCloseEvent(page);
+      await page.goBack();
+      await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+      expect(await page.locator('dialog').evaluate(d => (d as HTMLDialogElement).open), 'closed by Back').toBe(false);
+      expect(await scrollLock(page), 'and still mounted').toBe('hidden');
+      return letGo;
+    }
+
+    test('a delete that lands before the closed dialog sends its close event says so too', async ({ page }) => {
+      const del = await holdRoute(page, `**/api/comments/${parentId}`);
+      const letGo = await deleteThenBackBeforeTheCloseEvent(page, del.seen);
+      del.release();
+      await expect(toast(page, DELETED)).toBeVisible();
+      await expect(deletedBody(page)).toBeVisible();
+      await expect(heading(page)).toBeFocused();
+      await letGo();
+      await closed(page);
+      expect(await offset(page), 'the delete landed where the reader was').toBe(ENTRY_OFFSET);
+    });
+
+    test('a failure that lands before the closed dialog sends its close event says so', async ({ page }) => {
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      let arrived!: () => void;
+      const seen = new Promise<void>(resolve => { arrived = resolve; });
+      await page.route(`**/api/comments/${parentId}`, async route => {
+        if (route.request().method() !== 'DELETE') return route.fallback();
+        arrived();
+        await gate;
+        await route.fulfill({ status: 500, json: { detail: 'Internal error' } });
+      });
+      const letGo = await deleteThenBackBeforeTheCloseEvent(page, seen);
+      release();
+      await expect(toast(page, SERVER_ERROR_MESSAGE)).toBeVisible();
+      await letGo();
+      await closed(page);
+      await expect(deletedBody(page), 'the comment stays').toHaveCount(0);
+      expect(await focusOnPage(page), 'focus on the page, not on Delete out of view').toBe(true);
+    });
+  });
+
+  // Back to another page unmounts the thread, and the comment with it, before the dialog's own close
+  // runs, so a delete still out lands where nothing shows it.
+  test.describe('a delete that lands after Back to another page', () => {
+    // The thread opened from the bell's link on the home page, so Back stays in the app.
+    async function openFromTheBell(page: Page) {
+      await page.route('**/api/notifications', route => route.fulfill({ json: {
+        items: [{
+          id: 1, type: 'comment_reply', actor_username: 'e2e_someone', label: 'the fixture walkthrough',
+          url: `${pagePath}#comment-${parentId}`, content_type: 'walkthrough', content_id: fx.walkthroughId,
+          is_read: false, created_at: new Date().toISOString(),
+        }],
+        unread_count: 1,
+      } }));
+      await page.route('**/api/notifications/*/read', route => route.fulfill({ status: 204 }));
+      await page.goto('/');
+      await page.getByRole('button', { name: /^Notifications/ }).click();
+      await page.getByRole('link', { name: /on the fixture walkthrough/ }).click();
+      await expect(deleteAction(page)).toBeInViewport();
+    }
+
+    // Deletes with the request held, goes Back to the home page, and then lets the answer through.
+    async function deleteThenBack(page: Page, held: { seen: Promise<void>; release: () => void }) {
+      await deleteAction(page).click();
+      await dialog(page).getByRole('button', { name: 'Delete', exact: true }).click();
+      await held.seen;
+      await page.goBack();
+      await expect.poll(() => page.evaluate(() => location.pathname)).toBe('/');
+      await expect(deleteAction(page), 'the thread has gone with its page').toHaveCount(0);
+      held.release();
+    }
+
+    test('a toast says it went through once it lands', async ({ page }) => {
+      await openFromTheBell(page);
+      await deleteThenBack(page, await holdRoute(page, `**/api/comments/${parentId}`));
+      await expect(toast(page, DELETED)).toBeVisible();
+    });
+
+    test('a toast says a refused delete was refused once it lands', async ({ page }) => {
+      await openFromTheBell(page);
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      let arrived!: () => void;
+      const seen = new Promise<void>(resolve => { arrived = resolve; });
+      await page.route(`**/api/comments/${parentId}`, async route => {
+        if (route.request().method() !== 'DELETE') return route.fallback();
+        arrived();
+        await gate;
+        await route.fulfill({ status: 403, json: { detail: REFUSED } });
+      });
+      await deleteThenBack(page, { seen, release: () => release() });
+      await expect(toast(page, REFUSED)).toBeVisible();
     });
   });
 });

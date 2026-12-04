@@ -73,6 +73,9 @@ export default function BulkProgressSection({ stats }: { stats?: UserStatsRespon
   const seq = useRef(0)
   const submitting = useRef(false)
   const openSnapshot = useRef<Snapshot | null>(null)
+  // The open dialog itself, read when a write fails. Chrome's close watcher closes it at once, a
+  // frame before its close event clears openSnapshot.
+  const dialogElRef = useRef<HTMLDialogElement>(null)
   // A toast shown while the modal is open would sit under its backdrop, dimmed and
   // inert, so a write's result waits here until the dialog has closed.
   const afterClose = useRef<string | null>(null)
@@ -200,7 +203,7 @@ export default function BulkProgressSection({ stats }: { stats?: UserStatsRespon
     } catch (err) {
       const text = bulkErrorMessage(err, 'apply')
       // An open dialog keeps its own error; one the browser closed mid-write cannot.
-      if (openSnapshot.current === snapshot) setWriteError(text)
+      if (openSnapshot.current === snapshot && dialogElRef.current?.open) setWriteError(text)
       else showToast(text)
     } finally {
       submitting.current = false
@@ -361,6 +364,7 @@ export default function BulkProgressSection({ stats }: { stats?: UserStatsRespon
           onCancel={closeDialog}
           onForcedClose={closeDialog}
           returnFocusRef={dialog.action === 'clear' ? clearRef : markRef}
+          dialogRef={dialogElRef}
         />
       )}
     </section>
