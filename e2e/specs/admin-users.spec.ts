@@ -992,6 +992,30 @@ test.describe('the actions', () => {
     expect(await userRow(target.username)).toBeNull();
   });
 
+  test('a delete still out when Back leaves the page shows its toast once it lands', async ({ page }) => {
+    const target = await register(page, 'leaving');
+    await registerAdmin(page);
+    // From the home page through the account menu, so Back stays in the app.
+    await page.goto('/');
+    await openAdminFromMenu(page);
+    await actionsButton(page, target).click();
+    await menuItem(page, target, ADMIN_COPY.delete).click();
+    const dialog = page.getByRole('alertdialog', { name: ADMIN_COPY.deleteTitle, exact: true });
+    await dialog.getByLabel(ADMIN_COPY.deleteConfirmLabel(target.username), { exact: true }).fill(target.username);
+    const held = await holdRoute(page, `**/api/admin/users/${target.id}`);
+    await dialog.getByRole('button', { name: ADMIN_COPY.delete, exact: true }).click();
+    await held.seen;
+
+    // Back renders the home page inside its popstate event, which takes the admin page, and the
+    // dialog with it, before the dialog's own close runs.
+    await page.goBack();
+    await expect.poll(() => page.evaluate(() => location.pathname)).toBe('/');
+    await expect(usersTable(page), 'the admin page has gone').toHaveCount(0);
+    held.release();
+    await expect(toast(page, ADMIN_COPY.deleted(target.username))).toBeVisible();
+    expect(await userRow(target.username)).toBeNull();
+  });
+
   test("admin accounts, the admin's own included, have no actions, and Settings won't delete one", async ({ page, request }) => {
     const other = await register(page, 'otheradmin');
     expect(await setUserRole(other.username, 'admin')).toBe(true);

@@ -96,6 +96,9 @@ export default function AdminPage() {
   const revealingIds = useRef(new Set<number>())
   // The dialog open now, read when its action settles: the browser may have closed it.
   const openDialogRef = useRef<DialogState | null>(null)
+  // Back to another page takes the dialog with the page before its own close runs: an action
+  // still out then lands as it does after a close the browser forced.
+  useEffect(() => () => { openDialogRef.current = null }, [])
   // The dialog opened last, read once it has closed, to move focus.
   const lastDialogRef = useRef<DialogState | null>(null)
   // The account that dialog deleted, if it did.
