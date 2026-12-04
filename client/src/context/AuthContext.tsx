@@ -293,6 +293,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             showToast("Couldn't sync your saved progress. It's still saved on this device.")
             return
           }
+          // A session that ended meanwhile leaves the guest copy as the pages now show it;
+          // the next sign-in sends these ids again.
+          if (!confirmedRef.current) return
           // Only what this request carried: an id ticked into the guest copy
           // while it was in flight (a tab still signed out) waits for the next sync.
           dropFromLocalProgress(ids)

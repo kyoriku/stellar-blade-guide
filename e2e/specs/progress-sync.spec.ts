@@ -7,6 +7,7 @@ let fx: Fixtures;
 
 const toggleBtn = (page: Page) =>
   page.locator(`article#collectible-${fx.collectibleId}`).getByRole('button', { name: /Mark as/ });
+const navSignIn = (page: Page) => page.locator('nav').getByRole('link', { name: 'Sign in' }).filter({ visible: true });
 
 /**
  * The guest-to-account merge: a visitor ticks a box signed out, signs in to
@@ -148,5 +149,42 @@ test.describe('guest progress survives sign-in', () => {
     sync.release();
     await synced;
     await expect.poll(() => page.evaluate(() => localStorage.getItem('sb_progress'))).toBe(JSON.stringify([other]));
+  });
+
+  test('a sync that answers after a sign-out leaves the guest copy as the page shows it', async ({ page }) => {
+    // The page reads the guest copy again at the sign-out, so taking the synced ids out of it
+    // afterwards would leave the page showing checkmarks the browser no longer holds.
+    const sync = await holdRoute(page, '**/api/progress/sync');
+    await page.goto('/levels/eidos-7');
+    await toggleBtn(page).click();
+    await expect(toggleBtn(page)).toHaveAccessibleName('Mark as not found');
+    // Notes when the page has handled the sync's answer: this reaction runs before the app's,
+    // and its timer after it.
+    await page.evaluate(() => {
+      const w = window as unknown as { syncHandled?: boolean };
+      const original = window.fetch;
+      window.fetch = (...args: Parameters<typeof fetch>) => {
+        const answer = original(...args);
+        if (String(args[0]).endsWith('/progress/sync')) void answer.then(() => setTimeout(() => { w.syncHandled = true; }));
+        return answer;
+      };
+    });
+
+    // Signed in from the page, which the sign-in returns to with no reload, then signed out there.
+    await navSignIn(page).click();
+    await page.getByLabel('Email').fill(user.email);
+    await page.getByLabel('Password', { exact: true }).fill(user.password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await sync.seen;
+    await expect(page).toHaveURL(/\/levels\/eidos-7$/);
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
+    await expect(navSignIn(page)).toBeVisible();
+    await expect(toggleBtn(page), 'the guest copy, read at the sign-out').toHaveAccessibleName('Mark as not found');
+
+    sync.release();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { syncHandled?: boolean }).syncHandled === true)).toBe(true);
+    expect(await page.evaluate(() => localStorage.getItem('sb_progress')), 'the browser still holds what the page shows').toBe(JSON.stringify([fx.collectibleId]));
+    await expect(toggleBtn(page)).toHaveAccessibleName('Mark as not found');
   });
 });
