@@ -8,7 +8,8 @@ database exactly as it was, and a reader sees either the old rows or the new one
 mix. Exits 1 on any failure, so prod_seed.py stops before its purge.
 
 --check refuses an entry still holding a local image path, which works on dev and breaks on
-prod, and any link in the seed files that lands on nothing: a level page, type page, or
+prod; an entry with no id, or an id two entries share, which the seeder would merge into one
+row; and any link in the seed files that lands on nothing: a level page, type page, or
 walkthrough that doesn't exist, or an anchor that names nothing on one
 (scripts/db/page_anchors.py). prod_seed.py runs it before any seeder writes.
 """
@@ -33,7 +34,7 @@ from app.core.cache import invalidate_cache_pattern
 from app.models.collectibles import Level, Location, CollectibleType, Collectible, CollectibleImage
 from scripts.images.paths import local_image_paths, normalize_image_path
 from scripts.cache import purge_manifest
-from scripts.db.page_anchors import check_links
+from scripts.db.page_anchors import SeedFileError, check_links, collectible_files
 from scripts.db.seed_guard import (
     NO_ANSWER, NO_ANSWER_SECONDS, Watchdog, failure_line, seed_engine, seed_sessionmaker,
     watch_engine,
@@ -447,14 +448,52 @@ async def seed_database():
     return 0
 
 
+def check_unique_ids():
+    """--check: True when every entry has a whole-number id of its own. The seeder files rows by
+    id, so two entries that share one become one row, the last copy's text with every copy's
+    images, and so do two with no id; an entry with no id but with images fails the write, and
+    one alone is deleted and seeded again under a new id each time, its checkmarks with it."""
+    try:
+        files = collectible_files(project_root / 'seed-data')
+    except SeedFileError:
+        return True  # the link check names the file it can't read
+    entries = [(entry, f"{entry.get('title', '?')} ({file})")
+               for file, file_entries in files if isinstance(file_entries, list)
+               for entry in file_entries if isinstance(entry, dict)]
+    ids = [entry['id'] for entry, _ in entries if type(entry.get('id')) is int]
+    next_free = max(ids, default=0) + 1
+    holders, ok = {}, True
+    for entry, who in entries:
+        value = entry.get('id')
+        if type(value) is int:
+            holders.setdefault(value, []).append(who)
+        elif value is None:
+            ok = False
+            print(f"\033[31m✗ {who} has no id; give it the next free id, {next_free}.\033[0m")
+            next_free += 1
+        else:
+            ok = False
+            print(f"\033[31m✗ {who} has the id {json.dumps(value)}; write it as a whole "
+                  f"number.\033[0m")
+    for collectible_id, held in sorted(holders.items()):
+        if len(held) > 1:
+            ok = False
+            print(f"\033[31m✗ {len(held)} entries share id {collectible_id}: "
+                  f"{', '.join(held)}. The seeder would merge them into one card; give the new "
+                  f"one the next free id, {next_free}.\033[0m")
+            next_free += 1
+    return ok
+
+
 def check_main():
-    """--check: load the seed files and refuse local image paths (scripts/images/paths.py) and
-    any link that lands on nothing, a walkthrough's included, since renaming a location or
-    retitling an entry breaks the links to it (scripts/db/page_anchors.py). Dev serves
-    /assets/images/... from the masters folder, which the production image leaves out, so a path
-    the URL swap never turned into an R2 URL would break on prod. Dev seeds keep accepting both:
-    new images are previewed before the swap, and a draft may link a section still to come. 0
-    when every check passes, else 1."""
+    """--check: load the seed files and refuse local image paths (scripts/images/paths.py), an
+    entry without a whole-number id of its own, and any link that lands on nothing, a
+    walkthrough's included, since renaming a location or retitling an entry breaks the links to
+    it (scripts/db/page_anchors.py). Dev serves /assets/images/... from the masters folder, which
+    the production image leaves out, so a path the URL swap never turned into an R2 URL would
+    break on prod. A plain dev seed runs none of these: new images are previewed before the swap,
+    a draft may link a section still to come, and only --check looks at the ids. 0 when every
+    check passes, else 1."""
     seed_data = load_all_seed_files()
     if not seed_data:
         print("\033[31m✗ No seed data found!\033[0m")
@@ -467,6 +506,7 @@ def check_main():
             print(f"\033[31m✗ {item.get('title', '?')} [{item.get('id', '?')}]: {len(paths)} image "
                   f"path(s) still point at the local masters folder, such as {paths[0]}. Run the "
                   f"image pipeline (dev_workflow.py collectibles), commit, then seed prod.\033[0m")
+    ok = check_unique_ids() and ok
     ok = check_links(project_root / 'seed-data') and ok
     return 0 if ok else 1
 
