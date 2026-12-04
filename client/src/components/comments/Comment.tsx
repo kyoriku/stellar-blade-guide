@@ -60,8 +60,9 @@ export default function Comment({
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const deleteButtonRef = useRef<HTMLButtonElement>(null)
-  // Read when a delete settles: the browser may have closed the dialog meanwhile.
-  const deleteModalOpen = useRef(false)
+  // Read when a delete settles. The browser closes the dialog at once, a task or a frame before its
+  // close event, and leaving the page takes it with the comment.
+  const deleteDialogRef = useRef<HTMLDialogElement>(null)
   // Where focus goes after the dialog follows the outcome. A cancel or a failed
   // delete gives it back to the Delete button, unless the server refused it
   // (below) or the button is off screen or behind the navbar. A successful delete
@@ -179,7 +180,6 @@ export default function Comment({
     }
   }
   const openDeleteModal = () => {
-    deleteModalOpen.current = true
     deleted.current = false
     refused.current = false
     dialogGone.current = false
@@ -205,7 +205,6 @@ export default function Comment({
     else headingRef.current?.focus({ preventScroll: true })
   }
   const closeDeleteModal = () => {
-    deleteModalOpen.current = false
     setDeleteError(null)
     setShowDeleteModal(false)
   }
@@ -215,13 +214,16 @@ export default function Comment({
     setIsDeleting(true)
     try {
       await onDelete(comment.id)
+      // Its dialog closed first, so the result can land out of sight: a toast says it went through.
+      const unseen = !deleteDialogRef.current?.open
       deleted.current = true
       closeDeleteModal()
+      if (unseen) showToast('The comment was deleted.', { variant: 'info' })
     } catch (err) {
       refused.current ||= err instanceof ApiError && err.status === 403 && err.fromServer
       const message = errorMessage(err, 'Failed to delete comment')
       // A dialog the browser closed mid-delete has nowhere to show the error.
-      if (deleteModalOpen.current) setDeleteError(message)
+      if (deleteDialogRef.current?.open) setDeleteError(message)
       else {
         showToast(message)
         // That close gave focus back to the Delete button, which the refusal shows is
@@ -415,6 +417,7 @@ export default function Comment({
           // The delete, if one is out, carries on; the Delete button shows it.
           onForcedClose={closeDeleteModal}
           onClosed={handleDialogClosed}
+          dialogRef={deleteDialogRef}
           isLoading={isDeleting}
           error={deleteError}
         />
