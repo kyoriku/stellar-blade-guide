@@ -41,6 +41,7 @@ const CYCLE_STYLES: Record<string, string> = {
 
 // The section's h2, "Level · Location": too wide for its line, it breaks after the dot and the divider follows
 // the location. Focusable, so a link that lands on its section can hand focus here (useHashJump).
+// typePlaceName (utils/pageAnchors.ts) spells the same name for a type page's reveal: change both.
 function LocationHeading({ levelName, title, empty = false }: { levelName?: string; title: string; empty?: boolean }) {
   const level = levelName && levelName !== title ? levelName : null;
   return (

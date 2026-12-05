@@ -180,6 +180,28 @@ export function levelAnchorName(
   return null
 }
 
+/**
+ * The level or section `levels` renders under `id`, by the name it shows: a level's name, or a
+ * section's heading as LocationHeading (CollectibleSection.tsx) draws it, "Level · Location"
+ * (the location alone where it shares its level's name), the first in render order. Null when
+ * none has it, a card's id included.
+ */
+export function typePlaceName(
+  levels: readonly LevelLike<unknown>[],
+  id: string | null,
+): string | null {
+  for (const level of levels) {
+    if (typeLevelId(level.level_name) === id) return level.level_name
+    for (const location of level.locations) {
+      if (typeSectionId(level.level_name, location.location_name) !== id) continue
+      return location.location_name === level.level_name
+        ? location.location_name
+        : `${level.level_name} \u00b7 ${location.location_name}`
+    }
+  }
+  return null
+}
+
 type SectionLike = { section_title?: string; order: number; images?: readonly unknown[] }
 
 /** A walkthrough page's section ids, in render order, by index. */

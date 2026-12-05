@@ -13,7 +13,7 @@ import { COLLECTIBLE_IMAGES, UPGRADE_IMAGES, COSMETIC_IMAGES } from '../constant
 import { ArrowLeft, ChevronDown } from 'lucide-react'
 import { usePrefetch } from '../hooks/usePrefetch'
 import { slugifyTitle } from '../utils/slugify'
-import { typeCardIds, typeLevelId, typePriorityId, typeSectionId } from '../utils/pageAnchors'
+import { typeCardIds, typeLevelId, typePlaceName, typePriorityId, typeSectionId } from '../utils/pageAnchors'
 import { ogImageUrl } from '../utils/image'
 import { scrollToCard } from '../utils/scrollToElement'
 import { hashTarget } from '../utils/hashTarget'
@@ -35,7 +35,7 @@ import { TYPE_DESCRIPTIONS } from '../constants/typeDescriptions'
 import { TYPE_SEO, isTypeSlug } from '../constants/typeSeo'
 import { descriptionPlainText } from '../utils/descriptionText'
 import { cycleLabel } from '../constants/cycleLabels'
-import { offeredFilters, readFilters, rememberFilters, revealFilters, type PageFilters, type SortMode } from '../utils/entryFilters'
+import { offeredFilters, readFilters, rememberFilters, revealFilters, revealPlace, type PageFilters, type SortMode } from '../utils/entryFilters'
 import { setTo } from '../utils/setTo'
 import { REVEAL_COPY } from '../constants/revealCopy'
 
@@ -256,7 +256,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
   // and in state, not refs: React may set a render aside. A new type, Back or Forward takes the
   // entry's filters. Chained, so each pass sees what the last one set.
   const [navFor, setNavFor] = useState(location);
-  // The link or search result whose card waits for the data before it can be shown.
+  // The link or search result whose card, level or section waits for the data to be shown.
   const [revealFor, setRevealFor] = useState<Location | null>(null);
   const [revealNote, setRevealNote] = useState('');
   const [filtersFor, setFiltersFor] = useState(typeName);
@@ -269,8 +269,8 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
     if (typeName !== filtersFor || navigationType === NavigationType.Pop) {
       setFilters(readFilters(location.state, location.pathname));
     }
-    // A link or search result shows the card it names, though a filter hides it; Back and
-    // Forward put back what the entry showed instead.
+    // A link or search result shows the card, level or section it names, though a filter or
+    // A-Z hides it; Back and Forward put back what the entry showed instead.
     const reveal = navigationType !== NavigationType.Pop && location.hash ? location : null;
     if (reveal !== revealFor) setRevealFor(reveal);
     if (revealNote) setRevealNote('');
@@ -278,10 +278,17 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
     setRevealFor(null);
     const id = hashTarget(location.hash);
     const card = id === null ? undefined : cardsBySlug.get(id);
-    const shown = card ? revealFilters(view, card, showSubtypeFilter) : view;
-    if (card && shown !== view) {
+    // Else a level or section: A-Z shows none, and the filters may hide it.
+    const place = card ? null : typePlaceName(levelData, id);
+    const shown = card ? revealFilters(view, card, showSubtypeFilter)
+      : place !== null ? revealPlace(view, typePlaceName(filteredBySubtype, id) !== null)
+      : view;
+    const name = card?.title ?? place;
+    if (name !== null && shown !== view) {
       setFilters(shown);
-      setRevealNote(REVEAL_COPY.shown(card.title));
+      const filterAll = shown.cycle !== view.cycle || shown.subtype !== view.subtype;
+      setRevealNote(shown.sort === view.sort ? REVEAL_COPY.shown(name)
+        : filterAll ? REVEAL_COPY.azOffAndShown(name) : REVEAL_COPY.azOff(name));
     }
   } else if (levelData.length > 0) {
     // A filter the loaded page doesn't offer goes back to All: one kept from before a content
@@ -293,7 +300,8 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
   // The entry keeps what it shows, for Back, Forward and a reload. The router's copy of the
   // entry's state goes stale here: never pass location.state on.
   useEffect(() => {
-    // Not while a reveal waits for the data, or the entry keeps the filter hiding its card.
+    // Not while a reveal waits for the data, or the entry keeps what hides its card, level or
+    // section.
     if (revealFor === location) return;
     rememberFilters(window.history, location, window.location.pathname,
       { cycle: cycleFilter, subtype: subtypeFilter, sort: sortMode });
@@ -453,8 +461,9 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
     />
   );
 
-  // Says when a link or search result put a filter back to All. First in the page in its
-  // loading and loaded forms alike, so it is in place before a reveal that waited for the data.
+  // Says when a link or search result put a filter back to All or turned A-Z off. First in the
+  // page in its loading and loaded forms alike, so it is in place before a reveal that waited
+  // for the data.
   const revealRegion = <span className="sr-only" aria-live="polite">{revealNote}</span>;
 
   // Loading state
@@ -596,7 +605,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
 
                     {/* shrink-0: short of room, the pills wrap rather than the label. */}
                     <button
-                      onClick={() => setSortMode(sortMode === 'alphabetical' ? 'default' : 'alphabetical')}
+                      onClick={() => { setSortMode(sortMode === 'alphabetical' ? 'default' : 'alphabetical'); setRevealNote(''); }}
                       aria-pressed={sortMode === 'alphabetical'}
                       title="Sort alphabetically"
                       className={`shrink-0 px-3 py-1.5 text-sm rounded-lg border transition-colors cursor-pointer ${sortMode === 'alphabetical'
@@ -638,7 +647,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
                       </>
                     )}
                     <button
-                      onClick={() => setSortMode(sortMode === 'alphabetical' ? 'default' : 'alphabetical')}
+                      onClick={() => { setSortMode(sortMode === 'alphabetical' ? 'default' : 'alphabetical'); setRevealNote(''); }}
                       aria-pressed={sortMode === 'alphabetical'}
                       title="Sort alphabetically"
                       className={`px-3 py-1.5 text-sm rounded-lg border transition-colors cursor-pointer ${sortMode === 'alphabetical'

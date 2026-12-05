@@ -41,7 +41,7 @@ async function expectJumpedTo(page: Page, id: string) {
   }).toPass({ timeout: 10_000 });
 }
 
-// A same-page wikilink on a card, where the card and its target can both be scrolled to the offset.
+// A same-page wikilink on a card to another card, where both can be scrolled to the offset.
 async function samePageLink(page: Page): Promise<{ href: string; target: string }> {
   await page.locator('section[id] article[id]').first().waitFor();
   const found = await page.evaluate(({ path, offset }) => {
@@ -56,7 +56,7 @@ async function samePageLink(page: Page): Promise<{ href: string; target: string 
       const href = a.getAttribute('href')!;
       const target = decodeURIComponent(href.slice(href.indexOf('#') + 1));
       const el = document.getElementById(target);
-      if (el && !el.contains(a) && reachable(el) && reachable(a.closest('article')!)) return { href, target };
+      if (el?.matches('article[id]') && !el.contains(a) && reachable(el) && reachable(a.closest('article')!)) return { href, target };
     }
     return null;
   }, { path: TYPE, offset: OFFSET });

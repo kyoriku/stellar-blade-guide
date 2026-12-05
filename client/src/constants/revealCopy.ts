@@ -1,6 +1,10 @@
-// Read out to screen readers when a link or search result to a card on a type page, or a link
-// to a section or card on a level page, puts the filter that hid it back to All; only one
-// filter can be set at a time. Import-free: the e2e spec loads it.
+// Read out to screen readers when a link or search result shows what the view hid: the filter
+// hiding it goes back to All, A-Z goes off (it shows no level or section), or both. Only one
+// filter is ever set. Import-free: e2e specs load it.
+const sentence = (text: string) => `${text}${/[.!?]$/.test(text) ? '' : '.'}`
+
 export const REVEAL_COPY = {
-  shown: (title: string) => `Filter set to All to show ${title}${/[.!?]$/.test(title) ? '' : '.'}`,
+  shown: (name: string) => sentence(`Filter set to All to show ${name}`),
+  azOff: (name: string) => sentence(`A\u2013Z turned off to show ${name}`),
+  azOffAndShown: (name: string) => sentence(`A\u2013Z turned off and filter set to All to show ${name}`),
 } as const
