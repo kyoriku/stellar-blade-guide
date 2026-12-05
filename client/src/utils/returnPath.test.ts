@@ -2,9 +2,10 @@ import { describe, it, expect } from 'vitest'
 import { returnPath } from './returnPath'
 
 // The login page navigates here after a password sign-in and stores it for a
-// provider sign-in, and every writer stores a raw pathname. The contract pinned
-// here is that an auth page never comes back: the navbar's Sign in renders on
-// those pages, so "/register" is an ordinary thing to have stored.
+// provider sign-in, and every writer stores a raw pathname, which a comment
+// form's Sign in follows with #comments. The contract pinned here is that an
+// auth page never comes back: the navbar's Sign in renders on those pages, so
+// "/register" is an ordinary thing to have stored.
 
 describe('returnPath', () => {
   it('sends the five auth pages home', () => {
@@ -33,7 +34,18 @@ describe('returnPath', () => {
     expect(returnPath('/')).toBe('/')
     // Not an auth page: the router renders the 404 page for it.
     expect(returnPath('/login-help')).toBe('/login-help')
-    // Only pathnames are stored today, but a hash or search must survive if one ever is.
+    // A hash or search survives, whichever a writer appends.
     expect(returnPath('/walkthroughs/main-story/eidos-7#camp')).toBe('/walkthroughs/main-story/eidos-7#camp')
+    expect(returnPath('/levels/eidos-7?x=1')).toBe('/levels/eidos-7?x=1')
+  })
+
+  it('keeps the comments anchor a comment form stores, on every kind of page with a thread', () => {
+    for (const path of [
+      '/walkthroughs/main-story/eye-of-the-hurricane#comments',
+      '/levels/eidos-7#comments',
+      '/cosmetics/nano-suits#comments',
+    ]) {
+      expect(returnPath(path)).toBe(path)
+    }
   })
 })

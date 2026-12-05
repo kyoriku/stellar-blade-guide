@@ -2,12 +2,14 @@ import { useLayoutEffect, useRef } from 'react'
 import { NavigationType, useLocation, useNavigationType, type Location } from 'react-router-dom'
 import { hashTarget } from '../utils/hashTarget'
 import { focusLeftNowhere } from '../utils/focus'
-import { isCommentId } from '../utils/pageAnchors'
+import { COMMENTS_ID, isCommentId } from '../utils/pageAnchors'
 import { noteJump, restoredFor } from './useScrollMemory'
 
-// The heading a link's target is named by: a card's title, a walkthrough section's, or a level or
-// type page section's "Level · Location" (a type page's level shows it on its first section).
+// The heading a link's target is named by: a card's title, a walkthrough section's, a level or
+// type page section's "Level · Location" (a type page's level shows it on its first section), or
+// the Comments heading, which is its own target.
 function landedHeading(el: HTMLElement): HTMLElement | null {
+  if (el.id === COMMENTS_ID && el.matches('h2')) return el
   if (el.matches('article, .walkthrough-content')) return el.querySelector<HTMLElement>('h2, h3')
   return el.querySelector<HTMLElement>(':scope > [data-location-heading], :scope > section > [data-location-heading]')
 }
