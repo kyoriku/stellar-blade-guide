@@ -29,6 +29,20 @@ describe('returnPath', () => {
     expect(returnPath('/login-help#comments')).toBe('/login-help#comments')
   })
 
+  it('reads the path as the landing renders it: runs of slashes collapsed, each segment decoded', () => {
+    // navigate lands //login on /login, and the router matches /%6Cogin as /login.
+    for (const path of ['/%6Cogin', '/%6cogin#comments', '//login', '//oauth//callback?token=x']) {
+      expect(returnPath(path)).toBe('/')
+    }
+    // The router shows its 404 page for these: a decoded ? or # stays in the path, a decoded
+    // slash stays inside its segment, and a path that doesn't decode is matched as written.
+    for (const path of ['/login%3Fx', '/login%23x', '/oauth%2Fcallback', '/%E0%A4%A']) {
+      expect(returnPath(path)).toBe(path)
+    }
+    // Any other page passes through as stored, for navigate to collapse.
+    expect(returnPath('//levels/eidos-7#comments')).toBe('//levels/eidos-7#comments')
+  })
+
   it('defaults to home when nothing was stored', () => {
     expect(returnPath(undefined)).toBe('/')
     expect(returnPath(null)).toBe('/')
