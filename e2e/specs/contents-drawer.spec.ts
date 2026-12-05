@@ -173,13 +173,13 @@ const backWhileRendering = (page: Page, path: string) => page.evaluate(({ path, 
   } as typeof JSON.stringify;
 }, { path, selector: DRAWER });
 
-// A same-page wikilink on a card the default view shows.
+// A same-page wikilink on a card, to a card the default view shows.
 async function samePageLink(page: Page): Promise<string> {
   await page.locator('section[id] article[id]').first().waitFor();
   const href = await page.evaluate((path) => {
     for (const a of document.querySelectorAll<HTMLAnchorElement>(`article a[href^="${path}#"]`)) {
       const href = a.getAttribute('href')!;
-      if (document.getElementById(decodeURIComponent(href.slice(href.indexOf('#') + 1)))) return href;
+      if (document.getElementById(decodeURIComponent(href.slice(href.indexOf('#') + 1)))?.matches('article[id]')) return href;
     }
     return null;
   }, TYPE);

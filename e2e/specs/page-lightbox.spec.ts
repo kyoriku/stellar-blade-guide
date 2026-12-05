@@ -169,7 +169,7 @@ const cardLinks = (page: Page) => page.evaluate((path) => {
     const id = decodeURIComponent(href.slice(href.indexOf('#') + 1));
     const card = document.getElementById(id);
     const thumbnail = card?.querySelector('button[type="button"]:has(img)');
-    if (!card || !thumbnail) continue;
+    if (!card?.matches('article[id]') || !thumbnail) continue;
     const top = card.getBoundingClientRect().top + window.scrollY;
     links.push({ href, id, top, thumbnailBottom: thumbnail.getBoundingClientRect().bottom + window.scrollY });
   }

@@ -18,13 +18,13 @@ const recordOf = (page: Page) => page.evaluate(() =>
 const cardIds = (page: Page) => page.evaluate((sel) => [...document.querySelectorAll(sel)].map(a => a.id), CARDS);
 const pressed = (page: Page, label: string) => expect(pill(page, label)).toHaveAttribute('aria-pressed', 'true');
 
-// A same-page wikilink on a card that stays on screen under All.
+// A same-page wikilink on a card, to a card that stays on screen under All.
 async function samePageLink(page: Page): Promise<string> {
   await page.locator(CARDS).first().waitFor();
   const href = await page.evaluate((path) => {
     for (const a of document.querySelectorAll<HTMLAnchorElement>(`article a[href^="${path}#"]`)) {
       const href = a.getAttribute('href')!;
-      if (document.getElementById(decodeURIComponent(href.slice(href.indexOf('#') + 1)))) return href;
+      if (document.getElementById(decodeURIComponent(href.slice(href.indexOf('#') + 1)))?.matches('article[id]')) return href;
     }
     return null;
   }, TYPE);

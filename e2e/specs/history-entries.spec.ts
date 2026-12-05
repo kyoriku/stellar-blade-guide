@@ -19,8 +19,11 @@ test.describe('history entries, desktop', () => {
   test("a Contents jump keeps the entry's history state", async ({ page }) => {
     await page.goto(TYPE);
     await page.locator('section[id] article[id]').first().waitFor();
-    // A same-page link pushes an entry that carries a key.
-    await page.locator(`article a[href^="${TYPE}#"]`).first().evaluate(a => (a as HTMLElement).click());
+    // A same-page link to a card, which no Contents entry names, pushes an entry that carries a key.
+    await page.locator(`article a[href^="${TYPE}#"]`).evaluateAll(links => (links as HTMLElement[]).find(a => {
+      const href = a.getAttribute('href')!;
+      return document.getElementById(decodeURIComponent(href.slice(href.indexOf('#') + 1)))?.matches('article[id]');
+    })!.click());
     await expect.poll(async () => (await entryState(page))?.key ?? null).not.toBeNull();
     const before = await entryState(page);
     const entry = page.locator('aside nav a[href^="#"]').first();
