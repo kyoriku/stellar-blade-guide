@@ -450,7 +450,9 @@ def _build_slug_map(collectibles: list[tuple[int, str]]) -> dict[int, str]:
     """Server mirror of client buildSlugMap (slugify.ts): collectibles sharing a
     base slug get positional -1/-2 suffixes in the given order; unique slugs stay
     bare. `collectibles` must be ordered exactly as the type page flattens them
-    (level -> location -> collectible display_order)."""
+    (level -> location -> collectible display_order). The seed check
+    (scripts/db/page_anchors.py) also calls it, in seed-file order, for the set of
+    card ids on each type page, which no order changes."""
     counts: dict[str, int] = {}
     for _id, title in collectibles:
         base = _slugify_title(title)
@@ -470,7 +472,9 @@ def _build_slug_map(collectibles: list[tuple[int, str]]) -> dict[int, str]:
 def _section_anchor(block: dict) -> str | None:
     """Mirror of the walkthrough page's section ids (sectionAnchor in
     client/src/utils/slugify.ts): a titled section's slug, an untitled one's
-    section-{order}. None when a title slugifies to nothing: no id to land on."""
+    section-{order}. None when a title slugifies to nothing: no id to land on. The
+    seed check (scripts/db/page_anchors.py) builds each walkthrough's section ids
+    with it too."""
     title = block.get("section_title")
     if isinstance(title, str) and title:
         return re.sub(r"(^-|-$)", "", re.sub(r"[^a-z0-9]+", "-", title.lower().replace("'", ""))) or None

@@ -4,8 +4,8 @@ import { hashTarget } from './hashTarget'
 // The ids the detail pages render, and what a link to one shows on landing. The pages build
 // their ids with these builders and the hover warm (usePrefetch) resolves a link's anchor
 // through the same ones, so what a link warms can't drift from where it lands; the pages also
-// pick the gallery they load first through them. The seed check builds the level ids the same
-// way (server/scripts/db/page_anchors.py).
+// pick the gallery they load first through them. The seed check builds the level, type, and
+// walkthrough ids the same way (server/scripts/db/page_anchors.py).
 
 /** A level page's section for one location. */
 export const levelSectionId = (locationName: string): string => slugifyPlace(locationName)

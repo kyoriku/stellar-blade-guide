@@ -6,6 +6,7 @@ runs that check before any seeder writes. The order of the scripts' steps is rea
 their source; prod_seed.py is never imported.
 """
 import ast
+import json
 from pathlib import Path
 
 from scripts.db import seed_walkthroughs
@@ -101,8 +102,68 @@ def test_check_mode_fails_when_there_are_no_walkthrough_files(tmp_path, monkeypa
 def test_check_mode_passes_a_clean_file(tmp_path, monkeypatch):
     folder = tmp_path / "seed-data" / "walkthroughs" / "main-story"
     folder.mkdir(parents=True)
-    (folder / "1-a.json").write_text('{"title": "A", "content": [{"order": 1, "text": "Go."}]}', encoding="utf-8")
+    (folder / "1-a.json").write_text('{"id": 1, "title": "A", "content": [{"order": 1, "text": "Go."}]}',
+                                     encoding="utf-8")
     monkeypatch.setattr(seed_walkthroughs, "project_root", tmp_path)
+    assert seed_walkthroughs.check_main() == 0
+
+
+def _walkthroughs(tmp_path, monkeypatch, files):
+    folder = tmp_path / "seed-data" / "walkthroughs" / "side-quests"
+    folder.mkdir(parents=True)
+    for name, walkthrough in files.items():
+        (folder / name).write_text(json.dumps(walkthrough), encoding="utf-8")
+    monkeypatch.setattr(seed_walkthroughs, "project_root", tmp_path)
+
+
+OBLIVION = {"id": 116, "title": "Oblivion", "mission_type": "side-quest", "slug": "oblivion",
+            "content": [{"order": 1, "text": "Go."}]}
+
+
+def test_check_mode_refuses_two_walkthroughs_that_share_an_id_or_a_slug(tmp_path, monkeypatch, capsys):
+    """The seeder updates one row per id, so a copy that keeps its id would silently replace the
+    other, and a second copy of a slug fails the write, after a prod seed has written the
+    collectibles."""
+    _walkthroughs(tmp_path, monkeypatch, {
+        "16-oblivion.json": OBLIVION,
+        "36-forgotten-memories.json": {**OBLIVION, "title": "Forgotten Memories", "slug": "forgotten-memories"},
+        "37-oblivion-again.json": {**OBLIVION, "id": 137, "title": "Oblivion Again"},
+    })
+    assert seed_walkthroughs.check_main() == 1
+    out = capsys.readouterr().out
+    assert ("✗ 2 walkthroughs share id 116: Oblivion (walkthroughs/side-quests/16-oblivion.json), Forgotten "
+            "Memories (walkthroughs/side-quests/36-forgotten-memories.json). The seed would keep only the last, or "
+            "stop at its write if the id is new; give the new one the next free id in its category.") in out
+    assert ("✗ 2 walkthroughs share the slug oblivion: Oblivion (walkthroughs/side-quests/16-oblivion.json), "
+            "Oblivion Again (walkthroughs/side-quests/37-oblivion-again.json). The database holds one walkthrough "
+            "per slug; give the new one its own.") in out
+
+
+def test_check_mode_refuses_a_walkthrough_with_no_id(tmp_path, monkeypatch, capsys):
+    """One with no id is seeded again under a new id each time, which leaves its comments behind."""
+    _walkthroughs(tmp_path, monkeypatch, {
+        "16-oblivion.json": {key: value for key, value in OBLIVION.items() if key != "id"},
+    })
+    assert seed_walkthroughs.check_main() == 1
+    assert ("✗ Oblivion (walkthroughs/side-quests/16-oblivion.json) has no id; give it the next free id in its "
+            "category.") in capsys.readouterr().out
+
+
+def test_check_mode_refuses_a_walkthrough_id_not_written_as_a_whole_number(tmp_path, monkeypatch, capsys):
+    _walkthroughs(tmp_path, monkeypatch, {
+        "17-taboo.json": {**OBLIVION, "id": "117", "title": "Taboo", "slug": "taboo"},
+    })
+    assert seed_walkthroughs.check_main() == 1
+    assert ("✗ Taboo (walkthroughs/side-quests/17-taboo.json) has the id \"117\"; write it as a whole "
+            "number.") in capsys.readouterr().out
+
+
+def test_check_mode_passes_walkthroughs_with_their_own_ids_and_slugs(tmp_path, monkeypatch):
+    _walkthroughs(tmp_path, monkeypatch, {
+        "16-oblivion.json": OBLIVION,
+        "36-forgotten-memories.json": {**OBLIVION, "id": 136, "title": "Forgotten Memories",
+                                       "slug": "forgotten-memories"},
+    })
     assert seed_walkthroughs.check_main() == 0
 
 

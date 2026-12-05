@@ -5,8 +5,9 @@ Usage:
 
 Both refuse a file whose text sits deeper than search can index (see check_depth), and both
 exit 1 when there are no walkthrough files at all. --check also refuses a walkthrough still
-marked [VERIFY] or still holding a local image path, and any level link in the seed files that
-lands on nothing (scripts/db/page_anchors.py); prod_seed.py runs it before any seeder writes.
+marked [VERIFY] or still holding a local image path, one with no id, two that share an id or a
+slug, and any link in the seed files that lands on nothing (scripts/db/page_anchors.py);
+prod_seed.py runs it before any seeder writes.
 
 Seeding runs in one transaction, so a run that stops before its COMMIT leaves the database
 exactly as it was. Exits 1 on any failure, so prod_seed.py stops before its purge.
@@ -32,7 +33,7 @@ from app.core.cache import invalidate_cache_pattern
 from app.models.walkthroughs import Walkthrough
 from scripts.images.paths import local_image_paths, normalize_image_path, normalize_content_images
 from scripts.cache import purge_manifest
-from scripts.db.page_anchors import check_level_links
+from scripts.db.page_anchors import SeedFileError, check_links, walkthrough_files
 from scripts.db.seed_guard import (
     NO_ANSWER, NO_ANSWER_SECONDS, Watchdog, failure_line, seed_engine, seed_sessionmaker,
     watch_engine,
@@ -124,6 +125,46 @@ def check_local_paths(walkthrough_data):
             print(f"\033[31m✗ {item.get('title', '?')}: {len(paths)} image path(s) still point at the "
                   f"local masters folder, such as {paths[0]}. Run the image pipeline "
                   f"(dev_workflow.py walkthroughs), commit, then seed prod.\033[0m")
+    return ok
+
+
+def check_unique():
+    """--check: True when every walkthrough has a whole-number id and a slug of its own. A copy
+    that keeps an id prod holds would replace the other, and one that keeps a new id would stop the
+    seed at its write, as a shared slug can, after a prod seed has written the collectibles; one
+    with no id is deleted and seeded again under a new id each time, which leaves its comments
+    behind."""
+    try:
+        files = walkthrough_files(project_root / 'seed-data')
+    except SeedFileError:
+        return True  # the link check names the file it can't read
+    walkthroughs = [(walkthrough, f"{walkthrough.get('title', '?')} ({file})")
+                    for file, walkthrough in files if isinstance(walkthrough, dict)]
+    ok = True
+    for walkthrough, who in walkthroughs:
+        value = walkthrough.get('id')
+        if value is None:
+            ok = False
+            print(f"\033[31m✗ {who} has no id; give it the next free id in its category.\033[0m")
+        elif type(value) is not int:
+            ok = False
+            print(f"\033[31m✗ {who} has the id {json.dumps(value)}; write it as a whole "
+                  f"number.\033[0m")
+    for key, label, fix in (
+            ('id', 'id', "The seed would keep only the last, or stop at its write if the id "
+                         "is new; give the new one the next free id in its category."),
+            ('slug', 'the slug', "The database holds one walkthrough per slug; give the new "
+                                 "one its own.")):
+        holders = {}
+        for walkthrough, who in walkthroughs:
+            value = walkthrough.get(key)
+            if type(value) in (int, str):
+                holders.setdefault(value, []).append(who)
+        for value, held in holders.items():
+            if len(held) > 1:
+                ok = False
+                print(f"\033[31m✗ {len(held)} walkthroughs share {label} {value}: "
+                      f"{', '.join(held)}. {fix}\033[0m")
     return ok
 
 
@@ -401,7 +442,8 @@ def check_main():
     ok = check_depth(data)
     ok = check_markers(data) and ok
     ok = check_local_paths(data) and ok
-    ok = check_level_links(project_root / 'seed-data') and ok
+    ok = check_unique() and ok
+    ok = check_links(project_root / 'seed-data') and ok
     return 0 if ok else 1
 
 
