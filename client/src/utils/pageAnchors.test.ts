@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   isCommentAnchor, levelAnchorName, levelCardId, levelLandingCards, levelPageAnchors,
   levelPriorityId, levelSectionId, landingStart, typeCardIds, typeLandingCards, typeLevelId,
-  typePageAnchors, typePriorityId, typeSectionId, walkthroughLandingSections,
+  typePageAnchors, typePlaceName, typePriorityId, typeSectionId, walkthroughLandingSections,
   walkthroughPageAnchors, walkthroughPriorityIndex,
 } from './pageAnchors'
 
@@ -226,6 +226,32 @@ describe('the card whose gallery a type page loads first', () => {
       collectibles: [...cards].sort((a, b) => a.title.localeCompare(b.title)) }] }]
     expect(typePriorityId(az, pageIds, 'help-wanted')).toBe(916)
     expect(typePriorityId(az, pageIds, 'xion-gwen-hair-salon')).toBe(102)
+  })
+})
+
+describe('what a type link names', () => {
+  it.each<[string, string | null, string | null]>([
+    ['a level, by its name', 'xion', 'Xion'],
+    ['a section, as its heading reads', 'eidos-7-silent-street', 'Eidos 7 \u00b7 Silent Street'],
+    ['a section whose id drops its apostrophe', 'xion-lyles-general-store', "Xion \u00b7 Lyle's General Store"],
+    ["a section that shares its level's name, by the location alone", 'nest-nest', 'Nest'],
+    ['a card, which the page looks up itself', 'supply-box-2', null],
+    ['the A-Z list, which no link names', 'all-a\u2013z', null],
+    ['nothing the page renders', 'xion-gwen', null],
+    ['no id', null, null],
+  ])('%s', (_, id, name) => {
+    expect(typePlaceName(DOCS, id)).toBe(name)
+  })
+
+  it('takes the first in render order, as getElementById does', () => {
+    // Level A's section at B and the level A B share the id a-b.
+    const levels = [
+      { level_name: 'A', locations: [{ location_name: 'B', collectibles: [] }] },
+      { level_name: 'A B', locations: [{ location_name: 'C', collectibles: [] }] },
+    ]
+    expect(typePlaceName(levels, 'a-b')).toBe('A \u00b7 B')
+    // The other way round, the level A B renders first.
+    expect(typePlaceName([...levels].reverse(), 'a-b')).toBe('A B')
   })
 })
 

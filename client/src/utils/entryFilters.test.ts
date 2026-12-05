@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_FILTERS, offeredFilters, readFilters, rememberFilters, revealFilters, sameFilters, type PageFilters } from './entryFilters'
+import { DEFAULT_FILTERS, offeredFilters, readFilters, rememberFilters, revealFilters, revealPlace, sameFilters, type PageFilters } from './entryFilters'
 
 const PATH = '/cosmetics/nano-suits'
 const NG_PLUS: PageFilters = { cycle: 'NG+', subtype: 'All', sort: 'alphabetical' }
@@ -137,5 +137,22 @@ describe('revealFilters', () => {
 
   it('ignores the subtype where the page applies none', () => {
     expect(revealFilters(view, { cycle: 'NG+', subtype: null }, false)).toBe(view)
+  })
+})
+
+describe('revealPlace', () => {
+  it('turns A-Z off, keeping filters that show the level or section', () => {
+    expect(revealPlace({ cycle: 'NG+', subtype: 'All', sort: 'alphabetical' }, true)).toEqual({ cycle: 'NG+', subtype: 'All', sort: 'default' })
+  })
+
+  it('puts the filters back to All when they hide it, A-Z off with them', () => {
+    expect(revealPlace({ cycle: 'All', subtype: 'Books', sort: 'alphabetical' }, false)).toEqual(DEFAULT_FILTERS)
+    expect(revealPlace({ cycle: 'NG+', subtype: 'All', sort: 'default' }, false)).toEqual(DEFAULT_FILTERS)
+  })
+
+  it('leaves a view that shows it, as the same object', () => {
+    const view: PageFilters = { cycle: 'NG+', subtype: 'All', sort: 'default' }
+    expect(revealPlace(view, true)).toBe(view)
+    expect(revealPlace(DEFAULT_FILTERS, true)).toBe(DEFAULT_FILTERS)
   })
 })

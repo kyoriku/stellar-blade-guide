@@ -77,3 +77,10 @@ export function revealFilters(view: PageFilters, card: { cycle: string; subtype?
   const subtype = subtypeApplies && view.subtype !== 'All' && card.subtype !== view.subtype ? 'All' : view.subtype
   return cycle === view.cycle && subtype === view.subtype ? view : { ...view, cycle, subtype }
 }
+
+// What shows a level or section: A-Z, which shows none, goes off, and the filters go back to
+// All unless they show it. Returns `view` itself when nothing hides it.
+export function revealPlace(view: PageFilters, filtersShowIt: boolean): PageFilters {
+  if (!filtersShowIt) return DEFAULT_FILTERS
+  return view.sort === 'default' ? view : { ...view, sort: 'default' }
+}
