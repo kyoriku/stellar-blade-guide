@@ -22,6 +22,13 @@ describe('returnPath', () => {
     expect(returnPath('/OAUTH/callback//')).toBe('/')
   })
 
+  it('judges an auth page by its path alone, whatever follows it', () => {
+    for (const path of ['/login#comments', '/Register/#comments', '/reset-password?token=abc', '/oauth/callback?token=x']) {
+      expect(returnPath(path)).toBe('/')
+    }
+    expect(returnPath('/login-help#comments')).toBe('/login-help#comments')
+  })
+
   it('defaults to home when nothing was stored', () => {
     expect(returnPath(undefined)).toBe('/')
     expect(returnPath(null)).toBe('/')
