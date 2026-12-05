@@ -739,4 +739,89 @@ test.describe('return paths', () => {
     await expect(accountMenu(page)).toBeVisible();
     await expect(page).toHaveURL(/\/$/);
   });
+
+  // returnPath checks for no other site: only the app writes a return address, and the sign-in
+  // pages land with the router's replace, which can't leave this origin. These pin that nothing
+  // in the address is read, that a stored address leads only into this site, and that each
+  // landing replaces its history entry.
+  const OFFSITE = '//e2e-offsite.invalid/x';
+
+  test('nothing in the address decides where a sign-in lands', async ({ page, baseURL }) => {
+    const away = encodeURIComponent(OFFSITE);
+    const query = ['from', 'next', 'redirect', 'returnTo'].map((name) => `${name}=${away}`).join('&');
+    await page.goto(`/register?${query}`);
+    await registerViaForm(page);
+    await expect(accountMenu(page)).toBeVisible();
+    await expect(page).toHaveURL(`${baseURL}/`);
+
+    await page.goto(`/login?${query}`);
+    await page.getByLabel('Email').fill(user.email);
+    await page.getByLabel('Password', { exact: true }).fill(user.password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).toHaveURL(`${baseURL}/`);
+
+    expect(await page.evaluate(() => localStorage.getItem('oauth_redirect'))).toBeNull();
+    await page.goto(`/oauth/callback?token=x&${query}`);
+    await expect(page).toHaveURL(`${baseURL}/`);
+    await expect(accountMenu(page)).toBeVisible();
+  });
+
+  // Records every request to the off-site host, answered with a page of its own.
+  async function watchOffsite(page: Page): Promise<string[]> {
+    const offsite: string[] = [];
+    await page.route(/^https?:\/\/e2e-offsite\.invalid\//, (route) => {
+      offsite.push(route.request().url());
+      return route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>Elsewhere</h1>' });
+    });
+    return offsite;
+  }
+
+  async function expectThisSite404(page: Page, baseURL: string | undefined, where: string): Promise<void> {
+    await expect(page.getByRole('heading', { level: 1 }), where).toHaveText('Page Not Found');
+    expect(new URL(page.url()).origin, where).toBe(baseURL);
+  }
+
+  // A return address the app never writes, put in the history entry where a Sign in link puts
+  // one, then a reload, which keeps it for the page to read.
+  async function storeFrom(page: Page, from: string): Promise<void> {
+    await page.evaluate((from) => history.replaceState({ usr: { from }, key: 'e2e', idx: 0 }, ''), from);
+    await page.reload();
+  }
+
+  const historyLength = (page: Page) => page.evaluate(() => history.length);
+
+  test('a stored return address can only lead into this site', async ({ page, baseURL }) => {
+    const offsite = await watchOffsite(page);
+    await page.goto('/login');
+    await storeFrom(page, `${OFFSITE}#comments`);
+    await expect(page.getByRole('heading', { name: 'Welcome back', level: 1 })).toBeVisible();
+    await page.getByLabel('Email').fill(user.email);
+    await page.getByLabel('Password', { exact: true }).fill(user.password);
+    const entries = await historyLength(page);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expectThisSite404(page, baseURL, 'a password sign-in');
+    expect(await historyLength(page), 'the sign-in replaces its entry').toBe(entries);
+
+    // The same in the key a provider press stores, which the callback page reads unchecked.
+    for (const stored of [`${OFFSITE}#comments`, `https:${OFFSITE}#comments`]) {
+      await page.evaluate((value) => localStorage.setItem('oauth_redirect', value), stored);
+      const before = await historyLength(page);
+      await page.goto('/oauth/callback?token=x');
+      await expectThisSite404(page, baseURL, `the callback with ${stored} stored`);
+      // One entry for the visit, which the landing replaces.
+      expect(await historyLength(page), `the callback with ${stored} stored replaces its entry`).toBe(before + 1);
+    }
+    expect(offsite).toEqual([]);
+  });
+
+  test('a sign-up with a stored return address stays on this site too', async ({ page, baseURL }) => {
+    const offsite = await watchOffsite(page);
+    await page.goto('/register');
+    await storeFrom(page, `${OFFSITE}#comments`);
+    const entries = await historyLength(page);
+    await registerViaForm(page);
+    await expectThisSite404(page, baseURL, 'a sign-up');
+    expect(await historyLength(page), 'the sign-up replaces its entry').toBe(entries);
+    expect(offsite).toEqual([]);
+  });
 });
