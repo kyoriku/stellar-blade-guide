@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { readFixtures } from '../helpers/db';
+import { defaultFontSize } from '../helpers/font';
 import { holdRoute } from '../helpers/route';
 import { cardsShow, entryKeyHere, fileInstead, landsAt, leaveAt, rebuild, recordHistoryCalls, savedPlaces, savedY, scrollAndWait, sectionsShow, settle, tabStartsHere } from '../helpers/scroll';
 
@@ -42,20 +43,23 @@ const scrollThenBack = (page: Page, y: number) => page.evaluate((y) => new Promi
 }), y);
 
 // The rule a place's element follows: of the jump targets and comments on screen, the one whose top
-// is nearest the band below the navbar (80 px).
-const nearestAnchor = (page: Page) => page.evaluate(() => {
+// is nearest the band below the navbar (its bottom plus 1rem less a pixel: 80 px at the default font),
+// or below `at` when given.
+const nearestAnchor = (page: Page, at?: number) => page.evaluate((at) => {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const band = at ?? document.querySelector('nav')!.getBoundingClientRect().bottom + rem - 1;
   let found: { id: string; dy: number } | null = null;
   let nearest = Infinity;
   for (const el of document.querySelectorAll<HTMLElement>('.scroll-anchor[id], [id^="comment-"]')) {
     const { top, bottom, height } = el.getBoundingClientRect();
-    if (height === 0 || bottom <= 80 || top >= innerHeight) continue;
-    if (Math.abs(top - 80) < nearest) {
+    if (height === 0 || bottom <= band || top >= innerHeight) continue;
+    if (Math.abs(top - band) < nearest) {
       found = { id: el.id, dy: Math.round(top) };
-      nearest = Math.abs(top - 80);
+      nearest = Math.abs(top - band);
     }
   }
   return found;
-});
+}, at);
 
 test.beforeEach(async ({ context }) => {
   await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: nextTestIp() });
@@ -207,6 +211,25 @@ test.describe('saving', () => {
     const { a, p } = (await savedPlaces(page))[key];
     expect(p).toBe(LEVEL);
     expect(a, 'the element nearest the top of the screen').toEqual(await nearestAnchor(page));
+  });
+
+  // The band follows the navbar, whose height follows the reader's default font size: at 24px the
+  // bar ends at 97px and the band at 120. With the band at 80, a section whose top is still behind
+  // the bar would be the place's element.
+  test('with a larger default font, the element saved is the one nearest the band below the taller navbar', async ({ page }) => {
+    await defaultFontSize(page, 24);
+    await openLevel(page);
+    const key = await entryKeyHere(page);
+    const y = await page.evaluate(() => {
+      const sections = [...document.querySelectorAll<HTMLElement>('section.scroll-anchor[id]')];
+      const section = sections[Math.floor(sections.length / 2)];
+      return Math.round(section.getBoundingClientRect().top + scrollY - 85);
+    });
+    expect(await scrollAndWait(page, y)).toBe(y);
+    await expect.poll(() => savedY(page, key)).toBe(y);
+    const want = await nearestAnchor(page);
+    expect(want?.id, 'the band at 80px would pick another element').not.toBe((await nearestAnchor(page, 80))?.id);
+    expect((await savedPlaces(page))[key].a).toEqual(want);
   });
 
   test('reaching the top saves at once', async ({ page }) => {

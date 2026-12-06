@@ -6,7 +6,8 @@
   --color-primary: #0d1117;
 }
 
-/* The navbar's height: h-16 (64px) plus its unconditional 1px border-b. The
+/* The navbar's height: h-16 (4rem) plus its unconditional 1px border-b, so it
+   follows the reader's default font size (65px at 16px, 81px at 20px). The
    navbar is `fixed`, so this is also the size of the spacer that stands in for
    it in flow — RootLayout's top padding, the mobile drawer's offset and every
    sticky `top` that has to clear the navbar all derive from it, so it is
@@ -19,15 +20,16 @@
    min-h-svh instead — the navbar spacer and the footer gap sit inside that box,
    so it needs no arithmetic and never has to know the footer's height. */
 :root {
-  --nav-height: 65px;
+  --nav-height: calc(4rem + 1px);
 }
 
 /* Where an in-page jump lands: just below the fixed navbar, 81px on phones
-   and 97px from md up. Every element a hash or a Contents link can scroll to
-   carries this, and it is the only place the offset is defined. Native anchor
-   links honor scroll-margin directly; every JS jump goes through
-   utils/scrollToElement.ts, which reads it back with getComputedStyle because
-   window.scrollTo ignores it. Pinned at both widths by e2e/specs/scroll-anchor. */
+   and 97px from md up at the default font size. Every element a hash or a
+   Contents link can scroll to carries this, and it is the only place the
+   offset is defined. Native anchor links honor scroll-margin directly; every
+   JS jump goes through utils/scrollToElement.ts, which reads it back with
+   getComputedStyle because window.scrollTo ignores it. Pinned at both widths
+   by e2e/specs/scroll-anchor. */
 @utility scroll-anchor {
   scroll-margin-top: calc(var(--nav-height) + 1rem);
 

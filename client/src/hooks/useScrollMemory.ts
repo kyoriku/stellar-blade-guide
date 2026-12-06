@@ -5,6 +5,7 @@ import { hashTarget } from '../utils/hashTarget'
 import { browserEntryKey } from '../utils/historyEntry'
 import { isCommentId } from '../utils/pageAnchors'
 import { focusLeftNowhere, showsBelowNavbar, startTabHere } from '../utils/focus'
+import { bandTop } from '../utils/navbar'
 import {
   cancelsRestore, endsGuard, entryKey, guardAction, placeFor, readPlaces, storedPlaces, withPlace,
   SCROLL_KEY, type Anchor, type InputLike, type Place, type Places,
@@ -27,8 +28,6 @@ const SAVE_PAUSE_MS = 300
 const QUIET_MS = 300
 // The elements a place can name: every jump target carries scroll-anchor, and comments their id.
 const ANCHORS = '.scroll-anchor[id], [id^="comment-"]'
-// Below the navbar, where the scroll-spy's band starts.
-const BAND = 80
 // How long a restore follows the page's growth toward a place it can't reach yet.
 const FOLLOW_MS = 5000
 // How long the guard stays after a load's restore: two frames, then this, after load and landing.
@@ -198,14 +197,15 @@ function counts(): boolean {
     && restore === null && guard === null && !silentUntilInput
 }
 
-// The anchor nearest the top of the screen, below the navbar.
+// The anchor nearest the top of the screen, below the navbar, where the scroll-spy's band starts.
 function anchorHere(): Anchor | null {
+  const band = bandTop()
   let found: Anchor | null = null
   let nearest = Infinity
   for (const el of document.querySelectorAll<HTMLElement>(ANCHORS)) {
     const { top, bottom, height } = el.getBoundingClientRect()
-    if (height === 0 || bottom <= BAND || top >= window.innerHeight) continue
-    const distance = Math.abs(top - BAND)
+    if (height === 0 || bottom <= band || top >= window.innerHeight) continue
+    const distance = Math.abs(top - band)
     if (distance < nearest) {
       found = { id: el.id, dy: Math.round(top) }
       nearest = distance
@@ -606,7 +606,7 @@ function shows(location: Location): boolean {
   const el = id ? document.getElementById(id) : null
   if (!el) return false
   const { top, bottom } = el.getBoundingClientRect()
-  return bottom > BAND && top < window.innerHeight
+  return bottom > bandTop() && top < window.innerHeight
 }
 
 /**

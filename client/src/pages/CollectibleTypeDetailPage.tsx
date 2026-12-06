@@ -539,10 +539,10 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
           {/* Sidebar with TOC */}
           <aside className="hidden lg:block w-64 flex-shrink-0">
             {/* Clears the fixed navbar — see the note in LevelDetailPage. Derived
-                from --nav-height so it cannot drift, and so print keeps today's
-                16px. This is the page where the budgets bind: at a 700px window
-                the TOC's scroller actually scrolls and only ~26px sits below the
-                Back to top button. */}
+                from --nav-height so it cannot drift, and so print keeps the
+                original 32px. This is the page where the budgets bind: at a
+                700px window the TOC's scroller actually scrolls and only ~26px
+                sits below the Back to top button. */}
             <div className="sticky top-[calc(var(--nav-height)+2rem)] pb-4">
               <TableOfContents
                 links={tocLinks}

@@ -28,8 +28,9 @@ function TableOfContents({ links, currentLevel, activeSection, onNavigate }: Tab
       // panel's chrome above and below the scroller (measured 95px, 1px slack),
       // and it is what keeps THIS the binding cap, so the nav's overflow-hidden
       // never truncates instead of letting the list scroll.
-      // The extra 1rem over the old 12rem, plus --nav-height, is the 81px the
-      // page wrapper's sticky offset gained when it moved below the navbar.
+      // The extra 1rem over the old 12rem, plus --nav-height, is what the page
+      // wrapper's sticky offset gained when it moved below the navbar (81px at
+      // the default font size).
       className="overflow-y-auto max-h-[calc(100vh-13rem-var(--nav-height))] custom-scrollbar pr-2 pb-3"
     >
       <ul className="space-y-1">
@@ -101,7 +102,7 @@ function TableOfContents({ links, currentLevel, activeSection, onNavigate }: Tab
   return (
     <nav
       // The page wrapper pins this below the navbar at nav + 2rem, so the budget
-      // gives back the same 81px: 1rem of the 7rem, plus --nav-height. The
+      // gives back the same amount: 1rem of the 7rem, plus --nav-height. The
       // remaining 6rem covers the Back to top button and the wrapper's pb-4
       // beneath the panel.
       className="bg-secondary rounded-lg p-3 max-h-[calc(100vh-7rem-var(--nav-height))] overflow-hidden border border-gray-800 shadow-xl"

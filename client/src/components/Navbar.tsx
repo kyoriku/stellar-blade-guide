@@ -251,10 +251,10 @@ function Navbar() {
   // viewport once per character.
   //
   // It matters more than it looks: the drawer is a sibling of the nav at
-  // top: var(--nav-height), so the top 65px strip is uncovered, and the sticky
-  // search header below is not a scroll container either — on a tall phone the
-  // scroller usually has nothing to scroll, so a drag in the body reaches the
-  // page too. Nothing but this holds those.
+  // top: var(--nav-height), so the navbar's strip at the top is uncovered, and
+  // the sticky search header below is not a scroll container either — on a
+  // tall phone the scroller usually has nothing to scroll, so a drag in the
+  // body reaches the page too. Nothing but this holds those.
   //
   // There is deliberately no autofocus. It used to open the drawer with a
   // setTimeout focus() and never worked on iOS: WebKit gates the input session

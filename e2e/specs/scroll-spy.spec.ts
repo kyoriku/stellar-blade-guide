@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
+import { defaultFontSize, navbarBottom } from '../helpers/font';
 
 // The Contents list lights the section in the active band (useActiveSection), on level,
 // type and walkthrough pages. Above the first section nothing is lit, after a load, a
@@ -36,8 +37,8 @@ const expectNothingLit = async (page: Page) => {
 const sections = (page: Page) => page.locator('section[id]:has(article[id])');
 const firstSection = async (page: Page) => (await sections(page).first().getAttribute('id'))!;
 
-// Puts an element's top 90px down: inside the band, which runs from 80px to a fifth of
-// the viewport.
+// Puts an element's top 90px down: inside the band, which runs from just below the navbar (80px
+// at the default font size) to a fifth of the viewport.
 const intoBand = (page: Page, selector: string) => page.evaluate((selector) => {
   const el = document.querySelector(selector)!;
   window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90);
@@ -161,6 +162,47 @@ test.describe('scroll-spy', () => {
     await expect.poll(() => lit(page)).toEqual([id]);
     await toTop(page);
     await expect.poll(() => lit(page)).toEqual([]);
+  });
+
+  // The band starts 1rem less a pixel below the navbar, whose height follows the reader's default
+  // font size: at 24px the bar ends at 97px and the band at 120. A band still starting at 80 would
+  // light the section above while only its last pixels show, behind the bar.
+  test('with a larger default font, the band starts below the taller navbar', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1200 });
+    await defaultFontSize(page, 24);
+    await page.goto(LEVEL);
+    await expect(sections(page).first()).toBeVisible();
+    const bar = await navbarBottom(page);
+    expect(bar, 'the navbar follows the font').toBeCloseTo(97, 0);
+    const [above, below] = await page.evaluate(() =>
+      [...document.querySelectorAll('section[id]:has(article[id])')].slice(2, 4).map((el) => el.id));
+    const endAbove = (at: number) => page.evaluate(({ above, at }) => {
+      const el = document.getElementById(above)!;
+      window.scrollTo(0, el.getBoundingClientRect().bottom + window.scrollY - at);
+    }, { above, at });
+    const edges = () => page.evaluate(({ above, below }) => ({
+      aboveEnds: document.getElementById(above)!.getBoundingClientRect().bottom,
+      belowStarts: document.getElementById(below)!.getBoundingClientRect().top,
+      lowerEdge: window.innerHeight * 0.2,
+    }), { above, below });
+
+    // The section above ends over the bar, so the band holds only the one below.
+    await endAbove(60);
+    await expect.poll(() => lit(page)).toEqual([below]);
+
+    // Back up until the section above ends 5px behind the bar, past where a band at 80 starts.
+    await endAbove(bar - 5);
+    const { aboveEnds, belowStarts, lowerEdge } = await edges();
+    expect(aboveEnds, 'the section above ends behind the bar').toBeLessThan(bar);
+    expect(aboveEnds, 'and below 80px').toBeGreaterThan(80);
+    expect(belowStarts, 'the section below still reaches the band').toBeLessThan(lowerEdge);
+    await page.evaluate(() => new Promise((done) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100)))));
+    expect(await lit(page)).toEqual([below]);
+
+    // Once its last pixels show below the bar, it is lit.
+    await endAbove(bar + 30);
+    await expect.poll(() => lit(page)).toEqual([above]);
   });
 
   // A landmark's heading level, whichever Contents shows: not an h4 ahead of the page's h1.

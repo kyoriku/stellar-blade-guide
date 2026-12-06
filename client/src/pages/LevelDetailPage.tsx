@@ -323,8 +323,8 @@ function LevelDetailPage() {
                 pin. Measured 0px at every scroll offset. Derived from
                 --nav-height so it cannot drift, and so print (where that
                 variable is 0) keeps the original 32px.
-                TableOfContents' two max-h budgets give back the same 81px this
-                gains, or the panel runs off the bottom. */}
+                TableOfContents' two max-h budgets give back what this gains
+                (81px at the default font size), or the panel runs off the bottom. */}
             <div className="sticky top-[calc(var(--nav-height)+2rem)] pb-4">
               <TableOfContents
                 links={tocLinks}

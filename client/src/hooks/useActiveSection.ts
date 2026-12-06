@@ -1,14 +1,16 @@
 import { useEffect, useReducer } from 'react';
 import type { DependencyList } from 'react';
 import { setTo } from '../utils/setTo';
+import { bandTop } from '../utils/navbar';
 
-// Active band: 80px from the top (clears the 65px navbar) to the top fifth of
-// the viewport. Jumps land at 81/97px (scroll-anchor), just inside it.
-const OBSERVER_OPTIONS: IntersectionObserverInit = {
+// Active band: from just below the navbar (bandTop: 80px at the default font size) to the top fifth
+// of the viewport. Jumps land at bar + 1rem or 2rem (scroll-anchor), just inside it. rootMargin takes
+// only px or %, so the band is measured each time the observer is built.
+const observerOptions = (): IntersectionObserverInit => ({
   root: null,
-  rootMargin: '-80px 0px -80% 0px',
+  rootMargin: `-${bandTop()}px 0px -80% 0px`,
   threshold: 0,
-};
+});
 
 // The element the band is on: the last whose top has reached the band's lower edge, a tie
 // going to the later, inner one (an A-Z card over its wrapper). '' while the band is above
@@ -65,7 +67,7 @@ export function useActiveSection(
         if (here === '' || firstBatch) setActiveSection(here);
       }
       firstBatch = false;
-    }, OBSERVER_OPTIONS);
+    }, observerOptions());
 
     elements.forEach((el) => observer.observe(el));
 
