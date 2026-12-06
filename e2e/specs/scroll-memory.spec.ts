@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { readFixtures } from '../helpers/db';
 import { holdRoute } from '../helpers/route';
-import { cardsShow, entryKeyHere, fileInstead, landsAt, leaveAt, rebuild, recordHistoryCalls, savedPlaces, savedY, scrollAndWait, sectionsShow, settle } from '../helpers/scroll';
+import { cardsShow, entryKeyHere, fileInstead, landsAt, leaveAt, rebuild, recordHistoryCalls, savedPlaces, savedY, scrollAndWait, sectionsShow, settle, tabStartsHere } from '../helpers/scroll';
 
 // The scroll memory keeps each history entry's place in the tab's session storage, filed under
 // the entry: React Router's key, or an id the visit's first entry gets in the one history call a
@@ -1075,6 +1075,16 @@ test.describe("Chrome's landing on the anchor", () => {
     await staysAt(page, 6000);
   });
 
+  // Chromium's landing put the next Tab's start on the anchor, thousands of pixels from the place.
+  test("after Back to a #hash entry is put right, the next Tab starts at the reader's place", async ({ page }) => {
+    await leaveAnchoredEntry(page);
+    await page.goBack();
+    await expect(heading(page, 'Eidos 7')).toBeVisible();
+    await landsAt(page, 6000);
+    await staysAt(page, 6000);
+    await tabStartsHere(page);
+  });
+
   test('a place reached by the wheel before leaving is still put right on Back', async ({ page }) => {
     await page.goto(`${LEVEL}#parking-tower`);
     await expect.poll(() => sectionTop(page)).toBe(97);
@@ -2109,6 +2119,26 @@ test.describe("a signed-in reader's restore", () => {
     progress.release();
   });
 
+  // The correction waits for the restore to land before it moves the next Tab's start off the anchor.
+  test("after Back to a #hash entry while progress is still out, the next Tab starts at the reader's place once the restore lands", async ({ page }) => {
+    const progress = await holdRoute(page, '**/api/progress');
+    await page.goto(`${LEVEL}#parking-tower`);
+    await cardsShow(page);
+    await progress.seen;
+    await expect.poll(() => page.evaluate(() => Math.round(document.getElementById('parking-tower')!.getBoundingClientRect().top))).toBe(97);
+    await settle(page);
+    await leaveAt(page, 6000);
+    await page.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>('main a')].find(a => a.textContent?.trim().startsWith('Next'))!.click());
+    await expect(heading(page, 'Xion')).toBeVisible();
+    await page.goBack();
+    await expect(heading(page, 'Eidos 7')).toBeVisible();
+    await landsAt(page, 6000);
+    // Past the 1.5 s the restore waits for progress, so it has landed.
+    await page.waitForTimeout(2000);
+    await tabStartsHere(page);
+    progress.release();
+  });
+
   test('progress still held: the restore lands 1.5 s after the content', async ({ page }) => {
     const progress = await rebuildHeld(page);
     await landsAt(page, 3300);
@@ -2167,6 +2197,17 @@ test.describe("a signed-in reader's restore", () => {
     await landsAt(page, 3300);
     await expect(pill, 'carried out of sight').not.toBeInViewport();
     await expect.poll(() => page.evaluate(() => document.activeElement === document.body), 'focus on the page').toBe(true);
+  });
+
+  test('after the landing takes focus off a button it carries out of sight, the next Tab starts at the place', async ({ page }) => {
+    const progress = await rebuildHeld(page);
+    const pill = page.getByRole('button', { name: 'NG+', exact: true });
+    await pill.focus();
+    await expect(pill).toBeFocused();
+    progress.release();
+    await landsAt(page, 3300);
+    await expect.poll(() => page.evaluate(() => document.activeElement === document.body), 'focus on the page').toBe(true);
+    await tabStartsHere(page);
   });
 
   test('a text field focused while the restore waits keeps focus when the landing carries it out of sight', async ({ page }) => {

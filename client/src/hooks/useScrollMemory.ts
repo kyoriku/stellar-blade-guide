@@ -4,7 +4,7 @@ import { readSessionItem, writeSessionItem } from '../utils/storage'
 import { hashTarget } from '../utils/hashTarget'
 import { browserEntryKey } from '../utils/historyEntry'
 import { isCommentId } from '../utils/pageAnchors'
-import { showsBelowNavbar } from '../utils/focus'
+import { focusLeftNowhere, showsBelowNavbar, startTabHere } from '../utils/focus'
 import {
   cancelsRestore, endsGuard, entryKey, guardAction, placeFor, readPlaces, storedPlaces, withPlace,
   SCROLL_KEY, type Anchor, type InputLike, type Place, type Places,
@@ -121,6 +121,9 @@ let traversing = false
 let traversedBefore = false
 // The correction of Chromium's landing on the hash still to come; anything else ends it.
 let fragmentFix: object | null = null
+// A move of ours left the next Tab's start where the page was: a control it took focus off, or
+// Chromium's landing on the hash. Placed where the reader is once the moves are done.
+let tabFar = false
 // The last Back or Forward's start.
 let popAt = 0
 // The comment the address names, while it hasn't landed (a link's, or a visit's with no saved
@@ -165,7 +168,17 @@ function moveTo(y: number): void {
   const before = control?.getBoundingClientRect().top
   window.scrollTo(0, y)
   if (!control || before === undefined || document.activeElement !== control) return
-  if (Math.abs(control.getBoundingClientRect().top - before) > 1 && !showsBelowNavbar(control)) control.blur()
+  if (Math.abs(control.getBoundingClientRect().top - before) > 1 && !showsBelowNavbar(control)) {
+    control.blur()
+    tabFar = true
+  }
+}
+
+// Once the moves are done, the next Tab starts where the reader is, while focus is still on nothing.
+function settleTab(): void {
+  if (!tabFar || restore) return
+  tabFar = false
+  if (focusLeftNowhere()) startTabHere()
 }
 
 // Now, on input events' clock (a page clock that tests fake leaves this alone).
@@ -326,8 +339,10 @@ function checkGuard(): void {
   if (!guard) return
   const browsers = [guard.raw, fragmentY()].filter((v): v is number => v !== null)
   const action = guardAction(window.scrollY, guard.y, maxScroll(), browsers)
-  if (action === 'reapply') moveTo(guard.y)
-  else if (action === 'stop') stopGuard()
+  if (action === 'reapply') {
+    moveTo(guard.y)
+    settleTab()
+  } else if (action === 'stop') stopGuard()
 }
 
 // Late content still to come that the place reaches, or that may bring its element: one not on the
@@ -367,6 +382,7 @@ function tryLand(): void {
     dirty = true
     flush(true)
     if (r.firstLoad) armGuard(r, window.scrollY)
+    settleTab()
     return
   }
   if (now - r.readyAt >= FOLLOW_MS) {
@@ -375,6 +391,7 @@ function tryLand(): void {
     place = null
     dirty = false
     silentUntilInput = true
+    settleTab()
     return
   }
   if (!r.observer) {
@@ -398,6 +415,7 @@ function arrive(location: Location, type: NavigationType): void {
   endRestore()
   landing = null
   fragmentFix = null
+  tabFar = false
   silentUntilInput = false
   const traversal = type === NavigationType.Pop && traversing
   traversing = false
@@ -444,8 +462,13 @@ function correctFragment(location: Location, at: At, start: number): void {
     const landing = fragmentY()
     if (landing === null || Math.abs(window.scrollY - Math.min(landing, maxScroll())) > 1) return false
     const y = targetY(at)
-    if (Math.abs(window.scrollY - y) > 1) moveTo(y)
+    if (Math.abs(window.scrollY - y) > 1) {
+      moveTo(y)
+      tabFar = true
+    }
     fragmentFix = null
+    // A restore still waiting for late content places it when it lands.
+    settleTab()
     return true
   }
   requestAnimationFrame(() => safely(() => {

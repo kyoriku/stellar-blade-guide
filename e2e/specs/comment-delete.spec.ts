@@ -339,6 +339,30 @@ test.describe('comment delete dialog', () => {
         await tabStartsHere(page, own(page));
       });
 
+      // The scroll memory's move takes focus off Delete, and the next Tab starts where it put the page.
+      test(`after the first Back to a comment's address, put right to a place well above it, the next Tab starts there (click as in ${browser})`, async ({ page }) => {
+        await page.goto('about:blank');
+        await page.goto(`${pagePath}#comment-${parentId}`);
+        await expect(deleteAction(page)).toBeInViewport();
+        if (browser === 'Safari') await clickAsSafari(page);
+        await settle(page);
+        const y = await leaveSectionShowing(page);
+        const key = await entryKeyHere(page);
+        await expect.poll(() => savedY(page, key), 'that place is saved').toBe(y);
+        await page.goto(`${pagePath}#comment-${replyId}`);
+        await deleteAction(page).evaluate(el => el.scrollIntoView({ block: 'center' }));
+        await expect(deleteAction(page)).toBeInViewport();
+        await deleteAction(page).click();
+        await expect(dialog(page)).toBeVisible();
+
+        await page.goBack();
+        await expect.poll(() => page.evaluate(() => location.hash)).toBe(`#comment-${parentId}`);
+        await closed(page);
+        await expect.poll(() => offset(page), 'put right to the place saved').toBe(y);
+        await expect.poll(() => focusOnPage(page), 'focus on the page').toBe(true);
+        await tabStartsHere(page, own(page));
+      });
+
       test(`Forward to the entry where the comment shows closes it, and gives focus back to Delete (click as in ${browser})`, async ({ page }) => {
         if (browser === 'Safari') await clickAsSafari(page);
         await secondEntry(page);
