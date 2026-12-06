@@ -83,15 +83,15 @@ export function landingStart(anchors: readonly PageAnchor[], anchor?: string): n
   return anchors.find(entry => entry.id === id)?.start ?? null
 }
 
-/** The Comments heading's id, where a sign-in from the comment form returns. */
+/** The id of the Comments header row, where a sign-in from the comment form returns. */
 export const COMMENTS_ID = 'comments'
 
 /** Whether an id names a comment, which a detail page shows after its last card or section. */
 export const isCommentId = (id: string | null): boolean => id !== null && /^comment-\d+$/.test(id)
 
 /**
- * Whether an anchor names a comment (isCommentId) or the Comments heading, decoded as the page
- * reads a hash.
+ * Whether an anchor names a comment (isCommentId) or the Comments header row, decoded as the
+ * page reads a hash.
  */
 export function isCommentAnchor(anchor?: string): boolean {
   const id = anchor ? hashTarget(`#${anchor}`) : null

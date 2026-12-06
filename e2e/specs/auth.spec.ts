@@ -549,10 +549,10 @@ test.describe('return paths', () => {
     await page.getByRole('button', { name: 'Create account', exact: true }).click();
   }
 
-  // The comment form's links store the page's path with #comments, the Comments heading's id,
-  // so a sign-in from there lands on the heading, with focus on it. Each page's thread is
-  // answered with fifteen long comments, so the heading can reach its landing line (the
-  // scroll-anchor line: 97 px from md, 81 below), and nothing is posted.
+  // The comment form's links store the page's path with #comments, the id of the Comments header
+  // row, so a sign-in from there lands on the heading, a password sign-in or a sign-up with focus
+  // on it. Each page's thread is answered with fifteen long comments, so the heading can reach its
+  // landing line (the scroll-anchor line: 97 px from md, 81 below), and nothing is posted.
   const THREAD = 2147000600;
   async function stubThread(page: Page): Promise<void> {
     const at = new Date().toISOString();
@@ -619,8 +619,8 @@ test.describe('return paths', () => {
     await expect(commentBox(page)).toBeFocused();
   });
 
-  // The heading holds the id, never the comment section: the Contents lights every section with
-  // one, and the comments would put its light out.
+  // The header row holds the id, never the comment section: the Contents lights every section
+  // with one, and the comments would put its light out.
   for (const path of ['/levels/eidos-7', '/cosmetics/nano-suits']) {
     test(`a sign-in from the comment form returns to the comments on ${path}, with the Contents on its last place`, async ({ page }) => {
       await stubThread(page);
@@ -643,7 +643,21 @@ test.describe('return paths', () => {
     await expectOnComments(page, 81);
   });
 
-  test('a Discord sign-in started from the comment form returns to the comments', async ({ page }) => {
+  // Every element that takes focus, from the next page load's start.
+  async function recordFocus(page: Page): Promise<void> {
+    await page.addInitScript(() => {
+      const taken: string[] = [];
+      (window as unknown as { e2eFocusTaken: string[] }).e2eFocusTaken = taken;
+      window.addEventListener('focusin', (e) => {
+        const el = e.target as Element;
+        taken.push(`${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''} ${el.textContent?.trim().slice(0, 30)}`);
+      }, true);
+    });
+  }
+  const focusTaken = (page: Page) =>
+    page.evaluate(() => (window as unknown as { e2eFocusTaken?: string[] }).e2eFocusTaken);
+
+  test('a Discord sign-in started from the comment form returns to the comments as a fresh load lands them', async ({ page }) => {
     // No provider can be driven here: a blank 200 ends the trip with the key as written, and
     // a refresh cookie plus the callback's address stand in for the provider's way back.
     await page.route('**/api/auth/discord', (route) =>
@@ -659,6 +673,7 @@ test.describe('return paths', () => {
     expect(await page.evaluate(() => localStorage.getItem('oauth_redirect'))).toBe(`${path}#comments`);
 
     await apiLoginCookie(page, user, ip);
+    await recordFocus(page);
     await page.goto('/oauth/callback?token=x');
     await expect(page).toHaveURL(endsWith(`${path}#comments`));
     await expect(accountMenu(page)).toBeVisible();
@@ -666,11 +681,16 @@ test.describe('return paths', () => {
     // The page loads cold and lands over the thread's loading rows, so a long thread can leave
     // the heading lower than the line, but never out of sight.
     const heading = commentsHeading(page);
-    await expect(heading).toBeFocused();
     await expect.poll(() => heading.evaluate((el) => {
       const box = el.getBoundingClientRect();
       return box.top >= document.querySelector('nav')!.getBoundingClientRect().bottom && box.bottom <= window.innerHeight;
     }), { message: 'the Comments heading shows below the navbar' }).toBe(true);
+    // It jumped there: the page opens at its top, where this short page already shows the heading.
+    await expect.poll(() => page.evaluate(() => window.scrollY), { message: 'the return jumped to the comments' })
+      .toBeGreaterThan(0);
+    // Back from the provider's site, the page lands as a fresh load does, as a section opened in
+    // a new tab does: nothing takes focus, so no ring shows.
+    expect(await focusTaken(page), 'nothing took focus').toEqual([]);
   });
 
   test('Back and Forward after the return go to each place, and a reload to the place left', async ({ page }) => {
