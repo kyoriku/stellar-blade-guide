@@ -4,7 +4,7 @@ import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type 
 import { holdRoute } from '../helpers/route';
 import { holdCloseEvent } from '../helpers/dialog';
 import { expectBusyNow, expectBusyPattern, idleBox } from '../helpers/busy';
-import { entryKeyHere, savedY, settle } from '../helpers/scroll';
+import { entryKeyHere, savedY, settle, tabStartsHere } from '../helpers/scroll';
 import { SERVER_ERROR_MESSAGE } from '../../client/src/constants/errorCopy';
 
 // The comment delete dialog (components/ConfirmModal.tsx), on the bulk dialog's
@@ -238,6 +238,19 @@ test.describe('comment delete dialog', () => {
       return { y, top, bottom };
     }
 
+    // Scrolls the first entry so the walkthrough's section near the top shows its heading 20 px below
+    // the navbar, well above the comment, and says where.
+    async function leaveSectionShowing(page: Page) {
+      const nav = await navBottom(page);
+      const y = await page.locator(`[id="${sectionId}"]`).getByRole('heading').first().evaluate((el, at) =>
+        Math.round(window.scrollY + el.getBoundingClientRect().top - at), nav + 20);
+      expect(y, 'below the page\'s top, where only the browser\'s restore lands').toBeGreaterThan(0);
+      await page.evaluate(y => window.scrollTo(0, y), y);
+      await expect.poll(() => offset(page)).toBe(y);
+      await expect(deleteAction(page), 'the comment is out of view there').not.toBeInViewport();
+      return y;
+    }
+
     // The second entry, where the comment shows, with its dialog open.
     async function openOnSecondEntry(page: Page): Promise<void> {
       await page.goto(`${pagePath}#comment-${parentId}`);
@@ -310,6 +323,20 @@ test.describe('comment delete dialog', () => {
         await page.keyboard.press('Space');
         await expect.poll(() => offset(page)).toBeGreaterThan(y);
         await expect(dialog(page)).toHaveCount(0);
+      });
+
+      // Delete gives up focus, and the next Tab starts where Back landed, not at the page's top.
+      test(`after Back to an entry well above the comment, the next Tab starts where Back landed (click as in ${browser})`, async ({ page }) => {
+        if (browser === 'Safari') await clickAsSafari(page);
+        const y = await leaveSectionShowing(page);
+        await openOnSecondEntry(page);
+
+        await page.goBack();
+        await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+        await closed(page);
+        expect(await offset(page), 'the offset Back restored').toBe(y);
+        expect(await focusOnPage(page), 'focus on the page').toBe(true);
+        await tabStartsHere(page, own(page));
       });
 
       test(`Forward to the entry where the comment shows closes it, and gives focus back to Delete (click as in ${browser})`, async ({ page }) => {

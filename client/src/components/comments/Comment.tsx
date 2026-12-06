@@ -7,7 +7,7 @@ import { ApiError, errorMessage } from '../../services/api'
 import { COMMENT_CHALLENGE_MESSAGE } from '../../constants/errorCopy'
 import { useToast } from '../../context/ToastContext'
 import { canDeleteComment, roleRank } from '../../utils/roles'
-import { focusLeftNowhere, showsBelowNavbar } from '../../utils/focus'
+import { focusLeftNowhere, giveUpFocus, showsBelowNavbar } from '../../utils/focus'
 import CommentForm from './CommentForm'
 import ConfirmModal from '../ConfirmModal'
 import BusyLabel from '../BusyLabel'
@@ -197,9 +197,9 @@ export default function Comment({
       const button = deleteButtonRef.current
       // Back, Forward or a typed fragment can leave it off screen or behind the navbar, where it
       // would take the reader's next Space: focus stays on the page then, even where the dialog's
-      // close gave it.
+      // close gave it, and the next Tab starts where the reader is.
       if (showsBelowNavbar(button)) button.focus()
-      else if (document.activeElement === button) button.blur()
+      else if (focusLeftNowhere(button)) giveUpFocus(button)
     }
     // Gone for good already: the session ended, or a refresh landed after a reopen.
     else headingRef.current?.focus({ preventScroll: true })

@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 // The scroll memory (client/src/hooks/useScrollMemory.ts) keeps each history entry's place in
 // session storage under this key, filed under the entry's name as the app gives it.
@@ -83,3 +83,46 @@ export const fileInstead = (page: Page, key: string, y: number) => page.evaluate
   delete stored.entries[key].a;
   sessionStorage.setItem('sb_scroll', JSON.stringify(stored));
 }, { key, y });
+
+// Where the reader is, as startTabHere (client/src/utils/focus.ts) finds it, kept in step by hand:
+// the first of the page's h1, the headings a link lands on, and comments whose top shows below the
+// navbar.
+const PLACE_MARKS = 'h1, h2[tabindex="-1"], h3[tabindex="-1"], [id^="comment-"]';
+
+// Presses Tab and checks it started where the reader is: focus lands in the page, not the navbar,
+// the Contents or the footer, after that mark; and, given `farAway`, before it and outside it in page
+// order, else on screen below the navbar with the page unmoved.
+export async function tabStartsHere(page: Page, farAway?: Locator) {
+  const mark = await page.evaluateHandle((marks) => {
+    const bar = document.querySelector('nav')!.getBoundingClientRect().bottom;
+    return [...document.querySelectorAll<HTMLElement>(marks)].find((el) => {
+      const { top, height } = el.getBoundingClientRect();
+      return height > 0 && top >= bar && top < window.innerHeight && !el.closest('nav');
+    }) ?? null;
+  }, PLACE_MARKS);
+  const named = await mark.evaluate(el => (el ? `${el.tagName.toLowerCase()} "${el.textContent!.trim().slice(0, 40)}"` : null));
+  expect(named, 'a heading or a comment shows below the navbar').not.toBeNull();
+  const far = farAway ? await farAway.elementHandle() : null;
+  const y = await page.evaluate(() => window.scrollY);
+  await page.keyboard.press('Tab');
+  const landed = await page.evaluate(({ mark, far, y }) => {
+    const el = document.activeElement!;
+    const r = el.getBoundingClientRect();
+    return {
+      what: `${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40)}"`,
+      inPage: el !== document.body && !el.closest('nav, aside, footer'),
+      afterMark: !!(mark!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING),
+      beforeFar: far ? !!(el.compareDocumentPosition(far) & Node.DOCUMENT_POSITION_FOLLOWING) : null,
+      shows: r.bottom > document.querySelector('nav')!.getBoundingClientRect().bottom && r.top < window.innerHeight,
+      moved: Math.round(window.scrollY - y),
+    };
+  }, { mark, far, y });
+  expect(landed.inPage, `Tab lands in the page: ${landed.what}`).toBe(true);
+  expect(landed.afterMark, `Tab lands after ${named}: ${landed.what}`).toBe(true);
+  if (far) {
+    expect(landed.beforeFar, `Tab lands before what is out of sight: ${landed.what}`).toBe(true);
+  } else {
+    expect(landed.moved, `the page stays where it is: ${landed.what}`).toBe(0);
+    expect(landed.shows, `Tab lands on screen: ${landed.what}`).toBe(true);
+  }
+}

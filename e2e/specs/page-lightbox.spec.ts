@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { pressAsSafari } from '../helpers/safari';
-import { landsAt, leaveAt, savedY, settle } from '../helpers/scroll';
+import { landsAt, leaveAt, savedY, settle, tabStartsHere } from '../helpers/scroll';
 
 // The image viewer (PageLightbox, run by usePageLightbox) closes at once, without its fade, on
 // any navigation, which can bring other slides: Back and Forward keep the page mounted when the
@@ -266,6 +266,40 @@ test.describe('focus after Back or Forward closes the viewer', () => {
     await expect(thumbnail, 'off screen where Forward lands').not.toBeInViewport();
     await expect.poll(() => focusOnPage(page), 'focus on the page').toBe(true);
     await spaceScrolls(page);
+  });
+
+  // The thumbnail gives up focus, and Chromium would start the next Tab after it, thousands of pixels
+  // from where Back landed.
+  for (const [how, open] of [
+    ['the keyboard', openFromKeyboard],
+    ['a click', openByClick],
+  ] as const) {
+    test(`after Back once ${how} opened it, the next Tab starts where Back landed`, async ({ page }) => {
+      const id = await followFarCardLink(page);
+      const thumbnail = thumbnailOf(page, id);
+      await open(page, thumbnail);
+      await page.goBack();
+      await expect(viewer(page)).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+      await expect(thumbnail, 'off screen where Back lands').not.toBeInViewport();
+      await expect.poll(() => focusOnPage(page), 'focus on the page').toBe(true);
+      await tabStartsHere(page);
+    });
+  }
+
+  test('after Forward puts the thumbnail off screen, the next Tab starts where Forward landed', async ({ page }) => {
+    await followFarCardLink(page);
+    await page.goBack();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+    const thumbnail = page.locator(THUMBNAILS).first();
+    await thumbnail.scrollIntoViewIfNeeded();
+    await openFromKeyboard(page, thumbnail);
+    await page.goForward();
+    await expect(viewer(page)).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => location.hash)).not.toBe('');
+    await expect(thumbnail, 'off screen where Forward lands').not.toBeInViewport();
+    await expect.poll(() => focusOnPage(page), 'focus on the page').toBe(true);
+    await tabStartsHere(page);
   });
 
   test('a thumbnail Back leaves behind the navbar gives up focus too', async ({ page }) => {
