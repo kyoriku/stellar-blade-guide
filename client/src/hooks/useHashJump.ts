@@ -5,11 +5,22 @@ import { focusLeftNowhere } from '../utils/focus'
 import { isCommentId } from '../utils/pageAnchors'
 import { noteJump, restoredFor } from './useScrollMemory'
 
-// The heading a link's target is named by: a card's title, a walkthrough section's, or a level or
-// type page section's "Level · Location" (a type page's level shows it on its first section).
+// Router state for a page the reader reaches from another site through the app's own navigation:
+// the return from a Google or Discord sign-in, which the callback page lands. It lands as a first
+// load does, leaving focus alone.
+export const ARRIVAL_STATE = { sbArrival: true } as const
+
+const isArrival = (state: unknown): boolean =>
+  typeof state === 'object' && state !== null && (state as { sbArrival?: unknown }).sbArrival === true
+
+// The heading a link's target is named by: a card's title, a walkthrough section's, a level or
+// type page section's "Level · Location" (a type page's level shows it on its first section), or
+// the Comments heading in its header row.
 function landedHeading(el: HTMLElement): HTMLElement | null {
   if (el.matches('article, .walkthrough-content')) return el.querySelector<HTMLElement>('h2, h3')
-  return el.querySelector<HTMLElement>(':scope > [data-location-heading], :scope > section > [data-location-heading]')
+  return el.querySelector<HTMLElement>(
+    ':scope > [data-location-heading], :scope > section > [data-location-heading], :scope > [data-comments-heading]',
+  )
 }
 
 // A link to the address the router now holds, as the link just used is.
@@ -49,8 +60,10 @@ export function useHashJump(ready: boolean, jump: (el: HTMLElement) => void) {
     jump(el)
     noteJump()
     // A link or search result hands focus to what it landed on, as a fragment link does, when
-    // focus is on that link or nowhere. Back, Forward and a typed address leave focus alone.
-    if (navigationType !== NavigationType.Pop && (focusLeftNowhere() || isLinkTo(document.activeElement, location))) {
+    // focus is on that link or nowhere. Back, Forward, a typed address and an arrival from another
+    // site leave focus alone.
+    if (navigationType !== NavigationType.Pop && !isArrival(location.state)
+      && (focusLeftNowhere() || isLinkTo(document.activeElement, location))) {
       landedHeading(el)?.focus({ preventScroll: true })
     }
   }, [ready, location, navigationType, jump])

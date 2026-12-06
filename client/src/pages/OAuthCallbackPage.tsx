@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuthContext } from '../hooks/useAuthContext'
 import { SESSION_FLAG } from '../context/AuthContext'
 import { readItem, removeItem, writeItem } from '../utils/storage'
+import { ARRIVAL_STATE } from '../hooks/useHashJump'
 import SEO from '../components/SEO';
 import seo from '../constants/seo.json';
 
@@ -36,7 +37,8 @@ export default function OAuthCallbackPage() {
     void refreshToken().then((accessToken) => {
       if (accessToken) {
         removeItem('oauth_redirect')
-        void navigate(redirect, { replace: true })
+        // Back from the provider's site, so the page lands as a fresh load does.
+        void navigate(redirect, { replace: true, state: ARRIVAL_STATE })
         return
       }
       // A 401 has already cleared the hint and shown its toast; anything else was

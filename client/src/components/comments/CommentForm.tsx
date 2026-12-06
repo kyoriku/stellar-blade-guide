@@ -6,6 +6,7 @@ import { useAuth } from '../../hooks/useAuth'
 import { errorMessage } from '../../services/api'
 import { COMMENT_CHALLENGE_MESSAGE } from '../../constants/errorCopy'
 import { useToast } from '../../context/ToastContext'
+import { COMMENTS_ID } from '../../utils/pageAnchors'
 
 interface CommentFormProps {
   onSubmit: (body: string) => Promise<void>
@@ -31,18 +32,20 @@ export default function CommentForm({
   const formRef = useRef<HTMLFormElement>(null)
 
   if (!isAuthenticated) {
+    // Signing in comes back to the comments, not the top of the page.
+    const from = `${location.pathname}#${COMMENTS_ID}`
     return (
       <div className="flex items-center justify-center gap-2 py-5 px-4 rounded-xl border border-gray-800 text-gray-300 text-sm">
         <Link
           to="/login"
-          state={{ from: location.pathname }}
+          state={{ from }}
           className="text-cyan-400 hover:text-cyan-300 transition-colors font-medium">
           Sign in
         </Link>
         <span>or</span>
         <Link
           to="/register"
-          state={{ from: location.pathname }}
+          state={{ from }}
           className="text-cyan-400 hover:text-cyan-300 transition-colors font-medium">
           create an account
         </Link>

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  isCommentAnchor, levelAnchorName, levelCardId, levelLandingCards, levelPageAnchors,
+  isCommentAnchor, isCommentId, levelAnchorName, levelCardId, levelLandingCards, levelPageAnchors,
   levelPriorityId, levelSectionId, landingStart, typeCardIds, typeLandingCards, typeLevelId,
   typePageAnchors, typePlaceName, typePriorityId, typeSectionId, walkthroughLandingSections,
   walkthroughPageAnchors, walkthroughPriorityIndex,
@@ -70,6 +70,7 @@ describe('the cards a level link shows on landing', () => {
     ['ids are case-sensitive, as getElementById is', 'Main-Gate', [891, 892, 893]],
     ["a comment: the page's last cards, above its thread", 'comment-5', [1040, 1041, 1042]],
     ['a comment escaped', 'comment%2D5', [1040, 1041, 1042]],
+    ['the comments, as for a comment', 'comments', [1040, 1041, 1042]],
     ['not a comment: the page top', 'comment-5x', [891, 892, 893]],
     ['an escape decodes, as the page reads a hash', 'lyles%2Dgeneral-store', [997, 998, 999]],
     ["an escape that doesn't decode: the page top", '%E0%A4%A', [891, 892, 893]],
@@ -129,6 +130,7 @@ describe('the card whose gallery a level page loads first', () => {
     ['no card with images from where it lands', 'burning-xion', undefined],
     ['an anchor that names nothing: the top, where the page opens', 'gwen-hair-salon', 891],
     ['a comment: the last with images, above its thread', 'comment-5', 1042],
+    ['the comments, as for a comment', 'comments', 1042],
     ['an escape decodes, as the page reads a hash', 'lyles%2Dgeneral-store', 997],
   ])('%s', (_, anchor, expected) => {
     expect(levelPriorityId(LEVEL, anchor)).toBe(expected)
@@ -194,6 +196,7 @@ describe('the cards a type link shows on landing', () => {
     ['A-Z ids exist only in A-Z: the page top', 'all-a\u2013z', [102, 101, 914]],
     ['a level page id: the page top', 'collectible-914', [102, 101, 914]],
     ["a comment: the page's last cards", 'comment-5', [997, 1060, 1061]],
+    ['the comments, as for a comment', 'comments', [997, 1060, 1061]],
   ])('%s', (_, anchor, expected) => {
     expect(ids(typeLandingCards(DOCS, anchor))).toEqual(expected)
   })
@@ -209,6 +212,7 @@ describe('the card whose gallery a type page loads first', () => {
     ['a card numbered over the whole page', 'supply-box-2', 917],
     ['an anchor that names nothing: the top', 'xion-gwen', 102],
     ['a comment: the last, above its thread', 'comment-5', 1061],
+    ['the comments, as for a comment', 'comments', 1061],
   ])('%s', (_, anchor, expected) => {
     expect(typePriorityId(DOCS, pageIds, anchor)).toBe(expected)
   })
@@ -286,6 +290,7 @@ describe('the sections with images a walkthrough link shows on landing', () => {
     ['a section the page lacks: the page top', 'whale-shark', [2, 3, 5]],
     ['a section near the end: it and the rest with images', 'ocean-sunfish', [6, 7, 8]],
     ['a comment: the last three with images, above its thread', 'comment-5', [6, 7, 8]],
+    ['the comments, as for a comment', 'comments', [6, 7, 8]],
   ])('%s', (_, anchor, expected) => {
     expect(walkthroughLandingSections(FISH, anchor).map(s => s.order)).toEqual(expected)
   })
@@ -304,10 +309,18 @@ describe('a comment anchor', () => {
     ['comment-5x', false],
     ['xcomment-5', false],
     ['Comment-5', false],
+    ['comments', true],
+    ['%63omments', true],
+    ['Comments', false],
+    ['comments-5', false],
     ['%E0%A4%A', false],
     [undefined, false],
   ])('%s: %s', (anchor, expected) => {
     expect(isCommentAnchor(anchor)).toBe(expected)
+  })
+
+  it("the comments' id names no comment, so nothing centres their heading", () => {
+    expect(isCommentId('comments')).toBe(false)
   })
 })
 
@@ -319,6 +332,7 @@ describe('the section whose gallery a walkthrough loads first', () => {
     ['the objectives, above every section: the top', 'objectives', 2],
     ['a section the page lacks: the top', 'whale-shark', 2],
     ['a comment: the last with images, above its thread', 'comment-5', 8],
+    ['the comments, as for a comment', 'comments', 8],
   ])('%s', (_, anchor, expected) => {
     expect(FISH.content[walkthroughPriorityIndex(FISH.content, anchor)].order).toBe(expected)
   })

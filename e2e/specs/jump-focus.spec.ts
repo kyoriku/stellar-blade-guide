@@ -2,12 +2,13 @@ import { test, expect, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { readFixtures } from '../helpers/db';
 import { holdRoute } from '../helpers/route';
+import { settle } from '../helpers/scroll';
 import { buildSlugMap } from '../../client/src/utils/slugify';
 
 // A link or a search result that lands on a card, a walkthrough section, or a level or type
 // page's section hands focus to its heading (useHashJump), when focus was on that link or
-// nowhere, so the next Tab carries on from what was opened. Back and Forward, and focus someone
-// moved elsewhere meanwhile, are left alone.
+// nowhere, so the next Tab carries on from what was opened. Back and Forward, a typed fragment,
+// and focus someone moved elsewhere meanwhile, are left alone.
 
 const TYPE = '/cosmetics/nano-suits';
 const TYPE_API = `**/api${TYPE}`;
@@ -185,6 +186,31 @@ test.describe('focus after a jump, desktop', () => {
     await expectLanded(page, target);
     expect(await page.evaluate(() => document.activeElement === document.body), 'focus still on nothing').toBe(true);
   });
+
+  // The browser itself lands a typed fragment, and in Chrome a page load's first Back to an entry
+  // with one, on the element holding the id, and focuses it when it can take focus. The comments
+  // hold theirs on their header row, as a section holds its own, so neither heading takes focus.
+  for (const id of ['gwen-hair-salon', 'comments']) {
+    test(`a typed #${id} leaves focus on nothing`, async ({ page }) => {
+      await page.goto('/levels/xion');
+      await page.locator(`[id="${id}"]`).waitFor();
+      await page.goto(`/levels/xion#${id}`);
+      await settle(page);
+      expect(await page.evaluate(() => document.activeElement === document.body), 'focus on nothing').toBe(true);
+    });
+
+    test(`Back to an entry with #${id}, which Chrome lands on the anchor, leaves focus on nothing`, async ({ page }) => {
+      await page.goto(`/levels/xion#${id}`);
+      await page.locator(`[id="${id}"]`).waitFor();
+      await settle(page);
+      await page.locator('footer').getByRole('link', { name: 'Privacy', exact: true }).click();
+      await expect(page).toHaveURL(/\/privacy$/);
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`/levels/xion#${id}$`));
+      await settle(page);
+      expect(await page.evaluate(() => document.activeElement === document.body), 'focus on nothing').toBe(true);
+    });
+  }
 
   test('focus moved elsewhere while the page loaded stays there', async ({ page }) => {
     const cards = await typeCards(page, TYPE);

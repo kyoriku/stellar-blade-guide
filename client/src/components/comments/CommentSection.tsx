@@ -5,6 +5,7 @@ import Comment from './Comment'
 import CommentForm from './CommentForm'
 import { useComments } from '../../hooks/useComments'
 import { useLateContent, LATE_WAIT_MS, noteJump, restoredFor } from '../../hooks/useScrollMemory'
+import { COMMENTS_ID } from '../../utils/pageAnchors'
 
 interface CommentSectionProps {
   contentType: 'walkthrough' | 'collectible' | 'level'
@@ -36,7 +37,8 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
   // The navigation handled: its location object, since a key can repeat ('default'). Comment
   // mutations change `comments` and re-run the effect; only a new navigation lands again.
   const landedFor = useRef<Location | null>(null)
-  // Focus lands here after a delete, which takes its own Delete button with it.
+  // Focus lands here after a delete, which takes its own Delete button with it, and after a password
+  // sign-in or a sign-up from the comment form, which returns to the header row's id.
   const headingRef = useRef<HTMLHeadingElement>(null)
   // A restore whose place reaches the thread waits for it.
   const sectionRef = useRef<HTMLElement>(null)
@@ -78,10 +80,12 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
 
   return (
     <section ref={sectionRef} className="my-8 pt-8 border-t border-gray-800">
-      {/* Header */}
-      <div className="flex items-center gap-2 mb-4">
+      {/* Header. The comments' id is on this row, as a section's is on the section: never on the
+          section, whose id the level and type pages' Contents would light, nor on the heading,
+          which the browser's own landing on an id (a typed fragment, Back) would focus. */}
+      <div id={COMMENTS_ID} className="scroll-anchor flex items-center gap-2 mb-4">
         <MessageSquare className="w-5 h-5 text-cyan-400" />
-        <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold text-white">
+        <h2 ref={headingRef} data-comments-heading tabIndex={-1} className="text-lg font-semibold text-white">
           Comments
           {totalCount > 0 && (
             <span className="ml-2 text-sm font-normal text-gray-400">({totalCount})</span>

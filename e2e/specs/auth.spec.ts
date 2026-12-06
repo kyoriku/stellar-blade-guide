@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFixtures, pgPool, type Fixtures } from '../helpers/db';
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
+import { cardsShow, landsAt, leaveAt, settle } from '../helpers/scroll';
 
 let fx: Fixtures;
 
@@ -56,6 +57,18 @@ async function uiLogin(page: Page, user: TestUser): Promise<void> {
   await page.getByLabel('Password', { exact: true }).fill(user.password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
+
+/** Sign in through the API so the context holds a live refresh cookie. */
+async function apiLoginCookie(page: Page, u: TestUser, testIp: string): Promise<void> {
+  const res = await page.request.post('/api/auth/login', {
+    data: { email: u.email, password: u.password },
+    headers: { [TEST_IP_HEADER]: testIp },
+  });
+  if (res.status() !== 200) throw new Error(`login failed: ${res.status()} ${await res.text()}`);
+}
+
+// An address that ends with `tail`, which is matched as written.
+const endsWith = (tail: string) => new RegExp(tail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$');
 
 test.describe('auth', () => {
   let ip: string;
@@ -195,16 +208,7 @@ test.describe('auth', () => {
   // A provider cannot be driven here, but the callback page can: the API's
   // success redirect is /oauth/callback?token=<presence gate> with the refresh
   // cookie set on that same response, so a cookie planted through the API plus
-  // the URL reproduces the landing exactly.
-
-  /** Sign in through the API so the context holds a live refresh cookie. */
-  async function apiLoginCookie(page: Page, u: TestUser, testIp: string): Promise<void> {
-    const res = await page.request.post('/api/auth/login', {
-      data: { email: u.email, password: u.password },
-      headers: { [TEST_IP_HEADER]: testIp },
-    });
-    if (res.status() !== 200) throw new Error(`login failed: ${res.status()} ${await res.text()}`);
-  }
+  // the URL reproduces the landing exactly (apiLoginCookie).
 
   test('a provider callback returns to the stored page', async ({ page }) => {
     // Also pins StrictMode idempotency: the Vite dev server runs StrictMode, and
@@ -545,13 +549,176 @@ test.describe('return paths', () => {
     await page.getByRole('button', { name: 'Create account', exact: true }).click();
   }
 
-  test('an account created from the comment prompt returns to the thread', async ({ page }) => {
+  // The comment form's links store the page's path with #comments, the id of the Comments header
+  // row, so a sign-in from there lands on the heading, a password sign-in or a sign-up with focus
+  // on it. Each page's thread is answered with fifteen long comments, so the heading can reach its
+  // landing line (the scroll-anchor line: 97 px from md, 81 below), and nothing is posted.
+  const THREAD = 2147000600;
+  async function stubThread(page: Page): Promise<void> {
+    const at = new Date().toISOString();
+    await page.route(/\/api\/comments\/(walkthrough|level|collectible)\/\d+$/, (route) => {
+      const [type, id] = new URL(route.request().url()).pathname.split('/').slice(-2);
+      const thread = Array.from({ length: 15 }, (_, i) => ({
+        id: THREAD + i, content_type: type, content_id: Number(id), parent_id: null,
+        body: `E2E comment ${i}: ${'a few words of a comment '.repeat(12)}`, is_deleted: false,
+        created_at: at, updated_at: at,
+        user: { id: 1, username: 'e2e_someone', avatar_url: null, role: 'user' }, replies: [],
+      }));
+      return route.fulfill({ json: thread });
+    });
+  }
+
+  const commentsHeading = (page: Page) => page.getByRole('heading', { name: /^Comments/, level: 2 });
+  // By its heading: the navbar holds a Sign in link too.
+  const commentSection = (page: Page) => page.locator('section').filter({ has: commentsHeading(page) });
+  const commentSignIn = (page: Page) => commentSection(page).getByRole('link', { name: 'Sign in', exact: true });
+  const commentBox = (page: Page) => page.getByPlaceholder('Share your thoughts, tips, or questions…', { exact: true });
+  // The Contents entries lit as the current place.
+  const lit = (page: Page) => page.evaluate(() =>
+    [...document.querySelectorAll('aside ul ul a[aria-current="location"]')].map((a) => a.getAttribute('href')));
+
+  // Focus on the Comments heading, with its top `y` px down the window, within a pixel.
+  async function expectOnComments(page: Page, y: number): Promise<void> {
+    const heading = commentsHeading(page);
+    await expect(heading).toBeFocused();
+    await expect.poll(
+      () => heading.evaluate((el, y) => Math.abs(el.getBoundingClientRect().top - y) <= 1, y),
+      { message: `the Comments heading sits ${y} px down` },
+    ).toBe(true);
+  }
+
+  // Signs in with a password from the comment form's Sign in on `path`, whose thread is stubbed.
+  async function signInFromComments(page: Page, path: string): Promise<void> {
+    await commentSignIn(page).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole('heading', { name: 'Welcome back', level: 1 })).toBeVisible();
+    await page.getByLabel('Email').fill(user.email);
+    await page.getByLabel('Password', { exact: true }).fill(user.password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).toHaveURL(endsWith(`${path}#comments`));
+  }
+
+  test('an account created from the comment prompt returns to the comments', async ({ page }) => {
+    await stubThread(page);
     await page.goto('/levels/eidos-7');
-    await page.getByRole('link', { name: 'create an account' }).click();
+    await commentSection(page).getByRole('link', { name: 'create an account' }).click();
     await expect(page).toHaveURL(/\/register$/);
     await registerViaForm(page);
-    await expect(page).toHaveURL(/\/levels\/eidos-7$/);
+    await expect(page).toHaveURL(/\/levels\/eidos-7#comments$/);
     await expect(accountMenu(page)).toBeVisible();
+    await expectOnComments(page, 97);
+  });
+
+  test('a sign-in from the comment form returns to the comments on a walkthrough, and Tab goes on to the box', async ({ page }) => {
+    const path = `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
+    await stubThread(page);
+    await page.goto(path);
+    await signInFromComments(page, path);
+    await expectOnComments(page, 97);
+    await page.keyboard.press('Tab');
+    await expect(commentBox(page)).toBeFocused();
+  });
+
+  // The header row holds the id, never the comment section: the Contents lights every section
+  // with one, and the comments would put its light out.
+  for (const path of ['/levels/eidos-7', '/cosmetics/nano-suits']) {
+    test(`a sign-in from the comment form returns to the comments on ${path}, with the Contents on its last place`, async ({ page }) => {
+      await stubThread(page);
+      await page.goto(path);
+      await signInFromComments(page, path);
+      await expectOnComments(page, 97);
+      const last = await page.locator('section[id]:has(article[id])').last().getAttribute('id');
+      await expect.poll(() => lit(page), { message: 'the Contents lights the last place' }).toEqual([`#${last}`]);
+      await page.keyboard.press('Tab');
+      await expect(commentBox(page)).toBeFocused();
+    });
+  }
+
+  test('on a phone, a sign-in from the comment form lands the comments 81 px down', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const path = `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
+    await stubThread(page);
+    await page.goto(path);
+    await signInFromComments(page, path);
+    await expectOnComments(page, 81);
+  });
+
+  // Every element that takes focus, from the next page load's start.
+  async function recordFocus(page: Page): Promise<void> {
+    await page.addInitScript(() => {
+      const taken: string[] = [];
+      (window as unknown as { e2eFocusTaken: string[] }).e2eFocusTaken = taken;
+      window.addEventListener('focusin', (e) => {
+        const el = e.target as Element;
+        taken.push(`${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''} ${el.textContent?.trim().slice(0, 30)}`);
+      }, true);
+    });
+  }
+  const focusTaken = (page: Page) =>
+    page.evaluate(() => (window as unknown as { e2eFocusTaken?: string[] }).e2eFocusTaken);
+
+  test('a Discord sign-in started from the comment form returns to the comments as a fresh load lands them', async ({ page }) => {
+    // No provider can be driven here: a blank 200 ends the trip with the key as written, and
+    // a refresh cookie plus the callback's address stand in for the provider's way back.
+    await page.route('**/api/auth/discord', (route) =>
+      route.fulfill({ status: 200, contentType: 'text/html', body: '' })
+    );
+    const path = `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
+    await stubThread(page);
+    await page.goto(path);
+    await commentSignIn(page).click();
+    await expect(page.getByRole('heading', { name: 'Welcome back', level: 1 })).toBeVisible();
+    await page.getByText('Continue with Discord', { exact: true }).click();
+    await page.waitForURL(/\/api\/auth\/discord$/);
+    expect(await page.evaluate(() => localStorage.getItem('oauth_redirect'))).toBe(`${path}#comments`);
+
+    await apiLoginCookie(page, user, ip);
+    await recordFocus(page);
+    await page.goto('/oauth/callback?token=x');
+    await expect(page).toHaveURL(endsWith(`${path}#comments`));
+    await expect(accountMenu(page)).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('oauth_redirect'))).toBeNull();
+    // The page loads cold and lands over the thread's loading rows, so a long thread can leave
+    // the heading lower than the line, but never out of sight.
+    const heading = commentsHeading(page);
+    await expect.poll(() => heading.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return box.top >= document.querySelector('nav')!.getBoundingClientRect().bottom && box.bottom <= window.innerHeight;
+    }), { message: 'the Comments heading shows below the navbar' }).toBe(true);
+    // It jumped there: the page opens at its top, where this short page already shows the heading.
+    await expect.poll(() => page.evaluate(() => window.scrollY), { message: 'the return jumped to the comments' })
+      .toBeGreaterThan(0);
+    // Back from the provider's site, the page lands as a fresh load does, as a section opened in
+    // a new tab does: nothing takes focus, so no ring shows.
+    expect(await focusTaken(page), 'nothing took focus').toEqual([]);
+  });
+
+  test('Back and Forward after the return go to each place, and a reload to the place left', async ({ page }) => {
+    await stubThread(page);
+    await page.goto('/levels/eidos-7');
+    await cardsShow(page);
+    // Past the quiet after a load, in which a scroll isn't the reader's place.
+    await settle(page);
+    await commentSignIn(page).scrollIntoViewIfNeeded();
+    const pressedAt = Math.round(await page.evaluate(() => window.scrollY));
+    await signInFromComments(page, '/levels/eidos-7');
+    await expectOnComments(page, 97);
+    await settle(page);
+    const landedAt = Math.round(await page.evaluate(() => window.scrollY));
+
+    // The sign-in replaced its own entry, so Back goes to the page where Sign in was pressed.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/levels\/eidos-7$/);
+    await landsAt(page, pressedAt, 'Back goes to where Sign in was pressed');
+    await page.goForward();
+    await expect(page).toHaveURL(/\/levels\/eidos-7#comments$/);
+    await landsAt(page, landedAt, 'Forward goes to the landing');
+
+    // A saved place beats the hash.
+    await settle(page);
+    await leaveAt(page, landedAt - 300);
+    await page.reload();
+    await landsAt(page, landedAt - 300, 'a reload goes to the place left, not the heading');
   });
 
   test('switching from Sign in to Create one keeps the return path', async ({ page }) => {
@@ -572,12 +739,12 @@ test.describe('return paths', () => {
     );
     await page.goto('/levels/eidos-7');
     await page.evaluate(() => localStorage.setItem('oauth_redirect', '/collectibles'));
-    await page.getByRole('link', { name: 'create an account' }).click();
+    await commentSection(page).getByRole('link', { name: 'create an account' }).click();
     // By text, not role: the control used to be a plain anchor, and the pin is
     // the stored value, so the negative run must reach that assertion.
     await page.getByText('Continue with Google', { exact: true }).click();
     await page.waitForURL(/\/api\/auth\/google$/);
-    expect(await page.evaluate(() => localStorage.getItem('oauth_redirect'))).toBe('/levels/eidos-7');
+    expect(await page.evaluate(() => localStorage.getItem('oauth_redirect'))).toBe('/levels/eidos-7#comments');
   });
 
   test('the navbar Sign in on an auth page does not bring the user back to it', async ({ page }) => {
@@ -591,5 +758,90 @@ test.describe('return paths', () => {
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(accountMenu(page)).toBeVisible();
     await expect(page).toHaveURL(/\/$/);
+  });
+
+  // returnPath checks for no other site: only the app writes a return address, and the sign-in
+  // pages land with the router's replace, which can't leave this origin. These pin that nothing
+  // in the address is read, that a stored address leads only into this site, and that each
+  // landing replaces its history entry.
+  const OFFSITE = '//e2e-offsite.invalid/x';
+
+  test('nothing in the address decides where a sign-in lands', async ({ page, baseURL }) => {
+    const away = encodeURIComponent(OFFSITE);
+    const query = ['from', 'next', 'redirect', 'returnTo'].map((name) => `${name}=${away}`).join('&');
+    await page.goto(`/register?${query}`);
+    await registerViaForm(page);
+    await expect(accountMenu(page)).toBeVisible();
+    await expect(page).toHaveURL(`${baseURL}/`);
+
+    await page.goto(`/login?${query}`);
+    await page.getByLabel('Email').fill(user.email);
+    await page.getByLabel('Password', { exact: true }).fill(user.password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).toHaveURL(`${baseURL}/`);
+
+    expect(await page.evaluate(() => localStorage.getItem('oauth_redirect'))).toBeNull();
+    await page.goto(`/oauth/callback?token=x&${query}`);
+    await expect(page).toHaveURL(`${baseURL}/`);
+    await expect(accountMenu(page)).toBeVisible();
+  });
+
+  // Records every request to the off-site host, answered with a page of its own.
+  async function watchOffsite(page: Page): Promise<string[]> {
+    const offsite: string[] = [];
+    await page.route(/^https?:\/\/e2e-offsite\.invalid\//, (route) => {
+      offsite.push(route.request().url());
+      return route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>Elsewhere</h1>' });
+    });
+    return offsite;
+  }
+
+  async function expectThisSite404(page: Page, baseURL: string | undefined, where: string): Promise<void> {
+    await expect(page.getByRole('heading', { level: 1 }), where).toHaveText('Page Not Found');
+    expect(new URL(page.url()).origin, where).toBe(baseURL);
+  }
+
+  // A return address the app never writes, put in the history entry where a Sign in link puts
+  // one, then a reload, which keeps it for the page to read.
+  async function storeFrom(page: Page, from: string): Promise<void> {
+    await page.evaluate((from) => history.replaceState({ usr: { from }, key: 'e2e', idx: 0 }, ''), from);
+    await page.reload();
+  }
+
+  const historyLength = (page: Page) => page.evaluate(() => history.length);
+
+  test('a stored return address can only lead into this site', async ({ page, baseURL }) => {
+    const offsite = await watchOffsite(page);
+    await page.goto('/login');
+    await storeFrom(page, `${OFFSITE}#comments`);
+    await expect(page.getByRole('heading', { name: 'Welcome back', level: 1 })).toBeVisible();
+    await page.getByLabel('Email').fill(user.email);
+    await page.getByLabel('Password', { exact: true }).fill(user.password);
+    const entries = await historyLength(page);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expectThisSite404(page, baseURL, 'a password sign-in');
+    expect(await historyLength(page), 'the sign-in replaces its entry').toBe(entries);
+
+    // The same in the key a provider press stores, which the callback page reads unchecked.
+    for (const stored of [`${OFFSITE}#comments`, `https:${OFFSITE}#comments`]) {
+      await page.evaluate((value) => localStorage.setItem('oauth_redirect', value), stored);
+      const before = await historyLength(page);
+      await page.goto('/oauth/callback?token=x');
+      await expectThisSite404(page, baseURL, `the callback with ${stored} stored`);
+      // One entry for the visit, which the landing replaces.
+      expect(await historyLength(page), `the callback with ${stored} stored replaces its entry`).toBe(before + 1);
+    }
+    expect(offsite).toEqual([]);
+  });
+
+  test('a sign-up with a stored return address stays on this site too', async ({ page, baseURL }) => {
+    const offsite = await watchOffsite(page);
+    await page.goto('/register');
+    await storeFrom(page, `${OFFSITE}#comments`);
+    const entries = await historyLength(page);
+    await registerViaForm(page);
+    await expectThisSite404(page, baseURL, 'a sign-up');
+    expect(await historyLength(page), 'the sign-up replaces its entry').toBe(entries);
+    expect(offsite).toEqual([]);
   });
 });

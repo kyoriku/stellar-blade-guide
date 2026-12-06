@@ -5,12 +5,12 @@ import { buildSlugMap, sectionAnchor } from '../../client/src/utils/slugify';
 
 // A detail page loads one gallery eagerly, its first image at fetchpriority high: the first
 // where the page opens, from the section or card the hash it opened with names, or from the top
-// for a visit or link without one or whose anchor names nothing. (A comment's hash takes the
-// page's last gallery, which pageAnchors.test.ts pins.) A link within the open page leaves it,
-// since lazy loading serves what that lands on, and a link to another page through the same
-// component takes the hash that page opens with. Every image request is aborted, as only the
-// attributes the page renders are checked. Which gallery each case expects is worked out here
-// from the page's own data, not by the client's resolver.
+// for a visit or link without one or whose anchor names nothing. (A comment's hash, or the
+// comments', takes the page's last gallery, which pageAnchors.test.ts pins.) A link within the
+// open page leaves it, since lazy loading serves what that lands on, and a link to another page
+// through the same component takes the hash that page opens with. Every image request is
+// aborted, as only the attributes the page renders are checked. Which gallery each case expects
+// is worked out here from the page's own data, not by the client's resolver.
 
 type Card = {
   id: number; title: string; images: unknown[]; description: { type: string; content?: string };

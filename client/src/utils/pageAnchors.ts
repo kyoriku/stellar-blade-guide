@@ -83,17 +83,25 @@ export function landingStart(anchors: readonly PageAnchor[], anchor?: string): n
   return anchors.find(entry => entry.id === id)?.start ?? null
 }
 
+/** The id of the Comments header row, where a sign-in from the comment form returns. */
+export const COMMENTS_ID = 'comments'
+
 /** Whether an id names a comment, which a detail page shows after its last card or section. */
 export const isCommentId = (id: string | null): boolean => id !== null && /^comment-\d+$/.test(id)
 
-/** Whether an anchor names a comment (isCommentId), decoded as the page reads a hash. */
+/**
+ * Whether an anchor names a comment (isCommentId) or the Comments header row, decoded as the
+ * page reads a hash.
+ */
 export function isCommentAnchor(anchor?: string): boolean {
-  return isCommentId(anchor ? hashTarget(`#${anchor}`) : null)
+  const id = anchor ? hashTarget(`#${anchor}`) : null
+  return id === COMMENTS_ID || isCommentId(id)
 }
 
 /**
  * The cards in view where a link lands: a run from where it lands or from the page's top, or the
- * last few for a comment, whose thread follows them (the bell warms it, so the page opens there).
+ * last few for a comment or the comments, which follow them (the bell warms a comment's thread,
+ * so the page opens there).
  */
 function landingCards<C>(
   cards: readonly C[],
@@ -129,7 +137,7 @@ const hasImages = (item: WithImages) => (item.images?.length ?? 0) > 0
 /**
  * The card or section whose gallery a page loads first: the first with images from where a link
  * with `anchor` lands (from the top when it names nothing the page renders), or the last with
- * images for a comment, whose thread follows it. -1 when none has.
+ * images for a comment or the comments, which follow it. -1 when none has.
  */
 function priorityIndex(
   items: readonly WithImages[],
@@ -212,7 +220,7 @@ export function walkthroughPageAnchors(sections: readonly SectionLike[]): PageAn
 /**
  * The sections with images a walkthrough link with `anchor` shows: three from where it lands,
  * or from the top for an anchor naming the objectives (above every section) or nothing, or the
- * last three for a comment.
+ * last three for a comment or the comments.
  */
 export function walkthroughLandingSections<S extends SectionLike>(
   walkthrough: { content: readonly S[] },
