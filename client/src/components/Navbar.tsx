@@ -28,7 +28,7 @@ import { focusLeftNowhere } from '../utils/focus'
 // The current page's item already wears the highlight, so focus draws a white ring
 // inside its cyan bar and turns its text white.
 const accountItemClass = (current: boolean) =>
-  `flex items-center gap-2.5 px-4 py-2 text-sm border-l-2 transition-[color,background-color] duration-200 ${current
+  `flex items-center gap-2.5 px-4 py-2 text-sm rounded-none border-l-2 transition-[color,background-color] duration-200 ${current
     ? 'text-cyan-400 bg-cyan-500/10 border-cyan-400 font-medium focus-visible:text-white focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white'
     : 'text-gray-300 border-transparent hover:text-white hover:bg-gray-800/50 hover:border-gray-400 focus-visible:outline-hidden forced-colors:focus-visible:-outline-offset-4 focus-visible:text-white focus-visible:bg-gray-800/50 focus-visible:border-gray-400'
   }`
@@ -684,7 +684,7 @@ function Navbar() {
               needs FloatingTOC's measured touch-action treatment, which is its
               own change: pan-y on a list with nowhere to scroll hands the drag
               straight to the page. */}
-          <div className="overflow-y-auto overscroll-contain mobile-menu-scrollbar flex-1">
+          <div className="overflow-y-auto overscroll-contain mobile-menu-scrollbar flex-1 focus-inset">
             <div className="space-y-1">
               {searchQuery ? (
                 // Closing divider matches the one under the search field and the

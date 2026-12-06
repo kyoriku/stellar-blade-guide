@@ -202,7 +202,7 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
         {/* Drawer content */}
         <div
           ref={scrollerRef}
-          className="overflow-y-auto custom-scrollbar px-3 py-3"
+          className="overflow-y-auto custom-scrollbar px-3 py-3 focus-inset"
           // pan-y opts this list back in, since touch-action on the shell above
           // governs descendants — but only once it has somewhere to scroll, or
           // the drag chains to the page. overscroll-behavior stops it chaining

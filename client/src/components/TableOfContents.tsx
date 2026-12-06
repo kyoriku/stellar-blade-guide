@@ -105,7 +105,7 @@ function TableOfContents({ links, currentLevel, activeSection, onNavigate }: Tab
       // gives back the same amount: 1rem of the 7rem, plus --nav-height. The
       // remaining 6rem covers the Back to top button and the wrapper's pb-4
       // beneath the panel.
-      className="bg-secondary rounded-lg p-3 max-h-[calc(100vh-7rem-var(--nav-height))] overflow-hidden border border-gray-800 shadow-xl"
+      className="bg-secondary rounded-lg p-3 max-h-[calc(100vh-7rem-var(--nav-height))] overflow-hidden border border-gray-800 shadow-xl focus-inset"
     >
       <div className="flex items-center gap-3 mb-4 pb-4 border-b border-gray-700">
         <div className="p-2 bg-cyan-500/10 rounded-lg">
