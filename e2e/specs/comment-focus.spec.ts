@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFixtures, createCommentThread, insertComment, deleteFixtureComments, type Fixtures } from '../helpers/db';
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { expectBusyPattern } from '../helpers/busy';
+import { tabStartsHere } from '../helpers/scroll';
 
 // Focus while editing and replying (components/comments/Comment.tsx). Each of these
 // controls takes away the one that had focus, which used to leave it on the page
@@ -228,6 +229,22 @@ test.describe('comment edit and reply focus', () => {
     await expect(editBox(page)).toHaveCount(0);
   });
 
+  // Save went with the editor, and Chromium would start the next Tab where the editor was.
+  test('after a save lands with the reader scrolled away, the next Tab starts where they are', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 400 });
+    const save = await stubSave(page, true);
+    await startSave(page);
+    await save.seen;
+    await page.evaluate(() => window.scrollTo(0, 0));
+    expect(await own(page).evaluate(el => el.getBoundingClientRect().top > window.innerHeight), 'comment off-screen').toBe(true);
+
+    save.release();
+    await expect(editBox(page)).toHaveCount(0);
+    await settle(page);
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    await tabStartsHere(page, own(page));
+  });
+
   test('a save that lands with the editor behind the navbar leaves focus on the page', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 400 });
     const save = await stubSave(page, true);
@@ -318,6 +335,21 @@ test.describe('comment edit and reply focus', () => {
     await page.keyboard.press('Space');
     await settle(page);
     await expect(replyBox(page)).toHaveCount(0);
+  });
+
+  test('after a reply lands with the reader scrolled away, the next Tab starts where they are', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 400 });
+    const post = await stubPost(page, true);
+    await startReply(page);
+    await post.seen;
+    await page.evaluate(() => window.scrollTo(0, 0));
+    expect(await own(page).evaluate(el => el.getBoundingClientRect().top > window.innerHeight), 'comment off-screen').toBe(true);
+
+    post.release();
+    await expect(replyBox(page)).toHaveCount(0);
+    await settle(page);
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    await tabStartsHere(page, own(page));
   });
 
   test('a reply that lands with the reply form behind the navbar leaves focus on the page', async ({ page }) => {
