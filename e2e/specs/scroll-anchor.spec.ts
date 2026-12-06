@@ -1,12 +1,14 @@
 import { test, expect, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
+import { defaultFontSize, navbarBottom, rem } from '../helpers/font';
 
 // Every in-page jump lands its target at the `scroll-anchor` margin
-// (client/src/index.css): 81px below the viewport top on phones, 97px from md
-// up. window.scrollTo ignores scroll-margin, so the JS paths (the three detail
-// pages' hash effects and both Contents components) go through
-// utils/scrollToElement, which reads the margin back. A target that lost the
-// utility, or a path that went back to a hardcoded offset, lands elsewhere.
+// (client/src/index.css): 1rem below the navbar on phones, 2rem from md up, so
+// 81px and 97px at the default font size. window.scrollTo ignores
+// scroll-margin, so the JS paths (the three detail pages' hash effects and
+// both Contents components) go through utils/scrollToElement, which reads the
+// margin back. A target that lost the utility, or a path that went back to a
+// hardcoded offset, lands elsewhere.
 //
 // Targets are picked from the rendered page rather than named, so a content
 // edit cannot break the spec: the middle one of those the page can actually
@@ -111,4 +113,53 @@ for (const { name, viewport, offset } of WIDTHS) {
       await tocClick(page, WALKTHROUGH, STEP, offset);
     });
   });
+}
+
+// The navbar is 4rem and a border, so its height follows the reader's default font size, and
+// everything that clears it follows the bar: the page starts at its bottom, a jump lands 1rem below
+// it (2rem from md), and the sticky Contents panel pins 2rem below it. At 16px the bar is 65px.
+for (const size of [20, 12]) {
+  for (const { name, viewport } of WIDTHS) {
+    test.describe(`scroll anchor at a ${size}px default font, ${name}`, () => {
+      test.use({ viewport });
+
+      test.beforeEach(async ({ context, page }) => {
+        await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: nextTestIp() });
+        await defaultFontSize(page, size);
+      });
+
+      test('the page starts at the bottom of the navbar', async ({ page }) => {
+        await page.goto(LEVEL);
+        await page.locator(LOCATION).first().waitFor();
+        const bar = await navbarBottom(page);
+        expect(bar, 'the navbar follows the font').toBeCloseTo(size * 4 + 1, 0);
+        const start = await page.evaluate(() => {
+          // RootLayout's spacer for the fixed navbar, around the page.
+          const spacer = document.querySelector('[class*="pt-(--nav-height)"]')!;
+          return spacer.getBoundingClientRect().top + parseFloat(getComputedStyle(spacer).paddingTop);
+        });
+        expect(start, 'where the page starts').toBeCloseTo(bar, 0);
+      });
+
+      test('a Contents link lands its section below the navbar', async ({ page }) => {
+        await page.goto(LEVEL);
+        await page.locator(LOCATION).first().waitFor();
+        const offset = await navbarBottom(page) + await rem(page) * (viewport.width >= 768 ? 2 : 1);
+        await tocClick(page, LEVEL, LOCATION, offset);
+      });
+
+      if (viewport.width >= 1024) {
+        test('the Contents panel pins 2rem below the navbar', async ({ page }) => {
+          await page.goto(LEVEL);
+          await page.locator(LOCATION).first().waitFor();
+          const pinned = await navbarBottom(page) + await rem(page) * 2;
+          await page.evaluate(() => window.scrollTo(0, 1500));
+          const panel = page.locator('div.sticky')
+            .filter({ has: page.getByRole('heading', { name: 'Contents', exact: true }) });
+          await expect.poll(() => panel.evaluate((el) => el.getBoundingClientRect().top)).toBeCloseTo(pinned, 0);
+          expect(await page.evaluate(() => window.scrollY), 'the page scrolled').toBeGreaterThan(1000);
+        });
+      }
+    });
+  }
 }

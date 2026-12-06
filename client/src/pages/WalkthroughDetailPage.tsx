@@ -326,7 +326,7 @@ function WalkthroughDetailPage() {
                 {nextWalkthrough ? (
                   <Link
                     to={`/walkthroughs/${type}/${nextWalkthrough.slug}`}
-                    className="group w-full sm:w-auto order-1 sm:order-2"
+                    className="group w-full sm:w-auto order-1 sm:order-2 rounded-xl"
                     onMouseEnter={() => void prefetchWalkthroughBySlug(type!, nextWalkthrough.slug)}
                   >
                     <div className="flex items-center gap-3 p-3 md:px-5 md:py-4 bg-linear-to-r from-cyan-600/20 to-cyan-500/10 hover:from-cyan-600/30 hover:to-cyan-500/20 border border-cyan-500/30 hover:border-cyan-500/50 rounded-xl transition-all duration-200 shadow-lg shadow-cyan-500/10 hover:shadow-cyan-500/20">
@@ -344,7 +344,7 @@ function WalkthroughDetailPage() {
                 ) : (
                   <Link
                     to="/walkthroughs"
-                    className="group w-full sm:w-auto order-1 sm:order-2"
+                    className="group w-full sm:w-auto order-1 sm:order-2 rounded-xl"
                   >
                     <div className="flex items-center gap-3 p-3 md:px-5 md:py-4 bg-linear-to-r from-cyan-600/20 to-cyan-500/10 hover:from-cyan-600/30 hover:to-cyan-500/20 border border-cyan-500/30 hover:border-cyan-500/50 rounded-xl transition-all duration-200 shadow-lg shadow-cyan-500/10 hover:shadow-cyan-500/20">
                       <div className="flex-1 min-w-0 text-right">
@@ -364,7 +364,7 @@ function WalkthroughDetailPage() {
                 {previousWalkthrough ? (
                   <Link
                     to={`/walkthroughs/${type}/${previousWalkthrough.slug}`}
-                    className="group w-full sm:w-auto order-2 sm:order-1"
+                    className="group w-full sm:w-auto order-2 sm:order-1 rounded-xl"
                     onMouseEnter={() => void prefetchWalkthroughBySlug(type!, previousWalkthrough.slug)}
                   >
                     <div className="flex items-center gap-3 p-3 md:px-5 md:py-4 bg-gray-800/50 hover:bg-gray-800 border border-gray-700 hover:border-gray-600 rounded-xl transition-all duration-200">

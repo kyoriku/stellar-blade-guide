@@ -54,12 +54,13 @@ function StatRow({
     <div>
       <div className="flex items-baseline justify-between gap-3 mb-1">
         {to ? (
+          // The span clips the long name, not the link, so the focus ring's rounded corners clip nothing.
           <Link
             to={to}
             onMouseEnter={onMouseEnter}
-            className="text-sm text-gray-300 hover:text-cyan-400 transition-colors truncate"
+            className="min-w-0 text-sm text-gray-300 hover:text-cyan-400 transition-colors"
           >
-            {name}
+            <span className="block truncate">{name}</span>
           </Link>
         ) : (
           <span className="text-sm text-gray-300 truncate">{name}</span>

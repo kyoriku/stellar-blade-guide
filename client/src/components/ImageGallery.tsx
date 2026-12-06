@@ -73,12 +73,12 @@ function ImageGallery({ images = [], galleryKey, onImageClick, priority = false 
         return (
           // A real button, so the tile takes focus and opens from the keyboard, named
           // by its image's alt. w-full and text-left keep the div's width and the
-          // caption's alignment against a button's defaults. Focus is an outline, not
-          // a ring: forced colors drops box-shadows.
+          // caption's alignment against a button's defaults. Focus wears the site's
+          // ring (index.css).
           <button
             type="button"
             key={image.id}
-            className="group relative aspect-video w-full overflow-hidden rounded-lg text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-cyan-500/60"
+            className="group relative aspect-video w-full overflow-hidden rounded-lg text-left cursor-pointer"
             onClick={() => onImageClick?.(galleryKey, idx)}
             onMouseEnter={() => setHoveredImage(image.id)}
             onMouseLeave={() => setHoveredImage(null)}

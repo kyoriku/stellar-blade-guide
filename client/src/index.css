@@ -6,7 +6,8 @@
   --color-primary: #0d1117;
 }
 
-/* The navbar's height: h-16 (64px) plus its unconditional 1px border-b. The
+/* The navbar's height: h-16 (4rem) plus its unconditional 1px border-b, so it
+   follows the reader's default font size (65px at 16px, 81px at 20px). The
    navbar is `fixed`, so this is also the size of the spacer that stands in for
    it in flow — RootLayout's top padding, the mobile drawer's offset and every
    sticky `top` that has to clear the navbar all derive from it, so it is
@@ -19,15 +20,16 @@
    min-h-svh instead — the navbar spacer and the footer gap sit inside that box,
    so it needs no arithmetic and never has to know the footer's height. */
 :root {
-  --nav-height: 65px;
+  --nav-height: calc(4rem + 1px);
 }
 
 /* Where an in-page jump lands: just below the fixed navbar, 81px on phones
-   and 97px from md up. Every element a hash or a Contents link can scroll to
-   carries this, and it is the only place the offset is defined. Native anchor
-   links honor scroll-margin directly; every JS jump goes through
-   utils/scrollToElement.ts, which reads it back with getComputedStyle because
-   window.scrollTo ignores it. Pinned at both widths by e2e/specs/scroll-anchor. */
+   and 97px from md up at the default font size. Every element a hash or a
+   Contents link can scroll to carries this, and it is the only place the
+   offset is defined. Native anchor links honor scroll-margin directly; every
+   JS jump goes through utils/scrollToElement.ts, which reads it back with
+   getComputedStyle because window.scrollTo ignores it. Pinned at both widths
+   by e2e/specs/scroll-anchor. */
 @utility scroll-anchor {
   scroll-margin-top: calc(var(--nav-height) + 1rem);
 
@@ -59,6 +61,53 @@
   [aria-disabled='true'] {
     color: GrayText;
     border-color: GrayText;
+  }
+}
+
+/* One focus ring across the site, for the keyboard only (:focus-visible): a
+   soft grey 2px line a pixel out. Opaque, so its contrast (about 6:1 on the
+   page, a card and the navbar) holds over an image too. Pinned by
+   e2e/specs/focus-ring.spec.ts. */
+:root {
+  --focus-ring: rgb(146 148 151);
+  --focus-ring-offset: 1px;
+}
+
+/* In the base layer, so anything that styles its own focus wins: text fields
+   and selects keep their cyan border, menu items their highlight. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  /* Rounded ring corners for links and buttons with no radius of their own.
+     None of them has a background, a border or a clip, so only the ring
+     changes; menu items, which have a background, opt out with rounded-none. */
+  :is(a, button, summary):focus-visible {
+    border-radius: 0.25rem;
+  }
+
+  /* The headings a link or a closing form hands focus to are places, not
+     controls, so they draw no ring. Transparent rather than none, so forced
+     colours still draw one. */
+  :is(h1, h2, h3, p)[tabindex='-1']:focus-visible {
+    outline-color: transparent;
+  }
+}
+
+/* The image viewer's buttons: the library's own outline: none is unlayered, so
+   this is too. Inset, since the toolbar sits at the window's edge. */
+.yarl__button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* The ring drawn inside, in a scroll box that would clip one drawn outside: the
+   Contents lists, the bell's list and the mobile menu. */
+@utility focus-inset {
+  & :focus-visible {
+    outline-offset: -2px;
   }
 }
 

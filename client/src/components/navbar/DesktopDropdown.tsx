@@ -141,7 +141,7 @@ function DesktopDropdown({ section, isOpen, isActiveCategory, pathname, onOpen, 
                 // Keyboard focus lights an item as hover does, and rings the current page's
                 // item inside its bar: the panel's overflow-hidden clips an outline drawn
                 // outside a full-width link. The account menu's items do the same.
-                className={`block px-4 py-2.5 text-sm border-l-2 transition-[color,background-color] duration-200 ${isActive
+                className={`block px-4 py-2.5 text-sm rounded-none border-l-2 transition-[color,background-color] duration-200 ${isActive
                   ? 'text-cyan-400 bg-cyan-500/10 border-cyan-400 font-medium focus-visible:text-white focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white'
                   : 'text-gray-300 border-transparent hover:bg-gray-800/50 hover:text-white hover:border-gray-400 focus-visible:outline-hidden forced-colors:focus-visible:-outline-offset-4 focus-visible:text-white focus-visible:bg-gray-800/50 focus-visible:border-gray-400'
                   }`}

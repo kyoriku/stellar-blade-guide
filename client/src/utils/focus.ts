@@ -1,3 +1,5 @@
+import { navbar, navbarBottom } from './navbar'
+
 // True when focus is on nothing, on the page itself, or in `leaving`, something about to
 // go (a control, or a whole row with its controls): moving it then costs no one their
 // place. Someone who moved on while a request was out keeps it.
@@ -15,11 +17,10 @@ export function focusIfLeftNowhere(heading: HTMLElement | null): void {
 }
 
 // Whether any of el shows on screen below the fixed navbar: what keeps focus without leaving it
-// where the reader can't see it. The bar is measured, since its height follows the reader's default
-// font size; it is the page's first nav (RootLayout renders it first), and a control in it counts
-// from the window's top edge, as SearchTrigger's onScreen counts one.
+// where the reader can't see it. A control in the bar counts from the window's top edge, as
+// SearchTrigger's onScreen counts one.
 export function showsBelowNavbar(el: Element): boolean {
-  const bar = document.querySelector('nav')
+  const bar = navbar()
   const top = bar && !bar.contains(el) ? bar.getBoundingClientRect().bottom : 0
   const r = el.getBoundingClientRect()
   return r.bottom > top && r.top < window.innerHeight
@@ -33,7 +34,7 @@ const PLACE_MARKS = 'h1, h2[tabindex="-1"], h3[tabindex="-1"], [id^="comment-"]'
 // moves that start to where the reader is, and neither names it to a screen reader, since both report
 // focus as it stands after the task. Safari clears the start on a blur, so its Tab starts at the top.
 export function startTabHere(): void {
-  const bar = document.querySelector('nav')?.getBoundingClientRect().bottom ?? 0
+  const bar = navbarBottom()
   for (const el of document.querySelectorAll<HTMLElement>(PLACE_MARKS)) {
     const { top, height } = el.getBoundingClientRect()
     if (height === 0 || top < bar || top >= window.innerHeight || el.closest('nav')) continue

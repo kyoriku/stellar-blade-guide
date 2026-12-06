@@ -130,13 +130,14 @@ function HomePage() {
               View all <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 group-hover:text-cyan-400 transition-all" />
             </Link>
           </div>
-          <div className="flex gap-3 overflow-x-auto pb-1 -mx-3 px-3 scrollbar-hide">
+          {/* pt-1 -mt-1: room above for a card's focus ring, which the scroll box would clip. */}
+          <div className="flex gap-3 overflow-x-auto pt-1 -mt-1 pb-1 -mx-3 px-3 scrollbar-hide">
             {LEVELS.map((level) => (
               <Link
                 key={level.slug}
                 to={`/levels/${level.slug}`}
                 onMouseEnter={() => void prefetchLevel(level.slug)}
-                className="group shrink-0"
+                className="group shrink-0 rounded-lg"
               >
                 <div className="relative w-40 md:w-50 aspect-4/3 sm:aspect-16/10 rounded-lg overflow-hidden border border-zinc-800 
                               hover:border-zinc-600 transition-all duration-200">
@@ -266,7 +267,7 @@ interface CategoryCardProps {
 
 function CategoryCard({ title, icon, to, types, imageUrl }: CategoryCardProps) {
   return (
-    <Link to={to} className="group block">
+    <Link to={to} className="group block rounded-lg">
       <div className="bg-secondary border border-zinc-800 rounded-lg overflow-hidden flex
                     hover:border-zinc-700 transition-all duration-200
                     hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/20">

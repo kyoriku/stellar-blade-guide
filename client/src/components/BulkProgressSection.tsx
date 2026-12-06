@@ -292,13 +292,13 @@ export default function BulkProgressSection({ stats }: { stats?: UserStatsRespon
                     data-off={(disabled && !shown) || undefined}
                     // The site's pill, with real radio semantics. The input covers the pill
                     // (not sr-only) so the touch target matches and focus does not jump.
-                    // Focus is an outline, not a ring: forced colors drops box-shadows.
+                    // The radio is invisible, so the label wears the site's focus ring for it.
                     // data-off rather than :disabled: the counting fieldset disables every
                     // pill, and a single-cycle scope's own pill stays undimmed. Hover only
                     // brightens a pill that can be picked. In forced colors the checked
                     // pill's 2px border gives back a pixel of padding per side, so the
                     // selection moving never rewraps the row.
-                    className="relative px-3 py-1.5 text-sm rounded-lg border transition-colors cursor-pointer bg-gray-800/50 border-gray-700 text-gray-400 has-[:enabled:not(:checked)]:hover:border-gray-600 has-[:enabled:not(:checked)]:hover:text-gray-300 has-[:checked]:bg-cyan-500/20 has-[:checked]:border-cyan-500/50 has-[:checked]:text-cyan-400 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-cyan-500/60 forced-colors:has-[:checked]:border-[Highlight] forced-colors:has-[:checked]:border-2 forced-colors:has-[:checked]:px-2.75 forced-colors:has-[:checked]:py-1.25 data-off:opacity-40 data-off:cursor-not-allowed"
+                    className="relative px-3 py-1.5 text-sm rounded-lg border transition-colors cursor-pointer bg-gray-800/50 border-gray-700 text-gray-400 has-[:enabled:not(:checked)]:hover:border-gray-600 has-[:enabled:not(:checked)]:hover:text-gray-300 has-[:checked]:bg-cyan-500/20 has-[:checked]:border-cyan-500/50 has-[:checked]:text-cyan-400 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-(--focus-ring) has-[:focus-visible]:outline-offset-(--focus-ring-offset) forced-colors:has-[:checked]:border-[Highlight] forced-colors:has-[:checked]:border-2 forced-colors:has-[:checked]:px-2.75 forced-colors:has-[:checked]:py-1.25 data-off:opacity-40 data-off:cursor-not-allowed"
                   >
                     <input
                       type="radio"

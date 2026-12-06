@@ -12,7 +12,7 @@ interface CategoryCardProps {
 
 export default function CategoryCard({ to, imageUrl, name, FallbackIcon, onMouseEnter }: CategoryCardProps) {
   return (
-    <Link to={to} onMouseEnter={onMouseEnter} className="group block">
+    <Link to={to} onMouseEnter={onMouseEnter} className="group block rounded-lg">
       <div
         className="relative aspect-4/3 sm:aspect-video rounded-lg overflow-hidden border border-zinc-800
                     hover:border-zinc-600 transition-all duration-200

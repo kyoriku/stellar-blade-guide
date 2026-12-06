@@ -166,7 +166,7 @@ export default function NotificationBell({ open, onOpenChange }: NotificationBel
           <span className="sr-only" aria-live="polite">{markingAllRead ? 'Marking all read…' : markedAll ? 'All marked read.' : ''}</span>
         </div>
 
-        <div className="max-h-96 overflow-y-auto">
+        <div className="max-h-96 overflow-y-auto focus-inset">
           {items.length === 0 ? (
             <p className="px-4 py-6 text-sm text-gray-400 text-center">No notifications yet.</p>
           ) : (
@@ -183,7 +183,7 @@ export default function NotificationBell({ open, onOpenChange }: NotificationBel
                   markRead(n.id)
                   closePanel()
                 }}
-                className={`block px-4 py-3 text-sm border-l-2 transition-[color,background-color] duration-150 ${n.is_read
+                className={`block px-4 py-3 text-sm rounded-none border-l-2 transition-[color,background-color] duration-150 ${n.is_read
                   ? 'border-transparent text-gray-400 hover:bg-gray-800/50 hover:border-gray-400'
                   : 'border-cyan-400 bg-cyan-500/5 text-gray-200 hover:bg-gray-800/50'
                   }`}

@@ -137,7 +137,7 @@ export default function WalkthroughsListPage() {
               key={walkthrough.id}
               to={`/walkthroughs/${type}/${walkthrough.slug}`}
               onMouseEnter={() => void prefetchWalkthroughBySlug(type!, walkthrough.slug)}
-              className="group block"
+              className="group block rounded-lg"
             >
               <div className="bg-secondary border border-zinc-800 rounded-lg overflow-hidden h-full
                             hover:border-zinc-600 transition-all duration-200
@@ -187,7 +187,7 @@ export default function WalkthroughsListPage() {
               key={walkthrough.id}
               to={`/walkthroughs/${type}/${walkthrough.slug}`}
               onMouseEnter={() => void prefetchWalkthroughBySlug(type!, walkthrough.slug)}
-              className="group block"
+              className="group block rounded-lg"
             >
               <div className="flex items-stretch bg-secondary border border-zinc-800 rounded-lg overflow-hidden
                     hover:border-zinc-600 transition-all duration-200">
