@@ -24,3 +24,31 @@ export function showsBelowNavbar(el: Element): boolean {
   const r = el.getBoundingClientRect()
   return r.bottom > top && r.top < window.innerHeight
 }
+
+// Where the reader is, in page order: the h1, the headings a link lands on, and comments.
+const PLACE_MARKS = 'h1, h2[tabindex="-1"], h3[tabindex="-1"], [id^="comment-"]'
+
+// Chromium and Firefox start the next Tab after the element focus last left, or a hash's target, even
+// once focus is gone. Focusing the first mark showing below the navbar and letting go in the same task
+// moves that start to where the reader is, and neither names it to a screen reader, since both report
+// focus as it stands after the task. Safari clears the start on a blur, so its Tab starts at the top.
+export function startTabHere(): void {
+  const bar = document.querySelector('nav')?.getBoundingClientRect().bottom ?? 0
+  for (const el of document.querySelectorAll<HTMLElement>(PLACE_MARKS)) {
+    const { top, height } = el.getBoundingClientRect()
+    if (height === 0 || top < bar || top >= window.innerHeight || el.closest('nav')) continue
+    const added = !el.hasAttribute('tabindex')
+    if (added) el.tabIndex = -1
+    el.focus({ preventScroll: true, focusVisible: false })
+    const took = document.activeElement === el
+    if (took) el.blur()
+    if (added) el.removeAttribute('tabindex')
+    if (took) return
+  }
+}
+
+// A control out of sight gives up focus, and the next Tab starts where the reader is.
+export function giveUpFocus(control: HTMLElement): void {
+  control.blur()
+  startTabHere()
+}
