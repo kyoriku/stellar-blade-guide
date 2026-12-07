@@ -300,7 +300,7 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
           </button>
         </div>
       </div>
-      <div ref={panelRef} className="animate-drop-in absolute right-0 mt-2 w-88 bg-nav backdrop-blur-xl rounded-xl shadow-2xl border border-gray-700 z-50 overflow-hidden max-h-96 overflow-y-auto custom-scrollbar">
+      <div ref={panelRef} className="animate-drop-in absolute right-0 mt-2 w-88 bg-nav backdrop-blur-xl rounded-xl shadow-2xl border border-gray-700 z-50 overflow-hidden max-h-[min(24rem,calc(100dvh-var(--nav-height)-0.5rem))] overflow-y-auto custom-scrollbar">
         <SearchResults
           query={query}
           data={data}
