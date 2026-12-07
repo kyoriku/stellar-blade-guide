@@ -8,6 +8,7 @@ import { COMMENT_CHALLENGE_MESSAGE } from '../../constants/errorCopy'
 import { useToast } from '../../context/ToastContext'
 import { canDeleteComment, roleRank } from '../../utils/roles'
 import { focusBelowNavbar, focusLeftNowhere, giveUpFocus, showsBelowNavbar, startTabHere } from '../../utils/focus'
+import { pressedByPointer } from '../../utils/pointerPress'
 import CommentForm from './CommentForm'
 import ConfirmModal from '../ConfirmModal'
 import BusyLabel from '../BusyLabel'
@@ -108,6 +109,8 @@ export default function Comment({
   // while a save was out, and focus stays on the page: an Edit they can't see would
   // take their next Space, and moving focus to it mustn't scroll them back either.
   const editorOnScreen = useRef(true)
+  // Cancel pressed by a key or a screen reader: Edit takes focus back with the ring.
+  const editRing = useRef(false)
   useEffect(() => {
     if (isEditing) {
       const box = editBoxRef.current
@@ -122,7 +125,7 @@ export default function Comment({
       if (!focusLeftNowhere()) return
       const edit = editButtonRef.current
       if (!editorOnScreen.current) startTabHere()
-      else if (edit) focusBelowNavbar(edit)
+      else if (edit) focusBelowNavbar(edit, editRing.current ? { focusVisible: true } : undefined)
     }
   }, [isEditing])
   // Focus goes back to Reply once Cancel or a reply that landed closes the reply form,
@@ -132,13 +135,14 @@ export default function Comment({
   const replyButtonRef = useRef<HTMLButtonElement>(null)
   const replyClosed = useRef(false)
   const replyFormOnScreen = useRef(true)
+  const replyRing = useRef(false)
   useEffect(() => {
     if (showReplyForm || !replyClosed.current) return
     replyClosed.current = false
     if (!focusLeftNowhere()) return
     const reply = replyButtonRef.current
     if (!replyFormOnScreen.current) startTabHere()
-    else if (reply) focusBelowNavbar(reply)
+    else if (reply) focusBelowNavbar(reply, replyRing.current ? { focusVisible: true } : undefined)
   }, [showReplyForm])
 
   // A comment whose author deleted their account arrives with user null, and a
@@ -150,8 +154,10 @@ export default function Comment({
   const hasReplies = comment.replies && comment.replies.length > 0
   const saveRefused = !editBody.trim() || editBody.trim() === comment.body || !!editError
 
-  const closeReply = () => {
+  // ring: Cancel was pressed by a key or a screen reader.
+  const closeReply = (ring = false) => {
     const form = replyFormRef.current
+    replyRing.current = ring
     replyFormOnScreen.current = !form || showsBelowNavbar(form)
     replyClosed.current = true
     setShowReplyForm(false)
@@ -161,8 +167,9 @@ export default function Comment({
     closeReply()
   }
 
-  const closeEdit = () => {
+  const closeEdit = (ring = false) => {
     const editor = editorRef.current
+    editRing.current = ring
     editorOnScreen.current = !editor || showsBelowNavbar(editor)
     editClosed.current = true
     setIsEditing(false)
@@ -194,7 +201,8 @@ export default function Comment({
     setDeleteError(null)
     setShowDeleteModal(true)
   }
-  const handleDialogClosed = () => {
+  // ring: Cancel or ✕ closed the dialog by a key or a screen reader.
+  const handleDialogClosed = (ring: boolean) => {
     dialogGone.current = true
     if (deleted.current) focusHeadingOnceDeleted()
     // The refusal showed the Delete button is out of date: its refresh or reload
@@ -205,7 +213,7 @@ export default function Comment({
       // Back, Forward or a typed fragment can leave it off screen or behind the navbar, where it
       // would take the reader's next Space: focus stays on the page then, even where the dialog's
       // close gave it, and the next Tab starts where the reader is.
-      if (showsBelowNavbar(button)) button.focus()
+      if (showsBelowNavbar(button)) button.focus(ring ? { focusVisible: true } : undefined)
       else if (focusLeftNowhere(button)) giveUpFocus(button)
     }
     // Gone for good already: the session ended, or a refresh landed after a reopen.
@@ -295,7 +303,7 @@ export default function Comment({
                 <button
                   // Refused while a save is out, as the delete dialog refuses its way
                   // out mid-delete: the save would still land after the editor closed.
-                  onClick={() => { if (!isSaving) closeEdit() }}
+                  onClick={e => { if (!isSaving) closeEdit(!pressedByPointer(e)) }}
                   // aria-disabled, not disabled: a disabled button drops focus to <body>.
                   aria-disabled={isSaving}
                   className="px-3 py-1.5 text-sm text-gray-400 hover:text-white transition-colors cursor-pointer aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
@@ -387,7 +395,7 @@ export default function Comment({
               placeholder={`Reply to ${comment.user?.username ?? 'comment'}...`}
               buttonLabel="Reply"
               autoFocus
-              onCancel={closeReply}
+              onCancel={byPointer => closeReply(!byPointer)}
             />
           </div>
         )}

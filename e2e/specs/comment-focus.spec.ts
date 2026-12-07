@@ -3,6 +3,7 @@ import { readFixtures, createCommentThread, insertComment, deleteFixtureComments
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { expectBusyPattern } from '../helpers/busy';
 import { tabStartsHere } from '../helpers/scroll';
+import { ACTIVATIONS, ringOn } from '../helpers/activation';
 
 // Focus while editing and replying (components/comments/Comment.tsx). Each of these
 // controls takes away the one that had focus, which used to leave it on the page
@@ -343,6 +344,36 @@ test.describe('comment edit and reply focus', () => {
     await button(page, 'Cancel').click();
     await expect(replyBox(page)).toHaveCount(0);
     await expect(button(page, 'Reply')).toBeFocused();
+  });
+
+  // Browsers count a screen reader's press as a mouse's, so Edit and Reply used to come back with
+  // no ring. Each form is opened by a real click, after which the browser shows none itself.
+  for (const [engine, activate] of Object.entries(ACTIVATIONS)) {
+    test(`a screen reader's press on Cancel, as ${engine} sends it, gives focus back to Edit or Reply with the ring`, async ({ page }) => {
+      await button(page, 'Edit').click();
+      await expect(editBox(page)).toBeFocused();
+      await button(page, 'Cancel').evaluate(activate);
+      await expect(button(page, 'Edit')).toBeFocused();
+      expect(await ringOn(button(page, 'Edit')), 'the ring shows on Edit').toBe(true);
+
+      await button(page, 'Reply').click();
+      await expect(replyBox(page)).toBeFocused();
+      await button(page, 'Cancel').evaluate(activate);
+      await expect(button(page, 'Reply')).toBeFocused();
+      expect(await ringOn(button(page, 'Reply')), 'the ring shows on Reply').toBe(true);
+    });
+  }
+
+  test('a real click on Cancel gives focus back to Edit or Reply with no ring', async ({ page }) => {
+    await button(page, 'Edit').click();
+    await button(page, 'Cancel').click();
+    await expect(button(page, 'Edit')).toBeFocused();
+    expect(await ringOn(button(page, 'Edit')), 'no ring on Edit').toBe(false);
+
+    await button(page, 'Reply').click();
+    await button(page, 'Cancel').click();
+    await expect(button(page, 'Reply')).toBeFocused();
+    expect(await ringOn(button(page, 'Reply')), 'no ring on Reply').toBe(false);
   });
 
   test('a reply that lands gives focus back to Reply', async ({ page }) => {

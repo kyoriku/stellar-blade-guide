@@ -7,13 +7,15 @@ import { errorMessage } from '../../services/api'
 import { COMMENT_CHALLENGE_MESSAGE } from '../../constants/errorCopy'
 import { useToast } from '../../context/ToastContext'
 import { COMMENTS_ID } from '../../utils/pageAnchors'
+import { pressedByPointer } from '../../utils/pointerPress'
 
 interface CommentFormProps {
   onSubmit: (body: string) => Promise<void>
   placeholder?: string
   buttonLabel?: string
   autoFocus?: boolean
-  onCancel?: () => void
+  // byPointer: a mouse, pen or finger pressed Cancel, not a key or a screen reader.
+  onCancel?: (byPointer: boolean) => void
 }
 
 export default function CommentForm({
@@ -99,7 +101,7 @@ export default function CommentForm({
             <button
               type="button"
               // Refused while a post is out: it would still land after the form closed.
-              onClick={() => { if (!isSubmitting) onCancel() }}
+              onClick={e => { if (!isSubmitting) onCancel(pressedByPointer(e)) }}
               // aria-disabled, not disabled: a disabled button drops focus to <body>.
               aria-disabled={isSubmitting}
               className="px-3 py-1.5 text-sm text-gray-400 hover:text-white transition-colors cursor-pointer aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"

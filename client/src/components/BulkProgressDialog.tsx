@@ -5,6 +5,7 @@ import BusyLabel from './BusyLabel'
 import { BULK_COPY } from '../constants/bulkProgressCopy'
 import type { Scope } from '../constants/bulkProgressCopy'
 import { confirmWordMatches } from '../utils/bulkProgress'
+import { pressedByPointer } from '../utils/pointerPress'
 import type { BulkAction } from '../services/api'
 
 interface Props {
@@ -53,6 +54,8 @@ export default function BulkProgressDialog({
   const cancelRef = useRef<HTMLButtonElement>(null)
   const confirmRef = useRef<HTMLButtonElement>(null)
   const pressedOutside = useRef(false)
+  // Whether Cancel or ✕ was pressed by a key or a screen reader: focus then goes back with the ring.
+  const ringOnClose = useRef(false)
   const [word, setWord] = useState('')
   const titleId = useId()
   const bodyId = useId()
@@ -72,16 +75,20 @@ export default function BulkProgressDialog({
     return () => {
       document.body.style.overflow = 'unset'
       if (dialog.open) dialog.close()
-      // After close(): the trigger cannot take focus while the modal is open.
-      returnTo?.focus()
+      // After close(): the trigger cannot take focus while the modal is open. Browsers count a
+      // screen reader's press as a mouse's, so the ring is asked for.
+      returnTo?.focus(ringOnClose.current ? { focusVisible: true } : undefined)
     }
   }, [requireWord, returnFocusRef])
 
   const canConfirm = !pending && (!requireWord || confirmWordMatches(word, BULK_COPY.confirmWord))
-  const requestClose = () => {
+  // e: the press on Cancel or ✕. Escape, a back gesture and the backdrop leave the ring to the browser.
+  const requestClose = (e?: MouseEvent) => {
     // Not mid-write: a closed dialog would hide a change still landing. Only the
     // browser's own forced close gets past this, and the section then shows it.
-    if (!pending) onCancel()
+    if (pending) return
+    ringOnClose.current = !!e && !pressedByPointer(e)
+    onCancel()
   }
 
   // Outside the dialog's own box is the backdrop. The target alone is not enough:
@@ -192,7 +199,7 @@ export default function BulkProgressDialog({
             <button
               ref={cancelRef}
               type="button"
-              onClick={requestClose}
+              onClick={e => requestClose(e)}
               aria-disabled={pending}
               className="px-4 py-2 rounded-lg text-sm text-gray-300 hover:text-white border border-gray-700 hover:border-gray-600 hover:bg-gray-800/50 transition-all duration-200 cursor-pointer aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
             >
@@ -217,7 +224,7 @@ export default function BulkProgressDialog({
         {/* Last in the markup so focus order ends on it; positioned top right. */}
         <button
           type="button"
-          onClick={requestClose}
+          onClick={e => requestClose(e)}
           aria-label={BULK_COPY.close}
           aria-disabled={pending}
           className="absolute top-3 right-3 p-1.5 rounded text-gray-500 hover:text-gray-300 transition-colors cursor-pointer aria-disabled:cursor-not-allowed"
