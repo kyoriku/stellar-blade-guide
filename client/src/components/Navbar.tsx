@@ -474,8 +474,11 @@ function Navbar() {
           flash straight back, and the separate bar-slide on search results that
           motivated it turned out to predate both positionings. Don't re-try it
           without a bisect against a build from before either — see
-          docs/search-drawer-findings.md. */}
-      <nav ref={navRef} className={`fixed inset-x-0 top-0 z-50 border-b border-gray-800 transition-[background-color,box-shadow] duration-300 px-3 lg:px-0 ${scrolled
+          docs/search-drawer-findings.md.
+          From the desktop layout up the bar keeps 3px each side, where the container meets the
+          window's edges just above each breakpoint: a focus ring reaches 3px past its control
+          (a 2px line a pixel out). */}
+      <nav ref={navRef} className={`fixed inset-x-0 top-0 z-50 border-b border-gray-800 transition-[background-color,box-shadow] duration-300 px-3 lg:px-[3px] ${scrolled
         ? 'bg-[rgba(1,4,9,0.97)] shadow-lg shadow-black/20'
         : 'bg-nav'
         }`}>
