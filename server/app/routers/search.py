@@ -7,6 +7,7 @@ from app.config.settings import settings
 from app.db.database import get_db
 from app.schemas.search import SearchResponse
 from app.core.cache import get_cache, search_cache_key, set_cache
+from app.core.http_cache import CACHE_AS_SEARCH
 from app.core.security import limiter
 from app.services.search import _execute_search, normalize_search_query
 
@@ -20,7 +21,7 @@ SEARCH_CACHE_TTL = settings.SEARCH_CACHE_TTL
 router = APIRouter(prefix="/search", tags=["search"])
 
 
-@router.get("/", response_model=SearchResponse)
+@router.get("/", response_model=SearchResponse, dependencies=[CACHE_AS_SEARCH])
 @limiter.limit(SEARCH_RATE_LIMIT)
 async def search(
     request: Request,

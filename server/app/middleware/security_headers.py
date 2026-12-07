@@ -1,6 +1,7 @@
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi import FastAPI, Request, Response
 from app.config.settings import settings
+from app.core.http_cache import CONTENT_CACHE, SEARCH_CACHE
 from app.core.root_icons import root_icon_file
 
 
@@ -60,14 +61,15 @@ def add_security_headers_middleware(app: FastAPI):
                 # On the path as routed: request.url.path would take the page at /robots.txt%3Fx for the file.
                 response.headers["Cache-Control"] = "public, max-age=21600"
             elif request.url.path.startswith("/api/"):
-                # Hand-maintained security allowlist: any per-user/authenticated
-                # /api route MUST be added here, or its responses get s-maxage CDN
-                # caching and are served to other users. /api/users/me covers the
-                # stats GET (/api/users/me/stats) and any GET added beside it later;
-                # /api/admin covers the admin page's account list.
-                if request.url.path.startswith(("/api/progress", "/api/auth", "/api/comments", "/api/health", "/api/notifications", "/api/users/me", "/api/admin")):
-                    response.headers["Cache-Control"] = "no-store"
-                elif request.url.path.startswith("/api/search"):
+                # No-store unless the route opted in with CACHE_AS_CONTENT or
+                # CACHE_AS_SEARCH (core/http_cache.py), which a route that reads the
+                # signed-in user never can. So a route nobody marked is never kept by
+                # a browser or the edge, under a content path included.
+                policy = getattr(request.state, "cache_policy", None)
+                if policy == CONTENT_CACHE:
+                    response.headers[
+                        "Cache-Control"] = f"public, max-age=3600, s-maxage={settings.CACHE_TTL}, stale-while-revalidate={settings.SWR_TTL}"
+                elif policy == SEARCH_CACHE:
                     # Every other cached route is purged by URL when a content
                     # deploy changes it, so a 30-day s-maxage is safe there. Search
                     # is not: its URLs carry an arbitrary ?q= and cannot be
@@ -86,8 +88,7 @@ def add_security_headers_middleware(app: FastAPI):
                         f"s-maxage={settings.SEARCH_CACHE_TTL}"
                     )
                 else:
-                    response.headers[
-                        "Cache-Control"] = f"public, max-age=3600, s-maxage={settings.CACHE_TTL}, stale-while-revalidate={settings.SWR_TTL}"
+                    response.headers["Cache-Control"] = "no-store"
             else:
                 response.headers["Cache-Control"] = "no-cache"
         else:

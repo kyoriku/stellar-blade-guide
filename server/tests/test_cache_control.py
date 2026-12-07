@@ -11,21 +11,41 @@ The content routes can — a prod seed purges them by URL — so 30 days is safe
 which is why it is absent from CACHED_PREFIXES and always will be. Its TTL is
 therefore the only bound on how long a stale result can survive.
 
+Every other /api answer is no-store. A route opts in with CACHE_AS_CONTENT or
+CACHE_AS_SEARCH (app/core/http_cache.py), and a route that reads the signed-in
+user never gets a public header, even marked, so a route nobody marked fails safe.
+
 Following the house pattern, each test builds a bare app with only the layer
 under test.
 """
+import re
+from pathlib import Path
+
 import pytest
 import pytest_asyncio
 from unittest.mock import AsyncMock
-from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from types import SimpleNamespace
+
+from fastapi import APIRouter, Depends, FastAPI, HTTPException
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.routing import APIRoute
 from httpx import ASGITransport, AsyncClient
 
 from app.config.settings import settings
+from app.core.auth import get_current_user, get_current_user_optional, require_role
+from app.core.http_cache import (
+    CACHE_AS_CONTENT, CACHE_AS_SEARCH, CONTENT_CACHE, SEARCH_CACHE, reads_signed_in_user,
+)
 from app.db.database import get_db
+from app.middleware.etag import ETagMiddleware
 from app.middleware.rate_limit import setup_rate_limiter
 from app.middleware.security_headers import add_security_headers_middleware
+from app.routers import (
+    admin, auth, collectibles, comments, health, notifications, progress, search, users, walkthroughs,
+)
 from app.routers import search as search_route
+from app.services import collectibles as collectibles_service
+from scripts.cache.purge_api_cache import CACHED_PREFIXES
 
 
 def _parse_cache_control(value):
@@ -43,8 +63,19 @@ def _parse_cache_control(value):
 
 @pytest_asyncio.fixture
 async def headers_client():
-    """Stub routes under the real security-headers middleware."""
+    """Stub routes under the real security-headers middleware. The search and content
+    stubs opt in as the real routes do; the catch-all opts in to nothing."""
     app = FastAPI()
+
+    @app.get("/api/search/", dependencies=[CACHE_AS_SEARCH])
+    async def search_stub():
+        return JSONResponse({"ok": True})
+
+    for path in ("/api/collectibles/", "/api/walkthroughs/", "/api/levels/{name}",
+                 "/api/collectibles/{name}", "/api/upgrades/{name}", "/api/cosmetics/{name}"):
+        @app.get(path, dependencies=[CACHE_AS_CONTENT])
+        async def content_stub():
+            return JSONResponse({"ok": True})
 
     @app.get("/{full_path:path}")
     async def ok(full_path: str):
@@ -123,19 +154,238 @@ async def test_purgeable_content_routes_keep_the_long_ttl(headers_client, path):
     assert cc["stale-while-revalidate"] == settings.SWR_TTL
 
 
-@pytest.mark.parametrize("path", [
-    "/api/progress", "/api/auth/refresh", "/api/comments/x/1",
-    "/api/health", "/api/notifications", "/api/users/me/stats",
-    "/api/admin/users",
-])
-async def test_no_store_allowlist_still_wins(headers_client, path):
-    cc = await _cc(headers_client, path)
-    assert cc == {"no-store": True}
-
-
 async def test_non_get_is_no_store(headers_client):
     cc = await _cc(headers_client, "/api/search/", method="post")
     assert cc == {"no-store": True}
+
+
+# ── which routes may be cached: each opts in on its own route ────────────────
+
+# Every router app/main.py mounts under the API prefix, in its order.
+ROUTERS = {
+    "health.router": health.router,
+    "collectibles.levels_router": collectibles.levels_router,
+    "collectibles.collectibles_router": collectibles.collectibles_router,
+    "collectibles.upgrades_router": collectibles.upgrades_router,
+    "collectibles.cosmetics_router": collectibles.cosmetics_router,
+    "walkthroughs.router": walkthroughs.router,
+    "auth.router": auth.router,
+    "users.router": users.router,
+    "comments.router": comments.router,
+    "progress.router": progress.router,
+    "search.router": search.router,
+    "notifications.router": notifications.router,
+    "admin.router": admin.router,
+}
+
+# What each /api GET route may be kept as, None for no-store. A new GET route fails
+# the table test until it is listed here.
+GET_ROUTE_POLICIES = {
+    "/api/health": None,
+    "/api/levels/{level_name}": CONTENT_CACHE,
+    "/api/collectibles/": CONTENT_CACHE,
+    "/api/collectibles/{type_name}": CONTENT_CACHE,
+    "/api/upgrades/{type_name}": CONTENT_CACHE,
+    "/api/cosmetics/{type_name}": CONTENT_CACHE,
+    "/api/walkthroughs/": CONTENT_CACHE,
+    "/api/walkthroughs/{walkthrough_type}": CONTENT_CACHE,
+    "/api/walkthroughs/{walkthrough_type}/{slug}": CONTENT_CACHE,
+    "/api/auth/google": None,
+    "/api/auth/google/callback": None,
+    "/api/auth/discord": None,
+    "/api/auth/discord/callback": None,
+    "/api/comments/{content_type}/{content_id}": None,
+    "/api/progress": None,
+    "/api/search/": SEARCH_CACHE,
+    "/api/notifications": None,
+    "/api/users/me/stats": None,
+    "/api/admin/users": None,
+}
+
+MAIN_PY = Path(__file__).resolve().parents[1] / "app" / "main.py"
+
+
+def _api_routes():
+    app = FastAPI()
+    for router in ROUTERS.values():
+        app.include_router(router, prefix=settings.API_PREFIX)
+    return [r for r in app.routes if isinstance(r, APIRoute)]
+
+
+def _route_policy(route):
+    """The policy a route's mark asks for, None when it has none or reads the signed-in user."""
+    marks = {CACHE_AS_CONTENT.dependency: CONTENT_CACHE, CACHE_AS_SEARCH.dependency: SEARCH_CACHE}
+    found = [marks[d.call] for d in route.dependant.dependencies if d.call in marks]
+    assert len(found) <= 1, f"{route.path} carries more than one mark"
+    return None if not found or reads_signed_in_user(route.dependant) else found[0]
+
+
+def test_the_routers_are_the_ones_main_mounts():
+    mounted = re.findall(r"^app\.include_router\(([\w.]+), prefix=settings\.API_PREFIX\)$", MAIN_PY.read_text(), re.M)
+    assert mounted == list(ROUTERS)
+
+
+def test_every_api_get_route_opts_in_as_listed():
+    got = {r.path: _route_policy(r) for r in _api_routes() if "GET" in r.methods}
+    assert got == GET_ROUTE_POLICIES
+
+
+# A stand-in for a signed-in reader; each user dependency is overridden to return it.
+READER = SimpleNamespace(id=1, role="admin")
+
+
+@pytest_asyncio.fixture
+async def marked_client():
+    """Stub routes behind the real ETag layer and security headers, in the production
+    order (security headers outermost), so a 304 is checked as well as a 200."""
+    app = FastAPI()
+
+    @app.get("/api/levels/{name}", dependencies=[CACHE_AS_CONTENT])
+    async def content(name: str):
+        return {"level": name}
+
+    @app.get("/api/search/", dependencies=[CACHE_AS_SEARCH])
+    async def found():
+        return {"results": []}
+
+    # Under a content path, and under no prefix the site knows; neither is marked.
+    @app.get("/api/levels/{name}/extra")
+    async def unmarked(name: str):
+        return {"extra": name}
+
+    @app.get("/api/brand-new")
+    async def brand_new():
+        return {"new": True}
+
+    # Marked, but each reads the signed-in user, under a content path.
+    @app.get("/api/levels/{name}/mine", dependencies=[CACHE_AS_CONTENT])
+    async def mine(name: str, user=Depends(get_current_user)):
+        return {"mine": name}
+
+    @app.get("/api/levels/{name}/maybe-mine", dependencies=[CACHE_AS_CONTENT])
+    async def maybe_mine(name: str, user=Depends(get_current_user_optional)):
+        return {"maybe": name}
+
+    @app.get("/api/levels/{name}/admin", dependencies=[CACHE_AS_CONTENT, Depends(require_role("admin"))])
+    async def admin_only(name: str):
+        return {"admin": name}
+
+    admin_router = APIRouter(prefix="/api/levels/staff", dependencies=[Depends(require_role("admin"))])
+
+    @admin_router.get("/list", dependencies=[CACHE_AS_CONTENT])
+    async def staff_list():
+        return {"staff": True}
+
+    app.include_router(admin_router)
+
+    # Marked, but failing: a 404 and a 308.
+    @app.get("/api/walkthroughs/gone", dependencies=[CACHE_AS_CONTENT])
+    async def gone():
+        raise HTTPException(status_code=404, detail="Not found")
+
+    @app.get("/api/walkthroughs/moved", dependencies=[CACHE_AS_CONTENT])
+    async def moved():
+        return RedirectResponse("/api/walkthroughs/", status_code=308)
+
+    app.dependency_overrides[get_current_user] = lambda: READER
+    app.dependency_overrides[get_current_user_optional] = lambda: READER
+    app.add_middleware(ETagMiddleware)
+    add_security_headers_middleware(app)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c
+
+
+async def _twice(client, path):
+    """The 200, then the 304 its ETag earns."""
+    first = await client.get(path)
+    assert first.status_code == 200 and "etag" in first.headers, path
+    again = await client.get(path, headers={"If-None-Match": first.headers["etag"]})
+    assert again.status_code == 304 and again.headers["etag"] == first.headers["etag"], path
+    return first, again
+
+
+@pytest.mark.parametrize("path", ["/api/levels/eidos-7/extra", "/api/brand-new"])
+async def test_a_get_route_nobody_marked_gets_no_store(marked_client, path):
+    for r in await _twice(marked_client, path):
+        assert r.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize("path", [
+    "/api/levels/eidos-7/mine", "/api/levels/eidos-7/maybe-mine",
+    "/api/levels/eidos-7/admin", "/api/levels/staff/list",
+])
+async def test_a_signed_in_route_under_a_content_path_gets_no_store_even_marked(marked_client, path):
+    for r in await _twice(marked_client, path):
+        assert r.headers["cache-control"] == "no-store"
+
+
+async def test_a_marked_route_keeps_its_header_on_a_304(marked_client):
+    for r in await _twice(marked_client, "/api/levels/eidos-7"):
+        assert _parse_cache_control(r.headers["cache-control"]) == {
+            "public": True, "max-age": 3600, "s-maxage": settings.CACHE_TTL,
+            "stale-while-revalidate": settings.SWR_TTL,
+        }
+    for r in await _twice(marked_client, "/api/search/"):
+        assert _parse_cache_control(r.headers["cache-control"]) == {
+            "public": True, "max-age": settings.SEARCH_CACHE_TTL, "s-maxage": settings.SEARCH_CACHE_TTL,
+        }
+
+
+@pytest.mark.parametrize("path,status", [("/api/walkthroughs/gone", 404), ("/api/walkthroughs/moved", 308)])
+async def test_a_marked_route_that_fails_gets_no_store(marked_client, path, status):
+    r = await marked_client.get(path, follow_redirects=False)
+    assert (r.status_code, r.headers["cache-control"]) == (status, "no-store")
+
+
+@pytest_asyncio.fixture
+async def content_routes_client(monkeypatch):
+    """The real content routers behind the ETag layer and security headers, each
+    route's Redis read a hit, so no database is reached. The hit comes back as a
+    response, so no response model applies to the stand-in body."""
+    async def hit(*args, **kwargs):
+        return JSONResponse({"cached": True})
+
+    for module in (collectibles, collectibles_service, walkthroughs):
+        monkeypatch.setattr(module, "get_cache", hit)
+
+    app = FastAPI()
+    setup_rate_limiter(app)
+    for name, router in ROUTERS.items():
+        if name.startswith(("collectibles.", "walkthroughs.")):
+            app.include_router(router, prefix=settings.API_PREFIX)
+
+    async def override_get_db():
+        yield AsyncMock()
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.add_middleware(ETagMiddleware)
+    add_security_headers_middleware(app)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c
+
+
+@pytest.mark.parametrize("path", [
+    "/api/levels/eidos-7", "/api/collectibles/", "/api/collectibles/documents",
+    "/api/upgrades/gear", "/api/cosmetics/glasses", "/api/walkthroughs/",
+    "/api/walkthroughs/main-story", "/api/walkthroughs/main-story/eve-protocol",
+])
+async def test_each_real_content_route_sends_the_content_header(content_routes_client, path):
+    for r in await _twice(content_routes_client, path):
+        assert _parse_cache_control(r.headers["cache-control"]) == {
+            "public": True, "max-age": 3600, "s-maxage": settings.CACHE_TTL,
+            "stale-while-revalidate": settings.SWR_TTL,
+        }
+
+
+def test_every_content_route_is_one_the_purge_reaches():
+    """A route may only advertise an s-maxage it can invalidate: every content route
+    sits under the purge's prefixes, and search under none of them."""
+    for route in _api_routes():
+        policy = _route_policy(route)
+        if policy == CONTENT_CACHE:
+            assert route.path.startswith(CACHED_PREFIXES), route.path
+        elif policy == SEARCH_CACHE:
+            assert not route.path.startswith(CACHED_PREFIXES), route.path
 
 
 # ── files at the root: no hash in their names, so never a year ───────────────

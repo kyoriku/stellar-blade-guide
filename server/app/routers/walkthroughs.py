@@ -11,6 +11,7 @@ from app.db.database import get_db, LIKE_ESCAPE, escape_like
 from app.models.walkthroughs import Walkthrough as WalkthroughModel
 from app.schemas.walkthroughs import Walkthrough as WalkthroughSchema, WalkthroughListItem
 from app.core.cache import get_cache, set_cache, walkthrough_cache_keys
+from app.core.http_cache import CACHE_AS_CONTENT
 from app.core.navigation import canonical_url_type, normalize_type as _normalize_type
 from app.core.security import limiter
 from app.core.segments import is_text_segment
@@ -44,7 +45,7 @@ def _serialize_full(w) -> dict:
     }
 
 
-@router.get("/", response_model=List[WalkthroughListItem])
+@router.get("/", response_model=List[WalkthroughListItem], dependencies=[CACHE_AS_CONTENT])
 @limiter.limit(settings.RATE_LIMIT_PER_MINUTE)
 async def get_all_walkthroughs(request: Request, db: AsyncSession = Depends(get_db)):
     """Get all walkthroughs (summary view)."""
@@ -69,7 +70,7 @@ async def get_all_walkthroughs(request: Request, db: AsyncSession = Depends(get_
     return response
 
 
-@router.get("/{walkthrough_type}", response_model=List[WalkthroughListItem])
+@router.get("/{walkthrough_type}", response_model=List[WalkthroughListItem], dependencies=[CACHE_AS_CONTENT])
 @limiter.limit(settings.RATE_LIMIT_PER_MINUTE)
 async def get_walkthroughs_by_type(walkthrough_type: str, request: Request, db: AsyncSession = Depends(get_db)):
     """Get walkthroughs by type (main-story, side-quests, etc.)."""
@@ -152,7 +153,7 @@ async def lookup_walkthrough(db: AsyncSession, normalized_type: str, slug: str):
     return walkthrough
 
 
-@router.get("/{walkthrough_type}/{slug}", response_model=WalkthroughSchema)
+@router.get("/{walkthrough_type}/{slug}", response_model=WalkthroughSchema, dependencies=[CACHE_AS_CONTENT])
 @limiter.limit(settings.RATE_LIMIT_PER_MINUTE)
 async def get_walkthrough_by_slug(
     walkthrough_type: str,

@@ -10,6 +10,7 @@ from app.db.database import get_db
 from app.models.collectibles import Location, Collectible
 from app.schemas.collectibles import CollectibleWithLocationResponse
 from app.core.cache import get_cache, set_cache, cache_slug
+from app.core.http_cache import CACHE_AS_CONTENT
 from app.core.security import limiter
 from app.config.settings import settings
 from app.services.collectibles import (
@@ -26,7 +27,7 @@ cosmetics_router = APIRouter(prefix="/cosmetics", tags=["cosmetics"])
 levels_router = APIRouter(prefix="/levels", tags=["levels"])
 
 
-@levels_router.get("/{level_name}")
+@levels_router.get("/{level_name}", dependencies=[CACHE_AS_CONTENT])
 @limiter.limit(settings.RATE_LIMIT_PER_MINUTE)
 async def get_collectibles_by_level(level_name: str, request: Request, db: AsyncSession = Depends(get_db)):
     """Get all collectibles for a level, grouped by location."""
@@ -66,7 +67,7 @@ async def get_collectibles_by_level(level_name: str, request: Request, db: Async
     return response
 
 
-@collectibles_router.get("/", response_model=List[CollectibleWithLocationResponse])
+@collectibles_router.get("/", response_model=List[CollectibleWithLocationResponse], dependencies=[CACHE_AS_CONTENT])
 @limiter.limit(settings.RATE_LIMIT_PER_MINUTE)
 async def get_all_collectibles(request: Request, db: AsyncSession = Depends(get_db)):
     """Get all collectibles with level and location info."""
@@ -100,21 +101,21 @@ async def get_all_collectibles(request: Request, db: AsyncSession = Depends(get_
     return response
 
 
-@collectibles_router.get("/{type_name}")
+@collectibles_router.get("/{type_name}", dependencies=[CACHE_AS_CONTENT])
 @limiter.limit(settings.RATE_LIMIT_PER_MINUTE)
 async def get_collectibles_by_type(type_name: str, request: Request, db: AsyncSession = Depends(get_db)):
     """Get collectibles by type (collectibles category only)."""
     return await _get_items_by_type(type_name, "collectibles", request, db)
 
 
-@upgrades_router.get("/{type_name}")
+@upgrades_router.get("/{type_name}", dependencies=[CACHE_AS_CONTENT])
 @limiter.limit(settings.RATE_LIMIT_PER_MINUTE)
 async def get_upgrades_by_type(type_name: str, request: Request, db: AsyncSession = Depends(get_db)):
     """Get upgrades by type."""
     return await _get_items_by_type(type_name, "upgrades", request, db)
 
 
-@cosmetics_router.get("/{type_name}")
+@cosmetics_router.get("/{type_name}", dependencies=[CACHE_AS_CONTENT])
 @limiter.limit(settings.RATE_LIMIT_PER_MINUTE)
 async def get_cosmetics_by_type(type_name: str, request: Request, db: AsyncSession = Depends(get_db)):
     """Get cosmetics by type."""
