@@ -740,3 +740,75 @@ test.describe('keys an input method is using', () => {
     });
   }
 });
+
+// Enter with Ctrl, Shift or Cmd gives the highlighted row's link the click those keys would, for
+// the browser to open as it chooses (a new tab or window), with target="_blank" for that one click,
+// since WebKit drops the keys from a script's click. This tab stays, and so does the search, with
+// its text and focus in the box. A last listener sees the click as the browser would, then cancels
+// it, so no tab opens.
+test.describe('Enter with a modifier', () => {
+  async function watchClicks(page: Page) {
+    await page.evaluate(() => {
+      const w = window as unknown as { clicks: object[] };
+      w.clicks = [];
+      addEventListener('click', e => {
+        const a = (e.target as Element).closest('a');
+        w.clicks.push({
+          href: a?.getAttribute('href'), target: a?.getAttribute('target'), prevented: e.defaultPrevented,
+          ctrl: e.ctrlKey, shift: e.shiftKey, meta: e.metaKey, alt: e.altKey,
+        });
+        e.preventDefault();
+      });
+    });
+    return () => page.evaluate(() => (window as unknown as { clicks: object[] }).clicks);
+  }
+
+  const cases = [
+    ['Ctrl', 'Control+Enter', { ctrl: true, shift: false, meta: false, alt: false }],
+    ['Shift', 'Shift+Enter', { ctrl: false, shift: true, meta: false, alt: false }],
+    ['Ctrl+Shift', 'Control+Shift+Enter', { ctrl: true, shift: true, meta: false, alt: false }],
+  ] as const;
+
+  test.describe('in the bar', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    for (const [name, key, keys] of cases) {
+      test(`${name}+Enter clicks the highlighted row with ${name} held, for a new tab, and leaves the search as it was`, async ({ page }) => {
+        await stubSearch(page, rows(3));
+        await page.goto('/privacy');
+        await openDesktop(page);
+        await box(page).fill('e2e');
+        await expect(row(page, 1)).toHaveClass(HIGHLIGHT);
+        await page.keyboard.press('ArrowDown');
+        await expect(row(page, 2)).toHaveClass(HIGHLIGHT);
+        const clicks = await watchClicks(page);
+        await page.keyboard.press(key);
+        await expect.poll(clicks).toEqual([{ href: '/levels/xion#e2e-row-2', target: '_blank', prevented: false, ...keys }]);
+        expect(page.url(), 'this tab stays').toMatch(/\/privacy$/);
+        await expect(box(page)).toHaveValue('e2e');
+        await expect(box(page)).toBeFocused();
+        await expect(row(page, 2)).toHaveClass(HIGHLIGHT);
+        await expect(row(page, 2)).not.toHaveAttribute('target');
+      });
+    }
+  });
+
+  test.describe('in the phone menu, at a tablet width', () => {
+    test.use({ viewport: { width: 820, height: 1180 } });
+
+    test('Cmd+Enter clicks the first row with Cmd held, for a new tab, and leaves the menu as it was', async ({ page }) => {
+      await stubSearch(page, rows(3));
+      await page.goto('/privacy');
+      await openPhone(page);
+      await phoneBox(page).fill('e2e');
+      await expect(phoneRow(page, 1)).toHaveClass(HIGHLIGHT);
+      const clicks = await watchClicks(page);
+      await page.keyboard.press('Meta+Enter');
+      await expect.poll(clicks).toEqual([{ href: '/levels/xion#e2e-row-1', target: '_blank', prevented: false, ctrl: false, shift: false, meta: true, alt: false }]);
+      expect(page.url(), 'this tab stays').toMatch(/\/privacy$/);
+      await expect(phoneBox(page)).toHaveValue('e2e');
+      await expect(phoneBox(page)).toBeFocused();
+      await expect(menuButton(page)).toHaveAttribute('aria-expanded', 'true');
+    });
+  });
+});

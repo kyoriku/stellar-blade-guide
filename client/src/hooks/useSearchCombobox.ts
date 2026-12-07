@@ -91,6 +91,21 @@ export function useSearchCombobox({ query, search, open, scrollerRef, warmFirst,
       e.preventDefault()
       const index = e.key === 'ArrowDown' ? Math.min(activeIndex + 1, rows.length - 1) : Math.max(activeIndex - 1, -1)
       setMoved({ query, rows, index })
+    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) {
+      // Prevented, so the form isn't submitted as well. The browser opens a modified click as it
+      // chooses (a new tab, a window, a download), so the row's link gets one with the same keys.
+      e.preventDefault()
+      const link = document.getElementById(optionId(listboxId, activeIndex))
+      if (!link) return
+      // WebKit drops the keys from a script's click, so with Ctrl, Cmd or Shift the link opens in a
+      // new tab there; target is set for this one click.
+      const newTab = e.ctrlKey || e.metaKey || e.shiftKey
+      if (newTab) link.setAttribute('target', '_blank')
+      link.dispatchEvent(new MouseEvent('click', {
+        bubbles: true, cancelable: true, view: window, button: 0,
+        ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey,
+      }))
+      if (newTab) link.removeAttribute('target')
     }
     // A plain Enter submits the form (onSubmit). Its keydown is never prevented, or no submit follows.
   }
