@@ -4,6 +4,7 @@ import { parsePath, useLocation, useNavigate } from 'react-router-dom'
 import type { SearchResponse } from '../services/api'
 import { errorMessage } from '../services/api'
 import { inPlace, isOpenAddress } from '../utils/openAddress'
+import { scrollIntoBox } from '../utils/scrollIntoBox'
 import { setTo } from '../utils/setTo'
 
 type Result = SearchResponse['results'][number]
@@ -55,12 +56,7 @@ export function useSearchCombobox({ query, search, open, scrollerRef, warmFirst,
   useLayoutEffect(() => {
     const scroller = scrollerRef.current
     const row = activeIndex >= 0 ? scroller?.querySelector('[data-active]') : null
-    if (!scroller || !row) return
-    const top = scroller.getBoundingClientRect().top + scroller.clientTop
-    const bottom = top + scroller.clientHeight
-    const rect = row.getBoundingClientRect()
-    if (rect.top < top) scroller.scrollTop -= top - rect.top
-    else if (rect.bottom > bottom) scroller.scrollTop += rect.bottom - bottom
+    if (scroller && row) scrollIntoBox(scroller, row)
   }, [activeIndex, rows, scrollerRef])
 
   // What a list says once it has stayed put: its count, or why there's none. A list typing passes

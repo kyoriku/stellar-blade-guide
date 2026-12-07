@@ -616,8 +616,7 @@ test.describe('desktop nav menus by touch', () => {
   test('a tap elsewhere closes an open menu, even where a tap leaves the arrow unfocused', async ({ page }) => {
     const { arrow } = await levelsMenu(page);
     // iOS Safari doesn't focus a tapped button, so focus never leaves the menu there.
-    await arrow.evaluate(el => el.addEventListener('mousedown', e => e.preventDefault()));
-    await arrow.tap();
+    await tapAsSafari(arrow);
     await expect(arrow).toHaveAttribute('aria-expanded', 'true');
     await expect(arrow).not.toBeFocused();
     // The heading's far end: the open menu covers its middle.

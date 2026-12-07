@@ -122,6 +122,46 @@ test.describe('the ring', () => {
   });
 });
 
+// From the desktop layout up the bar keeps 3px each side, so where the container meets the window's
+// edges, just above each breakpoint, the logo's ring and the last control's stay whole: a ring
+// reaches 3px past its control. Above that the bar sits where it always has.
+test.describe("the navbar's edges", () => {
+  // Where the logo sits from the window's left edge, and the bar's last control from its right.
+  const edges = (page: Page) => page.evaluate(() => {
+    const nav = document.querySelector('nav')!;
+    const controls = [...nav.querySelectorAll<HTMLElement>('a[href], button')]
+      .filter(el => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+    return {
+      logo: nav.querySelector('a[href="/"]')!.getBoundingClientRect().left,
+      last: document.documentElement.clientWidth - Math.max(...controls.map(el => el.getBoundingClientRect().right)),
+    };
+  });
+
+  for (const who of ['signed out', 'signed in'] as const) {
+    test(`${who}, the logo's ring and the last control's stay inside the window just above each breakpoint`, async ({ page }) => {
+      const account = who === 'signed in' ? await signedIn(page, 'ringedge') : null;
+      try {
+        await open(page, '/privacy');
+        if (account) await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
+        for (const bp of [1024, 1280, 1536]) {
+          for (let width = bp; width < bp + 6; width++) {
+            await page.setViewportSize({ width, height: 900 });
+            const at = await edges(page);
+            expect(at.logo, `the logo at ${width}`).toBeGreaterThanOrEqual(3);
+            expect(at.last, `the last control at ${width}`).toBeGreaterThanOrEqual(3);
+          }
+          for (const width of [bp + 6, bp + 100]) {
+            await page.setViewportSize({ width, height: 900 });
+            expect((await edges(page)).logo, `the logo at ${width}, centred as before`).toBe((width - bp) / 2);
+          }
+        }
+      } finally {
+        if (account) await apiDeleteUser(page, account.user, account.ip);
+      }
+    });
+  }
+});
+
 test.describe('the headings a link lands on', () => {
   test('draw no ring, and forced colours still outline them', async ({ page }) => {
     await open(page, LEVEL);
