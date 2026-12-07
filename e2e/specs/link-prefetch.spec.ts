@@ -160,7 +160,8 @@ test.describe('the warm a link with an anchor gives', () => {
 // A search result the keyboard rests on warms as a hovered one does: the bar's arrow keys, or Tab
 // in the phone menu, whose field takes no arrow keys. It waits until the keyboard has rested on
 // the result a moment, so held keys warm only the result they stop on. The page's clock holds
-// that wait, so a test can pass one result and rest on the next.
+// that wait, so a test can pass one result and rest on the next. The bar's first row, highlighted
+// as its list shows, warms only once the list has stayed put, which the arrow keys come before.
 const KEYBOARD_RESULTS = {
   query: 'e2e',
   total: 2,
@@ -190,11 +191,18 @@ test.describe('the warm a search result gives from the keyboard', () => {
     const seen = await openWithLinks(page, '');
     await page.mouse.move(5, 700);
     await page.keyboard.press('Control+k');
+    // Held from before the list lands, so the first row's own warm can't come first.
+    await page.clock.pauseAt(Date.now() + 1000);
     await page.getByPlaceholder('Search…').fill('e2e');
     const rows = page.locator('.animate-drop-in a');
-    await holdOnResults(page, rows);
+    await page.clock.runFor(300);
+    await expect.poll(async () => { await page.clock.runFor(1); return rows.count(); }).toBe(2);
+    await expect(rows.nth(0)).toHaveAttribute('data-active', 'true');
     await expectWarms(page, seen, 'the Xion result', xion, async () => {
       await page.keyboard.press('ArrowDown');
+      await expect(rows.nth(1)).toHaveAttribute('data-active', 'true');
+      await page.clock.runFor(100);
+      await page.keyboard.press('ArrowUp');
       await expect(rows.nth(0)).toHaveAttribute('data-active', 'true');
       await page.clock.runFor(100);
       await page.keyboard.press('ArrowDown');

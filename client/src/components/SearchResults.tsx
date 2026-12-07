@@ -20,6 +20,11 @@ interface SearchResultsProps {
    */
   onResultClick: (stay: boolean, byPointer?: boolean) => void
   activeIndex?: number
+  /**
+   * What warms the highlighted row: the arrow keys' rest ('key'), its list having stayed put
+   * ('list'), or nothing yet, as for the first row of a list still being typed past.
+   */
+  warmBy: 'key' | 'list' | null
 }
 
 const KIND_ICONS = {
@@ -64,6 +69,7 @@ export function SearchResults({
   error,
   onResultClick,
   activeIndex = -1,
+  warmBy,
 }: SearchResultsProps) {
   const { prefetchCollectiblesByType, prefetchWalkthroughBySlug, prefetchWalkthroughsByType, prefetchLevel } = usePrefetch()
   const navigate = useNavigate()
@@ -97,19 +103,21 @@ export function SearchResults({
       void prefetchLevel(target.levelSlug)
   }
 
-  // The result the keyboard is on: the one focus is in, or else the arrow keys' highlight.
+  // The result the keyboard is on: the one focus is in, or else the highlight, once it warms.
   const [focused, setFocused] = useState<Result | null>(null)
-  const highlighted = !isLoading && activeIndex >= 0 ? data?.results[activeIndex] : undefined
+  const highlighted = warmBy && !isLoading && activeIndex >= 0 ? data?.results[activeIndex] : undefined
   const resting = focused ?? highlighted
+  // A list that has stayed put has rested already.
+  const delay = !focused && warmBy === 'list' ? 0 : SETTLE_MS
   // The latest warm, for the effect below, which runs only when that result changes.
   const warmRef = useRef(warm)
   useEffect(() => { warmRef.current = warm })
   // Warms the result the keyboard rests on, as a hover does; held keys warm only where they stop.
   useEffect(() => {
     if (!resting) return
-    const id = setTimeout(() => warmRef.current(resting), SETTLE_MS)
+    const id = setTimeout(() => warmRef.current(resting), delay)
     return () => clearTimeout(id)
-  }, [resting])
+  }, [resting, delay])
 
   // Trimmed, like the search itself (useSearch): "x " is one character, not two.
   if (query.trim().length < 2) {
@@ -177,7 +185,7 @@ export function SearchResults({
             // Never Link's own test, which would replace a card picked again after Contents or
             // Back to top moved away.
             replace={false}
-            // The row the arrow keys have reached, which the panel keeps in view.
+            // The highlighted row, which the panel keeps in view.
             data-active={isActive || undefined}
             onClick={e => handleClick(e, result.navigation_url)}
             onMouseEnter={() => warm(result)}

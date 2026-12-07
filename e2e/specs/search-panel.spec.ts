@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { defaultFontSize } from '../helpers/font';
 
@@ -33,6 +33,37 @@ const HIGHLIGHT = /bg-gray-800\/70/;
 async function openDesktop(page: Page) {
   await searchButton(page).click();
   await expect(box(page)).toBeFocused();
+}
+
+const drawer = (page: Page) => page.locator('#mobile-menu');
+const phoneBox = (page: Page) => drawer(page).locator('input[name="text"]');
+const menuButton = (page: Page) => page.getByRole('button', { name: 'Toggle menu', exact: true });
+const phoneRow = (page: Page, n: number) =>
+  drawer(page).locator('a').filter({ has: page.getByText(`Row ${n}`, { exact: true }) });
+
+async function openPhone(page: Page) {
+  await menuButton(page).click();
+  await expect(menuButton(page)).toHaveAttribute('aria-expanded', 'true');
+}
+
+// React runs a render's effects in a task of its own, off the page's clock: two hops of a message
+// channel come after it.
+const flush = (page: Page) => page.evaluate(() => new Promise<void>(done => {
+  const hop = (then: () => void) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => then();
+    channel.port2.postMessage(0);
+  };
+  hop(() => hop(done));
+}));
+
+// With the page's clock held: the 300 ms debounce, then a millisecond at a time until `first`
+// shows, so the list lands at a known time.
+async function land(page: Page, first: Locator) {
+  await flush(page);
+  await page.clock.runFor(300);
+  await expect.poll(async () => { await page.clock.runFor(1); return first.isVisible(); }).toBe(true);
+  await flush(page);
 }
 
 test.beforeEach(async ({ context }) => {
@@ -241,6 +272,198 @@ test.describe('the tap that opens the search', () => {
       await searchButton(page).tap();
       await expect(box(page)).toBeFocused();
       expect(await seen()).toEqual(['input:Search…']);
+    });
+  });
+});
+
+// A new list shows its first row highlighted, so Enter opens it, in the bar's search and the
+// phone menu's; Up from the first row leaves none highlighted, and Enter then does nothing: no
+// page opens, the page doesn't reload, and the box keeps its text. Enter goes through each box's
+// form, whose buttons are plain buttons, so Enter never presses Clear search.
+test.describe('the first row and Enter', () => {
+  const marked = (page: Page) => page.evaluate(() => (window as unknown as { e2eMark?: boolean }).e2eMark === true);
+  const mark = (page: Page) => page.evaluate(() => { (window as unknown as { e2eMark: boolean }).e2eMark = true; });
+
+  test.describe('in the bar', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test('a new list shows its first row highlighted, and Enter opens it', async ({ page }) => {
+      await stubSearch(page, rows(3));
+      await page.goto('/privacy');
+      await openDesktop(page);
+      await box(page).fill('e2e');
+      await expect(row(page, 1)).toHaveClass(HIGHLIGHT);
+      await expect(row(page, 2)).not.toHaveClass(HIGHLIGHT);
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(/\/levels\/xion#e2e-row-1$/);
+      await expect(box(page)).toHaveCount(0);
+    });
+
+    test('Up from the first row leaves none highlighted, and Enter then does nothing', async ({ page }) => {
+      await stubSearch(page, rows(3));
+      await page.goto('/privacy');
+      await mark(page);
+      await openDesktop(page);
+      await box(page).fill('e2e');
+      await expect(row(page, 1)).toHaveClass(HIGHLIGHT);
+      await page.keyboard.press('ArrowUp');
+      await expect(panel(page).locator('a[data-active]')).toHaveCount(0);
+      await page.keyboard.press('Enter');
+      await flush(page);
+      await expect(box(page)).toHaveValue('e2e');
+      await expect(box(page)).toBeFocused();
+      expect(await marked(page), 'the page did not reload').toBe(true);
+      expect(page.url(), 'nothing opened').toMatch(/\/privacy$/);
+    });
+  });
+
+  test.describe('in the phone menu', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test('a new list shows its first row highlighted, and Enter opens it', async ({ page }) => {
+      await stubSearch(page, rows(3));
+      await page.goto('/privacy');
+      await openPhone(page);
+      await phoneBox(page).fill('e2e');
+      await expect(phoneRow(page, 1)).toHaveClass(HIGHLIGHT);
+      await expect(phoneRow(page, 2)).not.toHaveClass(HIGHLIGHT);
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(/\/levels\/xion#e2e-row-1$/);
+      await expect(menuButton(page)).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    test('Up from the first row leaves none highlighted, and Enter then does nothing', async ({ page }) => {
+      await stubSearch(page, rows(3));
+      await page.goto('/privacy');
+      await mark(page);
+      await openPhone(page);
+      await phoneBox(page).fill('e2e');
+      await expect(phoneRow(page, 1)).toHaveClass(HIGHLIGHT);
+      await page.keyboard.press('ArrowUp');
+      await expect(drawer(page).locator('a[data-active]')).toHaveCount(0);
+      await page.keyboard.press('Enter');
+      await flush(page);
+      await expect(phoneBox(page)).toHaveValue('e2e');
+      await expect(phoneBox(page)).toBeFocused();
+      await expect(menuButton(page)).toHaveAttribute('aria-expanded', 'true');
+      expect(await marked(page), 'the page did not reload').toBe(true);
+      expect(page.url(), 'nothing opened').toMatch(/\/privacy$/);
+    });
+  });
+
+  test.describe('both boxes', () => {
+    for (const [where, viewport, open, input] of [
+      ['the bar', { width: 1280, height: 800 }, openDesktop, box],
+      ['the phone menu', { width: 390, height: 844 }, openPhone, phoneBox],
+    ] as const) {
+      test(`the box in ${where} asks for a Search key and no corrections, in a form of plain buttons`, async ({ page }) => {
+        await page.setViewportSize(viewport);
+        await stubSearch(page, rows(3));
+        await page.goto('/privacy');
+        await open(page);
+        await input(page).fill('e2e');
+        await expect(input(page)).toHaveAttribute('enterkeyhint', 'search');
+        await expect(input(page)).toHaveAttribute('autocomplete', 'off');
+        await expect(input(page)).toHaveAttribute('autocorrect', 'off');
+        await expect(input(page)).toHaveAttribute('spellcheck', 'false');
+        expect(await input(page).evaluate((el: HTMLInputElement) => ({
+          form: !!el.form,
+          buttons: el.form?.querySelectorAll('button').length ?? 0,
+          plain: el.form?.querySelectorAll('button[type="button"]').length ?? 0,
+        })), 'in a form whose one button is a plain button').toEqual({ form: true, buttons: 1, plain: 1 });
+      });
+    }
+  });
+});
+
+// Enter waits for the list it would open: while the next list is still to come (typed over, the
+// debounce held on the page's clock), it opens nothing and the search stays open. The new list
+// then shows its first row highlighted, and still nothing has opened.
+test.describe('Enter while the next list is pending', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('opens nothing, and the new list shows its first row highlighted', async ({ page }) => {
+    await stubSearch(page, rows(3));
+    await page.clock.install();
+    await page.goto('/privacy');
+    await openDesktop(page);
+    await box(page).fill('e2e');
+    await expect(row(page, 1)).toHaveClass(HIGHLIGHT);
+    await page.clock.pauseAt(Date.now() + 1000);
+    await page.keyboard.type('x');
+    await page.keyboard.press('Enter');
+    await flush(page);
+    expect(page.url(), 'nothing opened').toMatch(/\/privacy$/);
+    await expect(box(page)).toHaveValue('e2ex');
+    await land(page, row(page, 1));
+    await expect(row(page, 1)).toHaveClass(HIGHLIGHT);
+    expect(page.url(), 'still nothing opened').toMatch(/\/privacy$/);
+    await expect(box(page)).toBeFocused();
+  });
+});
+
+// The bar's first row warms as a hover would once its list has stayed put 600 ms, so Enter opens
+// a page already on its way; a list typed past warms nothing. The phone menu's warms nothing by
+// itself. Each warm asks for the level's data, which nothing else on the page does.
+test.describe("the first row's warm", () => {
+  const RESULTS: Result[] = [
+    { kind: 'level', title: 'Xion', url: '/levels/xion' },
+    { kind: 'level', title: 'Eidos 7', url: '/levels/eidos-7' },
+  ];
+
+  async function record(page: Page) {
+    const asked: string[] = [];
+    page.on('request', request => {
+      const { pathname } = new URL(request.url());
+      if (pathname.startsWith('/api/levels/')) asked.push(pathname);
+    });
+    await page.route('https://img.stellarbladeguide.com/**', route => route.abort());
+    return asked;
+  }
+
+  test.describe('in the bar', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test('comes 600 ms after its list lands, and a list typed past warms nothing', async ({ page }) => {
+      await stubSearch(page, RESULTS);
+      const asked = await record(page);
+      await page.clock.install();
+      await page.goto('/privacy');
+      await page.mouse.move(5, 700);
+      await openDesktop(page);
+      await page.clock.pauseAt(Date.now() + 1000);
+      await box(page).fill('e2e');
+      const xion = panel(page).locator('a').filter({ has: page.getByText('Xion', { exact: true }) });
+      await land(page, xion);
+      await page.clock.runFor(300);
+      await page.keyboard.type('x');
+      await land(page, xion);
+      await page.clock.runFor(599);
+      await flush(page);
+      expect(asked, 'nothing warmed 599 ms after the list landed, nor for the list typed past').toEqual([]);
+      await expect.poll(async () => { await page.clock.runFor(1); return asked; }).toEqual(['/api/levels/xion']);
+    });
+  });
+
+  test.describe('in the phone menu', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test('never comes by itself', async ({ page }) => {
+      await stubSearch(page, RESULTS);
+      const asked = await record(page);
+      await page.clock.install();
+      await page.goto('/privacy');
+      await openPhone(page);
+      await page.clock.pauseAt(Date.now() + 1000);
+      await phoneBox(page).fill('e2e');
+      await land(page, drawer(page).locator('a').filter({ has: page.getByText('Xion', { exact: true }) }));
+      for (let i = 0; i < 4; i++) {
+        await page.clock.runFor(500);
+        await flush(page);
+      }
+      await page.clock.runFor(1);
+      await flush(page);
+      expect(asked, 'nothing warmed by 2 s').toEqual([]);
     });
   });
 });

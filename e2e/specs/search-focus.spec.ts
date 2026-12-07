@@ -987,7 +987,9 @@ test.describe('the highlighted result, desktop', () => {
     await box(page).fill('e2e');
     await expect(row(page, 15)).toBeAttached();
     expect((await placeOf(page, 10)).bottom, 'the 10th row starts out of view').toBeGreaterThan(0);
-    for (let n = 1; n <= 10; n++) {
+    // The first row shows highlighted, so the first Down goes to the second.
+    await expect(row(page, 1)).toHaveClass(/bg-gray-800\/70/);
+    for (let n = 2; n <= 10; n++) {
       await page.keyboard.press('ArrowDown');
       await expect(row(page, n)).toHaveClass(/bg-gray-800\/70/);
       const { top, bottom } = await placeOf(page, n);

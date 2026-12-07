@@ -1,12 +1,11 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 import type { RefObject } from 'react'
 import { flushSync } from 'react-dom'
-import { parsePath, useLocation, useNavigate } from 'react-router-dom'
 import { Search, X } from 'lucide-react'
 import { useSearch } from '../hooks/useSearch'
+import { useSearchCombobox } from '../hooks/useSearchCombobox'
 import { DESKTOP_LAYOUT } from '../constants/layout'
 import { focusLeftNowhere } from '../utils/focus'
-import { inPlace, isOpenAddress } from '../utils/openAddress'
 import { SearchResults } from './SearchResults'
 
 interface SearchTriggerProps {
@@ -40,7 +39,6 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
   const [isExpanded, setIsExpanded] = useState(false)
   const [inputWidth, setInputWidth] = useState(INPUT_WIDTH)
   const [query, setQuery] = useState('')
-  const [activeIndex, setActiveIndex] = useState(-1)
   const inputRef = useRef<HTMLInputElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -59,8 +57,6 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
   // commit rather than during render, so a render React sets aside never reaches it.
   const onExpandRef = useRef(onExpand)
   useEffect(() => { onExpandRef.current = onExpand })
-  const navigate = useNavigate()
-  const location = useLocation()
   // isPending, as on mobile: TanStack's isLoading is false while the query is still
   // debouncing (disabled), which flashed "No results" on the second character.
   const { data, isPending, isError, error } = useSearch(query)
@@ -93,32 +89,24 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
     return () => window.removeEventListener('resize', measure)
   }, [isExpanded, avoidRef])
 
-  // Reset activeIndex when query changes
-  useEffect(() => {
-    setActiveIndex(-1)
-  }, [query])
-
-  // A keyboard move brings the highlighted result whole into view, scrolling the panel the least
-  // it can and never the page.
-  useLayoutEffect(() => {
-    const panel = panelRef.current
-    const row = activeIndex >= 0 ? panel?.querySelector('[data-active]') : null
-    if (!panel || !row) return
-    const top = panel.getBoundingClientRect().top + panel.clientTop
-    const bottom = top + panel.clientHeight
-    const rect = row.getBoundingClientRect()
-    if (rect.top < top) panel.scrollTop -= top - rect.top
-    else if (rect.bottom > bottom) panel.scrollTop += rect.bottom - bottom
-  }, [activeIndex])
-
   // Every way the search closes. One that takes the reader nowhere gives focus back.
   const close = useCallback((giveFocusBack: boolean, byPointer = false) => {
     returnFocus.current = giveFocusBack
     quietReturn.current = byPointer
     setIsExpanded(false)
     setQuery('')
-    setActiveIndex(-1)
   }, [])
+
+  // The arrow keys, the highlighted row and Enter. The page you're on, with no card or section to
+  // land on, moves nothing, so focus goes back.
+  const combobox = useSearchCombobox({
+    query,
+    search: { data, isPending, isError, error },
+    open: isExpanded,
+    scrollerRef: panelRef,
+    warmFirst: true,
+    onPick: close,
+  })
 
   // The Search button only mounts once the search has closed, and by now React has put back
   // what focus it could, so this sticks. Focus someone moved on meanwhile stays where it is.
@@ -236,31 +224,6 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
     return () => document.removeEventListener('mousedown', handler)
   }, [isExpanded, close])
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    // Rows the panel is hiding behind its skeleton can't be selected or opened.
-    const results = isPending ? [] : (data?.results ?? [])
-    const count = results.length
-    if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      setActiveIndex(i => Math.min(i + 1, count - 1))
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      setActiveIndex(i => Math.max(i - 1, -1))
-    } else if (e.key === 'Enter') {
-      if (activeIndex >= 0 && results[activeIndex]) {
-        // Its keypress would press the Search button once that takes focus, and reopen the search.
-        e.preventDefault()
-        // The address already open replaces its entry, so Back still leaves the page.
-        const url = results[activeIndex].navigation_url
-        const open = isOpenAddress(url, location)
-        void navigate(open ? inPlace(url) : url, { replace: open })
-        // The page you're on, with no card or section to land on: nothing moves, so focus
-        // goes back.
-        close(open && !parsePath(url).hash)
-      }
-    }
-  }
-
   if (!isExpanded) {
     return (
       <button
@@ -278,18 +241,19 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
     <div ref={containerRef} className="hidden lg:block relative">
       <div className="w-9 h-10" aria-hidden="true" />
       <div className="absolute right-0 top-1/2 -translate-y-1/2 z-50" style={{ width: inputWidth }}>
-        <div className="relative">
+        <form className="relative" {...combobox.formProps}>
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={e => setQuery(e.target.value)}
-            onKeyDown={handleKeyDown}
+            {...combobox.inputProps}
             placeholder="Search…"
             className="w-full pl-9 pr-8 py-1.5 bg-secondary border border-gray-600 rounded-lg text-sm text-gray-200 placeholder-gray-400 focus:outline-hidden focus:ring-1 focus:ring-gray-500 focus:border-gray-500 transition-colors"
           />
           <button
+            type="button"
             // A press keeps focus in the box, in every engine.
             onMouseDown={e => e.preventDefault()}
             onClick={e => {
@@ -306,7 +270,7 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
           >
             <X className="w-4 h-4" />
           </button>
-        </div>
+        </form>
       </div>
       <div ref={panelRef} className="animate-drop-in absolute right-0 mt-2 w-88 bg-nav backdrop-blur-xl rounded-xl shadow-2xl border border-gray-700 z-50 overflow-hidden max-h-[min(24rem,calc(100dvh-var(--nav-height)-0.5rem))] overflow-y-auto custom-scrollbar">
         <SearchResults
@@ -316,7 +280,8 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
           isError={isError}
           error={error}
           onResultClick={close}
-          activeIndex={activeIndex}
+          activeIndex={combobox.activeIndex}
+          warmBy={combobox.warmBy}
         />
       </div>
     </div>
