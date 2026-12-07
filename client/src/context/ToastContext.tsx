@@ -21,7 +21,8 @@ import { pressedByPointer } from '../utils/pointerPress'
 
 interface ToastAction {
   label: string
-  onClick: () => void
+  // byPointer: a mouse, pen or finger pressed it, not a key or a screen reader.
+  onClick: (byPointer: boolean) => void
 }
 
 interface Toast {
@@ -155,7 +156,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                       {' '}
                       <button
                         type="button"
-                        onClick={() => { t.action!.onClick(); dismiss(t.id) }}
+                        onClick={e => { t.action!.onClick(pressedByPointer(e)); dismiss(t.id) }}
                         className="text-cyan-400 underline decoration-cyan-400/50 underline-offset-2 hover:decoration-cyan-400 cursor-pointer"
                       >
                         {t.action.label}

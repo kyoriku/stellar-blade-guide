@@ -33,9 +33,10 @@ export function useHandClearTip(scope: string | null, label: string) {
         // and BulkProgressSection spends it, so a reload doesn't arrive again. From
         // an open Progress page it replaces the entry, so Back still leaves the page;
         // the path is read at the press, since this closure belongs to the page that
-        // showed the tip.
-        onClick: () => void navigate('/progress', {
-          state: { manageProgress: scope },
+        // showed the tip. `ring`: pressed by a key or a screen reader, so the card's toggle
+        // takes focus with the ring.
+        onClick: byPointer => void navigate('/progress', {
+          state: { manageProgress: scope, ring: !byPointer },
           replace: window.location.pathname === '/progress',
         }),
       },

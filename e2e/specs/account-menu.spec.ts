@@ -4,6 +4,7 @@ import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type 
 import { ADMIN_COPY } from '../../client/src/constants/adminCopy';
 import { expectBusyPattern } from '../helpers/busy';
 import { pressAsSafari } from '../helpers/safari';
+import { ACTIVATIONS, ringOn } from '../helpers/activation';
 
 // The navbar's account menu (desktop) runs on the WAI-ARIA menu button pattern, as the
 // admin page's row menus do (client/src/hooks/useMenuButton.ts): the button opens it
@@ -187,6 +188,29 @@ async function recordLandings(page: Page) {
   });
   return () => page.evaluate(() => (window as unknown as { landed: string[] | null }).landed);
 }
+
+// Browsers count a screen reader's press as a mouse's, so the button used to take focus back with
+// no ring. The menu is opened by a real click, after which the browser shows none itself.
+for (const [engine, activate] of Object.entries(ACTIVATIONS)) {
+  test(`an item picked by a screen reader's press, as ${engine} sends it, gives focus back to the button with the ring`, async ({ page }) => {
+    const button = await home(page);
+    await button.click();
+    await expect(item(page, 'Settings')).toBeVisible();
+    await item(page, 'Settings').evaluate(activate);
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(button).toBeFocused();
+    expect(await ringOn(button), 'the ring shows').toBe(true);
+  });
+}
+
+test('an item picked by a real click gives focus back to the button with no ring', async ({ page }) => {
+  const button = await home(page);
+  await button.click();
+  await item(page, 'Settings').click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(button).toBeFocused();
+  expect(await ringOn(button), 'no ring').toBe(false);
+});
 
 test('the keys open it on its first or last item and move between its items as a menu does', async ({ page }) => {
   const button = await home(page);

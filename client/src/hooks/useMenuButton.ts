@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef } from 'react'
 import type { FocusEvent, KeyboardEvent, MouseEvent } from 'react'
 import { setTo } from '../utils/setTo'
-import { historyButton, holdFocusForHistoryButton } from '../utils/pointerPress'
+import { historyButton, holdFocusForHistoryButton, pressedByPointer } from '../utils/pointerPress'
 
 // The WAI-ARIA menu button pattern, for any menu: the admin page's row menus and the
 // navbar's account menu (whose items are mostly links). The consumer renders the
@@ -75,7 +75,8 @@ export function useMenuButton({ disabled = false }: MenuButtonOptions = {}) {
   const setTrigger = useCallback((el: HTMLElement | null) => { triggerRef.current = el }, [])
   const setMenu = useCallback((el: HTMLElement | null) => { menuRef.current = el }, [])
 
-  const close = useCallback((restoreFocus = false) => {
+  // ring: an item was picked by a key or a screen reader, which browsers count as a mouse's press.
+  const close = useCallback((restoreFocus = false, ring = false) => {
     setOpen(false)
     pendingFocus.current = null
     tabbing.current = false
@@ -83,7 +84,9 @@ export function useMenuButton({ disabled = false }: MenuButtonOptions = {}) {
     // sit on an item that is about to hide and then fall to <body>: it goes back to
     // the trigger as well.
     const active = document.activeElement
-    if (restoreFocus || (active && menuRef.current?.contains(active))) triggerRef.current?.focus()
+    if (restoreFocus || (active && menuRef.current?.contains(active))) {
+      triggerRef.current?.focus(ring ? { focusVisible: true } : undefined)
+    }
   }, [])
 
   const openOn = (target: FocusTarget) => {
@@ -237,7 +240,7 @@ export function useMenuButton({ disabled = false }: MenuButtonOptions = {}) {
         // An item that keeps the menu open takes focus, as a press would have given it
         // but for panelProps' mousedown handler, so the keys carry on from it.
         if (keepOpen) e.currentTarget.focus()
-        else close(true)
+        else close(true, !pressedByPointer(e))
         onSelect?.(e)
       },
     }),
