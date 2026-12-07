@@ -14,18 +14,29 @@ therefore the only bound on how long a stale result can survive.
 Following the house pattern, each test builds a bare app with only the layer
 under test.
 """
+import re
+from pathlib import Path
+
 import pytest
 import pytest_asyncio
 from unittest.mock import AsyncMock
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from httpx import ASGITransport, AsyncClient
 
 from app.config.settings import settings
+from app.core.http_cache import (
+    CACHE_AS_CONTENT, CACHE_AS_SEARCH, CONTENT_CACHE, SEARCH_CACHE, reads_signed_in_user,
+)
 from app.db.database import get_db
 from app.middleware.rate_limit import setup_rate_limiter
 from app.middleware.security_headers import add_security_headers_middleware
+from app.routers import (
+    admin, auth, collectibles, comments, health, notifications, progress, search, users, walkthroughs,
+)
 from app.routers import search as search_route
+from scripts.cache.purge_api_cache import CACHED_PREFIXES
 
 
 def _parse_cache_control(value):
@@ -136,6 +147,88 @@ async def test_no_store_allowlist_still_wins(headers_client, path):
 async def test_non_get_is_no_store(headers_client):
     cc = await _cc(headers_client, "/api/search/", method="post")
     assert cc == {"no-store": True}
+
+
+# ── which routes may be cached: each opts in on its own route ────────────────
+
+# Every router app/main.py mounts under the API prefix, in its order.
+ROUTERS = {
+    "health.router": health.router,
+    "collectibles.levels_router": collectibles.levels_router,
+    "collectibles.collectibles_router": collectibles.collectibles_router,
+    "collectibles.upgrades_router": collectibles.upgrades_router,
+    "collectibles.cosmetics_router": collectibles.cosmetics_router,
+    "walkthroughs.router": walkthroughs.router,
+    "auth.router": auth.router,
+    "users.router": users.router,
+    "comments.router": comments.router,
+    "progress.router": progress.router,
+    "search.router": search.router,
+    "notifications.router": notifications.router,
+    "admin.router": admin.router,
+}
+
+# What each /api GET route may be kept as, None for no-store. A new GET route fails
+# the table test until it is listed here.
+GET_ROUTE_POLICIES = {
+    "/api/health": None,
+    "/api/levels/{level_name}": CONTENT_CACHE,
+    "/api/collectibles/": CONTENT_CACHE,
+    "/api/collectibles/{type_name}": CONTENT_CACHE,
+    "/api/upgrades/{type_name}": CONTENT_CACHE,
+    "/api/cosmetics/{type_name}": CONTENT_CACHE,
+    "/api/walkthroughs/": CONTENT_CACHE,
+    "/api/walkthroughs/{walkthrough_type}": CONTENT_CACHE,
+    "/api/walkthroughs/{walkthrough_type}/{slug}": CONTENT_CACHE,
+    "/api/auth/google": None,
+    "/api/auth/google/callback": None,
+    "/api/auth/discord": None,
+    "/api/auth/discord/callback": None,
+    "/api/comments/{content_type}/{content_id}": None,
+    "/api/progress": None,
+    "/api/search/": SEARCH_CACHE,
+    "/api/notifications": None,
+    "/api/users/me/stats": None,
+    "/api/admin/users": None,
+}
+
+MAIN_PY = Path(__file__).resolve().parents[1] / "app" / "main.py"
+
+
+def _api_routes():
+    app = FastAPI()
+    for router in ROUTERS.values():
+        app.include_router(router, prefix=settings.API_PREFIX)
+    return [r for r in app.routes if isinstance(r, APIRoute)]
+
+
+def _route_policy(route):
+    """The policy a route's mark asks for, None when it has none or reads the signed-in user."""
+    marks = {CACHE_AS_CONTENT.dependency: CONTENT_CACHE, CACHE_AS_SEARCH.dependency: SEARCH_CACHE}
+    found = [marks[d.call] for d in route.dependant.dependencies if d.call in marks]
+    assert len(found) <= 1, f"{route.path} carries more than one mark"
+    return None if not found or reads_signed_in_user(route.dependant) else found[0]
+
+
+def test_the_routers_are_the_ones_main_mounts():
+    mounted = re.findall(r"^app\.include_router\(([\w.]+), prefix=settings\.API_PREFIX\)$", MAIN_PY.read_text(), re.M)
+    assert mounted == list(ROUTERS)
+
+
+def test_every_api_get_route_opts_in_as_listed():
+    got = {r.path: _route_policy(r) for r in _api_routes() if "GET" in r.methods}
+    assert got == GET_ROUTE_POLICIES
+
+
+def test_every_content_route_is_one_the_purge_reaches():
+    """A route may only advertise an s-maxage it can invalidate: every content route
+    sits under the purge's prefixes, and search under none of them."""
+    for route in _api_routes():
+        policy = _route_policy(route)
+        if policy == CONTENT_CACHE:
+            assert route.path.startswith(CACHED_PREFIXES), route.path
+        elif policy == SEARCH_CACHE:
+            assert not route.path.startswith(CACHED_PREFIXES), route.path
 
 
 # ── files at the root: no hash in their names, so never a year ───────────────
