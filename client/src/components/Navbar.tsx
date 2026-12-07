@@ -254,7 +254,8 @@ function Navbar() {
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.isComposing) closeDrawer(true);
+      // Not one an input method is using (keyCode 229: Safari's ends a composition).
+      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) closeDrawer(true);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);

@@ -181,7 +181,8 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
   useEffect(() => {
     if (!isExpanded) return
     const handler = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing) return
+      // Not one an input method is using (keyCode 229: Safari's ends a composition).
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
       close(focusLeftNowhere(containerRef.current))
     }
     document.addEventListener('keydown', handler)

@@ -84,6 +84,9 @@ export function useSearchCombobox({ query, search, open, scrollerRef, warmFirst,
   const status = !settled || byKey ? '' : rows.length ? `${count} ${firstRow(rows[0].title)}` : count
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    // A key an input method is using: Chrome marks it composing, and Safari sends the Enter or
+    // Escape that ends a composition after it, as keyCode 229.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       const index = e.key === 'ArrowDown' ? Math.min(activeIndex + 1, rows.length - 1) : Math.max(activeIndex - 1, -1)

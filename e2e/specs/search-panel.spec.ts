@@ -653,3 +653,90 @@ test.describe('the count read out', () => {
     });
   });
 });
+
+// A key an input method is using never reaches the search: Chrome sends the keys of a
+// composition marked composing, and Safari sends the Enter or Escape that ends one after it, as
+// keyCode 229 (replayed here in Chromium). Such a key moves no highlight, opens nothing and closes
+// nothing, in the bar and the phone menu alike. Android's Go comes as Enter with keyCode 13 and
+// the word still composing, and opens the first row through the form all the same.
+test.describe('keys an input method is using', () => {
+  for (const [where, viewport, open, input, isOpen] of [
+    ['the bar', { width: 1280, height: 800 }, openDesktop, box,
+      (page: Page) => box(page).count().then(n => n === 1)],
+    ['the phone menu', { width: 390, height: 844 }, openPhone, phoneBox,
+      (page: Page) => menuButton(page).getAttribute('aria-expanded').then(v => v === 'true')],
+  ] as const) {
+    const scope = where === 'the bar' ? panel : drawer;
+    const firstRow = (page: Page) => scope(page).locator('a').filter({ has: page.getByText('Row 1', { exact: true }) });
+    // The composition is in the box's value, so it brings a list of its own: the keys wait for it.
+    const nextList = (page: Page) => page.waitForRequest(r => r.url().includes('/api/search/') && decodeURIComponent(r.url()).includes('\u306e'));
+    async function nothingMoved(page: Page) {
+      await flush(page);
+      expect(await page.evaluate(() => location.pathname), 'nothing opened').toBe('/privacy');
+      expect(await isOpen(page), 'still open').toBe(true);
+      await expect(scope(page).locator('a[data-active]'), 'the first row still highlighted').toHaveText(/^Row 1/);
+    }
+
+    async function ready(page: Page) {
+      await page.setViewportSize(viewport);
+      await stubSearch(page, rows(3));
+      await page.goto('/privacy');
+      await open(page);
+      await input(page).fill('e2e');
+      await expect(firstRow(page)).toHaveClass(HIGHLIGHT);
+      return page.context().newCDPSession(page);
+    }
+
+    const key = (cdp: Awaited<ReturnType<typeof ready>>, name: string, keyCode: number) =>
+      cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: name, code: name, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode })
+        .then(() => cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name, windowsVirtualKeyCode: keyCode }));
+
+    test(`in ${where}, keys during a composition move nothing and open nothing`, async ({ page }) => {
+      const cdp = await ready(page);
+      const listed = nextList(page);
+      await cdp.send('Input.imeSetComposition', { text: '\u306e', selectionStart: 1, selectionEnd: 1 });
+      await listed;
+      await expect(firstRow(page)).toHaveClass(HIGHLIGHT);
+      // Chrome's shape, keyCode 229 and composing, and a key marked composing whatever its code.
+      await key(cdp, 'ArrowDown', 229);
+      await page.keyboard.press('ArrowDown');
+      await key(cdp, 'Enter', 229);
+      await key(cdp, 'Process', 229);
+      await nothingMoved(page);
+    });
+
+    test(`in ${where}, the keys that end a composition, as Safari sends them, move nothing, open nothing and close nothing`, async ({ page }) => {
+      const cdp = await ready(page);
+      const listed = nextList(page);
+      await cdp.send('Input.imeSetComposition', { text: '\u306e', selectionStart: 1, selectionEnd: 1 });
+      await cdp.send('Input.insertText', { text: '\u306e' });
+      await expect(input(page)).toHaveValue('e2e\u306e');
+      await listed;
+      await expect(firstRow(page)).toHaveClass(HIGHLIGHT);
+      await key(cdp, 'ArrowDown', 229);
+      await key(cdp, 'Enter', 229);
+      await key(cdp, 'Escape', 229);
+      await nothingMoved(page);
+    });
+
+    test(`in ${where}, Android's Go over a word still composing opens the first row`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await stubSearch(page, rows(3));
+      await page.goto('/privacy');
+      await open(page);
+      await input(page).focus();
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Input.imeSetComposition', { text: 'e2e', selectionStart: 3, selectionEnd: 3 });
+      await expect(firstRow(page)).toHaveClass(HIGHLIGHT);
+      await input(page).evaluate(el => {
+        const w = window as unknown as { goKeys: string[] };
+        w.goKeys = [];
+        el.addEventListener('keydown', e => w.goKeys.push(`${e.key} ${e.keyCode} composing=${e.isComposing}`));
+      });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r', unmodifiedText: '\r' });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await expect(page).toHaveURL(/\/levels\/xion#e2e-row-1$/);
+      expect(await page.evaluate(() => (window as unknown as { goKeys: string[] }).goKeys), "Go's shape").toEqual(['Enter 13 composing=true']);
+    });
+  }
+});
