@@ -9,7 +9,8 @@ import { tabStartsHere } from '../helpers/scroll';
 // itself: Edit puts it in the text box, with the caret at the end; Save and Cancel give
 // it back to Edit; the reply form's Cancel, or a reply that lands, gives it back to
 // Reply. A save or a reply that lands after the reader moved on or scrolled away leaves
-// them where they are. While a save or a reply is out, Cancel is refused and the text
+// them where they are, and an Edit or Reply that comes back behind the navbar is brought
+// below it before it takes focus. While a save or a reply is out, Cancel is refused and the text
 // box takes no typing (Comment.tsx, CommentForm.tsx), since what lands closes the form;
 // a refused one lifts both, and shows its error as a toast if its form has gone (a
 // collapsed thread, a page left).
@@ -162,6 +163,33 @@ test.describe('comment edit and reply focus', () => {
     }, { part, nav });
   }
 
+  // Scrolls until the top of what `box` sits in is `under` px above the navbar's bottom edge, the
+  // rest showing below it, so the row Edit or Reply comes back to sits behind the bar but inside the
+  // window. Chromium centres a focused control outside the window, but scrolls none inside it.
+  async function cutByNavbar(page: Page, box: Locator, part: 'editor' | 'reply form', under: number) {
+    await page.addStyleTag({ content: 'body { padding-bottom: 100vh }' });
+    const nav = await navBottom(page);
+    const { top, bottom } = await box.evaluate((el, { part, nav, under }) => {
+      const target = part === 'editor' ? el.parentElement! : el.closest('form')!.parentElement!;
+      window.scrollTo(0, window.scrollY + target.getBoundingClientRect().top - (nav - under));
+      const { top, bottom } = target.getBoundingClientRect();
+      return { top, bottom };
+    }, { part, nav, under });
+    expect(top, `the ${part}'s top behind the navbar`).toBeLessThan(nav);
+    expect(bottom, `the rest of the ${part} below it`).toBeGreaterThan(nav);
+  }
+
+  // The control shows whole between the navbar and the window's bottom edge.
+  async function expectBelowNavbar(page: Page, control: Locator): Promise<void> {
+    const nav = await navBottom(page);
+    const { top, bottom, height } = await control.evaluate(el => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return { top, bottom, height: window.innerHeight };
+    });
+    expect(top, 'below the navbar').toBeGreaterThanOrEqual(nav);
+    expect(bottom, 'inside the window').toBeLessThanOrEqual(height);
+  }
+
   async function startSave(page: Page): Promise<void> {
     await button(page, 'Edit').click();
     await editBox(page).fill(edited());
@@ -283,6 +311,31 @@ test.describe('comment edit and reply focus', () => {
     await expect(edit).toBeInViewport();
   });
 
+  // The browser's own scroll to a focused control ignores the fixed navbar, so Edit coming back
+  // behind it would take focus there.
+  test("Cancel gives focus to Edit below the navbar when the editor's top was behind it", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 400 });
+    await button(page, 'Edit').click();
+    await expect(editBox(page)).toBeFocused();
+    await cutByNavbar(page, editBox(page), 'editor', 60);
+
+    await button(page, 'Cancel').click();
+    await expect(button(page, 'Edit')).toBeFocused();
+    await expectBelowNavbar(page, button(page, 'Edit'));
+  });
+
+  test("a save that lands with the editor's top behind the navbar gives focus to Edit below it", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 400 });
+    const save = await stubSave(page, true);
+    await startSave(page);
+    await save.seen;
+    await cutByNavbar(page, editBox(page), 'editor', 60);
+
+    save.release();
+    await expect(button(page, 'Edit')).toBeFocused();
+    await expectBelowNavbar(page, button(page, 'Edit'));
+  });
+
   test("the reply form's Cancel gives focus back to Reply", async ({ page }) => {
     await button(page, 'Reply').click();
     await expect(replyBox(page)).toBeFocused();
@@ -371,6 +424,36 @@ test.describe('comment edit and reply focus', () => {
     await page.keyboard.press('Space');
     await settle(page);
     await expect(replyBox(page)).toHaveCount(0);
+  });
+
+  test("the reply form's Cancel gives focus to Reply below the navbar when the form's top was behind it", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 400 });
+    // As below: anchoring off, so only the focus call can bring Reply out from behind the bar.
+    await page.addStyleTag({ content: 'html, body { overflow-anchor: none }' });
+    await button(page, 'Reply').click();
+    await expect(replyBox(page)).toBeFocused();
+    await cutByNavbar(page, replyBox(page), 'reply form', 10);
+
+    await button(page, 'Cancel').click();
+    await expect(button(page, 'Reply')).toBeFocused();
+    await expectBelowNavbar(page, button(page, 'Reply'));
+  });
+
+  test("a reply that lands with the form's top behind the navbar gives focus to Reply below it", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 400 });
+    // Chromium's scroll anchoring would bring Reply back into view by itself as the form goes
+    // (WebKit has none), so it's off, leaving only the focus call to.
+    await page.addStyleTag({ content: 'html, body { overflow-anchor: none }' });
+    const post = await stubPost(page, true);
+    await startReply(page);
+    await post.seen;
+    // Reply's row sits just above the form, so it comes back behind the bar.
+    await cutByNavbar(page, replyBox(page), 'reply form', 10);
+
+    post.release();
+    await expect(replyBox(page)).toHaveCount(0);
+    await expect(button(page, 'Reply')).toBeFocused();
+    await expectBelowNavbar(page, button(page, 'Reply'));
   });
 
   test('Cancel brings Reply into view when the window cut through the reply form', async ({ page }) => {

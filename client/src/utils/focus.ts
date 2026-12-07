@@ -1,4 +1,4 @@
-import { navbar, navbarBottom } from './navbar'
+import { bandTop, navbar, navbarBottom } from './navbar'
 
 // True when focus is on nothing, on the page itself, or in `leaving`, something about to
 // go (a control, or a whole row with its controls): moving it then costs no one their
@@ -24,6 +24,15 @@ export function showsBelowNavbar(el: Element): boolean {
   const top = bar && !bar.contains(el) ? bar.getBoundingClientRect().bottom : 0
   const r = el.getBoundingClientRect()
   return r.bottom > top && r.top < window.innerHeight
+}
+
+// Focuses el where the reader can see it. The browser's own scroll to a focused control ignores the
+// fixed navbar, so one above the bar's bottom edge comes down to the band below it first.
+export function focusBelowNavbar(el: HTMLElement, options?: FocusOptions): void {
+  const top = el.getBoundingClientRect().top
+  const behind = top < navbarBottom()
+  if (behind) window.scrollBy({ top: top - bandTop(), behavior: 'instant' })
+  el.focus(behind ? { ...options, preventScroll: true } : options)
 }
 
 // Where the reader is, in page order: the h1, the headings a link lands on, and comments.

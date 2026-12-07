@@ -7,7 +7,7 @@ import { ApiError, errorMessage } from '../../services/api'
 import { COMMENT_CHALLENGE_MESSAGE } from '../../constants/errorCopy'
 import { useToast } from '../../context/ToastContext'
 import { canDeleteComment, roleRank } from '../../utils/roles'
-import { focusLeftNowhere, giveUpFocus, showsBelowNavbar, startTabHere } from '../../utils/focus'
+import { focusBelowNavbar, focusLeftNowhere, giveUpFocus, showsBelowNavbar, startTabHere } from '../../utils/focus'
 import CommentForm from './CommentForm'
 import ConfirmModal from '../ConfirmModal'
 import BusyLabel from '../BusyLabel'
@@ -120,8 +120,9 @@ export default function Comment({
       // Not if someone moved on while a save was out. An editor scrolled away leaves focus on the
       // page, and the next Tab starts where the reader is.
       if (!focusLeftNowhere()) return
-      if (editorOnScreen.current) editButtonRef.current?.focus()
-      else startTabHere()
+      const edit = editButtonRef.current
+      if (!editorOnScreen.current) startTabHere()
+      else if (edit) focusBelowNavbar(edit)
     }
   }, [isEditing])
   // Focus goes back to Reply once Cancel or a reply that landed closes the reply form,
@@ -135,8 +136,9 @@ export default function Comment({
     if (showReplyForm || !replyClosed.current) return
     replyClosed.current = false
     if (!focusLeftNowhere()) return
-    if (replyFormOnScreen.current) replyButtonRef.current?.focus()
-    else startTabHere()
+    const reply = replyButtonRef.current
+    if (!replyFormOnScreen.current) startTabHere()
+    else if (reply) focusBelowNavbar(reply)
   }, [showReplyForm])
 
   // A comment whose author deleted their account arrives with user null, and a
