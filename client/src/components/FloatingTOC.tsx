@@ -5,6 +5,7 @@ import { scrollToSection, type TocLink } from '../utils/toc'
 import { focusLeftNowhere } from '../utils/focus'
 import { browserEntryKey } from '../utils/historyEntry'
 import { setTo } from '../utils/setTo'
+import { DESKTOP_LAYOUT } from '../constants/layout'
 import { useFloatingControl } from '../hooks/useFloatingControl'
 import { noteJump } from '../hooks/useScrollMemory'
 
@@ -96,6 +97,17 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
     const onPop = () => { setAnimates(false); setIsOpen(false) }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
+  }, [isOpen])
+
+  // The drawer and its backdrop are lg:hidden, so the desktop layout (a tablet turned to landscape,
+  // a window widened) puts it away, as the Navbar's drawer is. No focus moves: the Contents button
+  // hides too.
+  useEffect(() => {
+    if (!isOpen) return
+    const desktop = window.matchMedia(DESKTOP_LAYOUT)
+    const onChange = () => { if (desktop.matches) { setAnimates(false); setIsOpen(false) } }
+    desktop.addEventListener('change', onChange)
+    return () => desktop.removeEventListener('change', onChange)
   }, [isOpen])
 
   // Runs only once the drawer is closed, so nothing can throw the jump back.

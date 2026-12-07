@@ -19,6 +19,7 @@ const drawerEntry = (page: Page) => page.locator(`a[href="#${SECTION}"]:not(asid
 // The drawer itself: the panel whose header holds the close button.
 const DRAWER = 'div:has(> div > button[aria-label="Close table of contents"])';
 const drawer = (page: Page) => page.locator(DRAWER);
+const backdrop = (page: Page) => page.locator('div.inset-0.z-50.backdrop-blur-sm');
 // The level page's own Next link, to the level after it.
 const nextLink = (page: Page) => page.locator('main a').filter({ hasText: /^Next/ });
 
@@ -205,6 +206,25 @@ test.describe('the phone Contents drawer', () => {
     await page.keyboard.press('Tab');
     const { top, viewport } = await focusedBox(page);
     expect(top, 'the next stop is on screen, not in the hidden drawer').toBeLessThan(viewport);
+  });
+
+  test('the desktop layout puts it away from 1024 wide, not before, and it stays closed back at a phone width', async ({ page }) => {
+    await openByClick(page);
+    // One pixel short of lg: the drawer still shows, so it stays open.
+    await page.setViewportSize({ width: 1023, height: 844 });
+    await expect(drawer(page), 'the drawer still shows').toBeVisible();
+    await expect(drawer(page), 'still open').not.toHaveAttribute('inert');
+    // A tablet turned to landscape, or a window widened: the drawer and its backdrop hide from lg.
+    await page.setViewportSize({ width: 1024, height: 844 });
+    await expect(drawer(page), 'put away').toHaveAttribute('inert');
+    await expect(backdrop(page), 'its backdrop gone').toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(drawer(page), 'still closed').toHaveAttribute('inert');
+    await expect(backdrop(page)).toHaveCount(0);
+    const { top, viewport } = await page.evaluate((selector) => ({
+      top: Math.round(document.querySelector(selector)!.getBoundingClientRect().top), viewport: window.innerHeight,
+    }), DRAWER);
+    expect(top, 'below the window').toBeGreaterThanOrEqual(viewport);
   });
 
   test('names its close button and hands focus back on each way out', async ({ page }) => {
