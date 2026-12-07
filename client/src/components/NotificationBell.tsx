@@ -179,11 +179,13 @@ export default function NotificationBell({ open, onOpenChange }: NotificationBel
                 to={n.url}
                 // With the page, so it opens on the comment at once.
                 onWarm={() => prefetchComments(n.content_type, n.content_id)}
-                onClick={() => {
+                onClick={e => {
                   // Refetch the thread so the linked reply is present (cache may be stale).
                   const { queryKey } = commentsQuery(n.content_type, n.content_id)
                   void queryClient.invalidateQueries({ queryKey })
                   markRead(n.id)
+                  // Focus leaves the fading panel at once, for the comment, which takes it as it lands.
+                  if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) e.currentTarget.blur()
                   closePanel()
                 }}
                 className={`block px-4 py-3 text-sm rounded-none border-l-2 transition-[color,background-color] duration-150 ${n.is_read

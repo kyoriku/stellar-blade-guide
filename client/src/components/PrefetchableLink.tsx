@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { usePrefetch } from '../hooks/usePrefetch'
 
@@ -27,7 +28,7 @@ interface Props {
   to: string;
   className?: string;
   children: React.ReactNode;
-  onClick?: () => void;
+  onClick?: (e: MouseEvent<HTMLAnchorElement>) => void;
   /** More to warm with a link that leads to a page: the bell adds its comment's thread. */
   onWarm?: () => void;
 }

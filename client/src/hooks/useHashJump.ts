@@ -30,6 +30,14 @@ function isLinkTo(el: Element | null, location: Location): boolean {
     && hashTarget(el.hash) === hashTarget(location.hash)
 }
 
+// Whether a landing may hand focus to what it landed on, as a fragment link does: after a link or
+// search result, when focus is on that link or nowhere. Back, Forward, a typed address and an
+// arrival from another site leave focus alone.
+export function landingTakesFocus(location: Location, navigationType: NavigationType): boolean {
+  return navigationType !== NavigationType.Pop && !isArrival(location.state)
+    && (focusLeftNowhere() || isLinkTo(document.activeElement, location))
+}
+
 /**
  * Scrolls to what the address's hash names, once per navigation (a link, the same link
  * again, Back or Forward, the first load), in the first commit where `ready` says the page's
@@ -59,12 +67,6 @@ export function useHashJump(ready: boolean, jump: (el: HTMLElement) => void) {
     }
     jump(el)
     noteJump()
-    // A link or search result hands focus to what it landed on, as a fragment link does, when
-    // focus is on that link or nowhere. Back, Forward, a typed address and an arrival from another
-    // site leave focus alone.
-    if (navigationType !== NavigationType.Pop && !isArrival(location.state)
-      && (focusLeftNowhere() || isLinkTo(document.activeElement, location))) {
-      landedHeading(el)?.focus({ preventScroll: true })
-    }
+    if (landingTakesFocus(location, navigationType)) landedHeading(el)?.focus({ preventScroll: true })
   }, [ready, location, navigationType, jump])
 }

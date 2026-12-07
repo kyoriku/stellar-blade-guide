@@ -4,6 +4,8 @@ import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type 
 import { expectBusyPattern } from '../helpers/busy';
 import { holdRoute } from '../helpers/route';
 import { pressAsSafari } from '../helpers/safari';
+import { ringOn } from '../helpers/activation';
+import { tabStartsHere } from '../helpers/scroll';
 
 // The bell (components/NotificationBell.tsx) says whether its panel is open. Its Mark
 // all read shows the busy pattern (helpers/busy.ts) while its request is out, a second
@@ -58,6 +60,24 @@ async function noNotifications(page: Page): Promise<void> {
 }
 
 const focusOnPage = (page: Page) => page.evaluate(() => document.activeElement === document.body);
+
+// From the next key press on, notes each frame whether focus is in the bell's panel, for 2.5 s.
+async function recordFocusInPanel(page: Page, panel: Locator): Promise<() => Promise<boolean[]>> {
+  const id = await panel.getAttribute('id');
+  await page.evaluate((id) => {
+    const w = window as unknown as { inPanel: boolean[] };
+    w.inPanel = [];
+    document.addEventListener('keydown', () => {
+      const t0 = performance.now();
+      const tick = () => {
+        w.inPanel.push(!!document.activeElement?.closest(`[id="${id}"]`));
+        if (performance.now() - t0 < 2500) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }, { once: true, capture: true });
+  }, id);
+  return () => page.evaluate(() => (window as unknown as { inPanel: boolean[] }).inPanel);
+}
 
 // A level page has rendered in full: its heading, then its cards.
 async function showsLevel(page: Page, name: string): Promise<void> {
@@ -370,6 +390,47 @@ test.describe('notifications', () => {
     // The bell's own click still runs through the link: the panel closes and nothing is unread.
     await expect(page.getByRole('button', { name: 'Notifications', exact: true }))
       .toHaveAttribute('aria-expanded', 'false');
+  });
+
+  for (const warm of [true, false]) {
+    test(`a notification picked from the keys hands focus to its comment, never through the fading panel, with the thread ${warm ? 'warm' : 'still loading'}`, async ({ page }) => {
+      await page.goto('/terms');
+      await page.mouse.move(5, 700);
+      const thread = `**/api/comments/walkthrough/${fx.walkthroughId}`;
+      const held = warm ? null : await holdRoute(page, thread);
+      const warmed = warm ? page.waitForResponse(r => new URL(r.url()).pathname === `/api/comments/walkthrough/${fx.walkthroughId}` && r.ok()) : null;
+      await focusInPanel(page, 'the notification');
+      await warmed;
+      const trail = await recordFocusInPanel(page, await bellPanel(page));
+      await page.keyboard.press('Enter');
+      if (held) {
+        await held.seen;
+        expect(await focusOnPage(page), 'on nothing while the thread loads').toBe(true);
+        held.release();
+      }
+      const reply = page.locator(`#comment-${replyId}`);
+      await expect(reply).toBeFocused();
+      expect(await ringOn(reply), 'lit, with no ring').toBe(false);
+      await expect.poll(async () => (await trail()).length).toBeGreaterThan(30);
+      expect((await trail()).filter(Boolean), 'no frame with focus in the panel').toEqual([]);
+    });
+  }
+
+  test("a notification to a reply the thread no longer shows leaves focus on nothing, with the next Tab where the reader is", async ({ page }) => {
+    await page.goto('/terms');
+    await page.mouse.move(5, 700);
+    // The thread as it comes back, without the reply.
+    await page.route(`**/api/comments/walkthrough/${fx.walkthroughId}`, async route => {
+      const response = await route.fetch();
+      const thread = (await response.json()) as { replies?: { id: number }[] }[];
+      await route.fulfill({ response, json: thread.map(c => ({ ...c, replies: (c.replies ?? []).filter(r => r.id !== replyId) })) });
+    });
+    await focusInPanel(page, 'the notification');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#comments')).toBeVisible();
+    await expect(page.locator(`#comment-${replyId}`)).toHaveCount(0);
+    expect(await focusOnPage(page)).toBe(true);
+    await tabStartsHere(page);
   });
 
   test('the bell says whether its panel is open, and which panel it opens', async ({ page }) => {

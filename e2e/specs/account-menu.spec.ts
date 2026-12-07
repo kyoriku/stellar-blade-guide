@@ -555,8 +555,8 @@ test("Sign out from the account menu that lands after a notification was followe
   await page.keyboard.press('Tab');
   const link = page.locator(`[id="${await bell(page).getAttribute('aria-controls')}"]`).getByRole('link');
   await expect(link).toBeFocused();
-  // The link closes the panel on its way to the comment. The fade is held, so the panel still
-  // shows, with focus on the link, as the sign-out lands.
+  // The link closes the panel on its way to the comment, and focus leaves it at once. The fade is
+  // held, so the panel still shows as the sign-out lands.
   const fade = await holdBellFadeOnClose(page);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#comment-1$/);
@@ -564,7 +564,7 @@ test("Sign out from the account menu that lands after a notification was followe
   const held = await fade();
   expect(held?.held, 'the fade held').toBeGreaterThan(0);
   expect(held?.visibility, 'the closing panel, still shown').toBe('visible');
-  await expect(link, 'focus still on the link').toBeFocused();
+  await expect(link, 'focus off the link').not.toBeFocused();
   const focuses = await countSignInFocus(page);
   hold.release();
   await expect(navSignIn(page)).toBeVisible();
