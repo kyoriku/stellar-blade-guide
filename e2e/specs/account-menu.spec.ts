@@ -777,6 +777,58 @@ test('in the drawer, a Sign out pressed as Safari does, then Back while it is ou
   expect(await focuses(), 'the menu button took no focus').toBe(0);
 });
 
+test('in the drawer, Sign out, then the desktop layout while it is out, gives focus to Sign in once it lands', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  // By its attributes, since it hides from the desktop layout up.
+  const toggle = page.locator('button[aria-controls="mobile-menu"]');
+  const drawer = page.locator('#mobile-menu');
+  await toggle.click();
+  const signOut = drawer.getByRole('button', { name: 'Sign out', exact: true });
+  await expect(signOut).toBeVisible();
+  const hold = await holdSignOut(page);
+  await signOut.focus();
+  await signOut.press('Enter');
+  await hold.seen;
+  // A tablet turned to landscape: the drawer closes, and its Sign out takes focus with it.
+  await page.setViewportSize({ width: 1100, height: 844 });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(() => focusOnPage(page), 'focus dropped to the page').toBe(true);
+  hold.release();
+  await expect(navSignIn(page)).toBeFocused();
+});
+
+test('Sign out from the account menu, then a phone layout while it is out, gives focus to the menu button once it lands', async ({ page }) => {
+  await home(page);
+  const hold = await holdSignOut(page);
+  await chooseSignOutByKeys(page);
+  await hold.seen;
+  // A window narrowed: the account menu hides, and its Sign out takes focus with it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => focusOnPage(page), 'focus dropped to the page').toBe(true);
+  hold.release();
+  await expect(page.getByRole('button', { name: 'Toggle menu' })).toBeFocused();
+});
+
+test('Sign out from the account menu, then a phone layout and a press on the page while it is out, leaves focus on the page', async ({ page }) => {
+  await page.goto(LEVEL);
+  await showsLevel(page, 'Eidos 7');
+  const hold = await holdSignOut(page);
+  await chooseSignOutByKeys(page);
+  await hold.seen;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => focusOnPage(page), 'focus dropped to the page').toBe(true);
+  const focuses = await countMenuButtonFocus(page);
+  // The heading takes no focus, so the press leaves it on the page.
+  await page.getByRole('heading', { level: 1, name: 'Eidos 7', exact: true }).click();
+  hold.release();
+  // The bar's Sign in link, hidden below the desktop layout.
+  await expect(page.locator('nav a[href="/login"]').first()).toBeAttached();
+  await settle(page);
+  expect(await focusOnPage(page), 'focus still on the page').toBe(true);
+  expect(await focuses(), 'the menu button took no focus').toBe(0);
+});
+
 test("an admin's menu holds Admin between Settings and Sign out, and the keys reach it", async ({ page }) => {
   expect(await setUserRole(user.username, 'admin')).toBe(true);
   const button = await home(page);

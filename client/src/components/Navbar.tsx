@@ -89,12 +89,18 @@ function Navbar() {
   // button. One a link or Back has closed meanwhile took the reader somewhere.
   const [signingOut, setSigningOut] = useState(false)
   const signingOutRef = useRef(false)
-  // Set by the account menu's Sign out; spent once the session has gone (see desktopSignInRef).
+  // Set by Sign out, from the menu or the drawer; spent once the session has gone (see desktopSignInRef).
   const signInTakesFocus = useRef(false)
+  // Set when the layout changes under a sign-out still out with focus in the controls the change
+  // hides (the account menu below the desktop layout, the drawer from it); cleared once the reader
+  // moves on.
+  const layoutTookFocus = useRef(false)
+  const accountRootEl = useRef<HTMLDivElement | null>(null)
+  const bellRootEl = useRef<HTMLDivElement | null>(null)
   const handleLogout = async (from: 'menu' | 'drawer') => {
     if (signingOutRef.current) return
     signingOutRef.current = true
-    signInTakesFocus.current = from === 'menu'
+    signInTakesFocus.current = true
     setSigningOut(true)
     try {
       await logout()
@@ -204,6 +210,7 @@ function Navbar() {
   }, []);
 
   useEffect(() => {
+    layoutTookFocus.current = false;
     // A drawer opened for the page now committing (reopened while that page was still
     // rendering) already shows what it should: closing it, emptying its search or
     // resetting its sections now would undo what the reader has done in it since. A POP is
@@ -308,6 +315,30 @@ function Navbar() {
     return () => desktop.removeEventListener('change', onChange);
   }, [isOpen]);
 
+  // While a sign-out is out, a layout change that hides the control holding focus is noted as the
+  // focus drops, which comes before the media query reports the change: focus lost to nothing by a
+  // control in the account menu, the bell or the drawer that no longer renders. A press or a focus
+  // move afterwards means the reader has moved on.
+  useEffect(() => {
+    if (!signingOut) return;
+    const onFocusOut = (e: FocusEvent) => {
+      const el = e.target;
+      if (e.relatedTarget || !(el instanceof Element) || el.getClientRects().length) return;
+      if ([accountRootEl.current, bellRootEl.current, drawerRef.current].some(root => root?.contains(el))) {
+        layoutTookFocus.current = true;
+      }
+    };
+    const movedOn = () => { layoutTookFocus.current = false; };
+    document.addEventListener('focusout', onFocusOut, true);
+    document.addEventListener('pointerdown', movedOn, true);
+    document.addEventListener('focusin', movedOn, true);
+    return () => {
+      document.removeEventListener('focusout', onFocusOut, true);
+      document.removeEventListener('pointerdown', movedOn, true);
+      document.removeEventListener('focusin', movedOn, true);
+    };
+  }, [signingOut]);
+
   // Resets the accordion when the drawer closes with no query in flight — the
   // close-without-navigating case (hamburger, backdrop), which the location
   // effect above cannot see.
@@ -342,6 +373,7 @@ function Navbar() {
   const setAccountRoot = accountMenu.rootProps.ref;
   const accountRootRef = useCallback((el: HTMLDivElement | null) => {
     setAccountRoot(el);
+    accountRootEl.current = el;
     if (!el) return;
     return () => {
       accountHeldFocus.current = el.contains(document.activeElement);
@@ -353,6 +385,7 @@ function Navbar() {
   // notification link closes it on its way to the comment.
   const bellHeldFocus = useRef(false);
   const bellRootRef = useCallback((el: HTMLDivElement | null) => {
+    bellRootEl.current = el;
     if (!el) return;
     return () => {
       const bell = el.querySelector('[aria-expanded]');
@@ -362,15 +395,20 @@ function Navbar() {
     };
   }, []);
 
-  // After the account menu's Sign out, the Sign in link in the menu's place takes the focus the
-  // account controls or the bell took with them. Focus moved meanwhile (a link followed, a press on
-  // the page) stays put. The first commit without a user spends the flag either way, so a later
-  // sign-out, another tab's say, leaves focus alone.
+  // After Sign out, the control in the account menu's place takes the focus the account controls or
+  // the bell took with them, or a layout change took from them or the drawer while it was out: the
+  // Sign in link from the desktop layout up, the menu button below it. Focus moved meanwhile (a link
+  // followed, a press on the page) stays put. The first commit without a user spends the flags
+  // either way, so a later sign-out, another tab's say, leaves focus alone.
   const desktopSignInRef = useRef<HTMLAnchorElement>(null);
   useLayoutEffect(() => {
     if (user || !signInTakesFocus.current) return;
     signInTakesFocus.current = false;
-    if ((accountHeldFocus.current || bellHeldFocus.current) && focusLeftNowhere()) desktopSignInRef.current?.focus();
+    const took = accountHeldFocus.current || bellHeldFocus.current || layoutTookFocus.current;
+    layoutTookFocus.current = false;
+    if (took && focusLeftNowhere()) {
+      (window.matchMedia(DESKTOP_LAYOUT).matches ? desktopSignInRef : menuButtonRef).current?.focus();
+    }
   }, [user]);
 
   return (
