@@ -9,6 +9,7 @@ import { usePrefetch } from '../hooks/usePrefetch'
 import { useToast } from '../context/ToastContext'
 import { errorMessage } from '../services/api'
 import { focusLeftNowhere } from '../utils/focus'
+import { historyButton, holdFocusForHistoryButton } from '../utils/pointerPress'
 
 function timeAgo(dateStr: string): string {
   const diff = Date.now() - new Date(dateStr).getTime()
@@ -72,10 +73,12 @@ export default function NotificationBell({ open, onOpenChange }: NotificationBel
     }
   }, [])
 
-  // Close on a mousedown anywhere outside the bell and its panel.
+  // Close on a mousedown anywhere outside the bell and its panel. The mouse's Back or Forward
+  // button leaves it to the popstate that follows, with focus held where it is.
   useEffect(() => {
     if (!open) return
     const onClick = (e: MouseEvent) => {
+      if (historyButton(e)) return holdFocusForHistoryButton(e)
       if (ref.current && !ref.current.contains(e.target as Node)) closePanel()
     }
     document.addEventListener('mousedown', onClick)

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ChevronDown } from 'lucide-react';
 import type { NavSection } from './navSections';
 import { focusLeftNowhere } from '../../utils/focus';
+import { historyButton, holdFocusForHistoryButton } from '../../utils/pointerPress';
 
 interface DesktopDropdownProps {
   section: NavSection;
@@ -30,14 +31,19 @@ function DesktopDropdown({ section, isOpen, isActiveCategory, pathname, onOpen, 
 
   // An open menu closes on a press anywhere outside it, whatever the pointer. A tap doesn't
   // focus the arrow in every browser (iOS Safari), so focus leaving can't close it there,
-  // and a tap no longer counts as hover leaving.
+  // and a tap no longer counts as hover leaving. The mouse's Back or Forward button leaves it to
+  // the popstate that follows.
   useEffect(() => {
     if (!isOpen) return;
     const onPress = (e: PointerEvent) => {
-      if (!wrapperRef.current?.contains(e.target as Node)) onClose();
+      if (!historyButton(e) && !wrapperRef.current?.contains(e.target as Node)) onClose();
     };
     document.addEventListener('pointerdown', onPress);
-    return () => document.removeEventListener('pointerdown', onPress);
+    document.addEventListener('mousedown', holdFocusForHistoryButton);
+    return () => {
+      document.removeEventListener('pointerdown', onPress);
+      document.removeEventListener('mousedown', holdFocusForHistoryButton);
+    };
   }, [isOpen, onClose]);
 
   // Back, Forward and a typed fragment close an open menu, as they close the account menu, and
