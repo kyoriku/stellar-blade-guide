@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { focusLastIn, inertInRoot, tabStops, underInert } from '../helpers/inert';
 
@@ -8,6 +8,7 @@ import { focusLastIn, inertInRoot, tabStops, underInert } from '../helpers/inert
 // lightbox, it closes at once on any navigation (Back and Forward keep the page mounted when
 // the other entry's data is cached), unless it was opened for the page still rendering. While it
 // is open everything else is inert, as behind a modal dialog: its backdrop covers the navbar too.
+// Opening it puts focus on the entry for the section on screen, with the ring after a key.
 
 const LEVEL = '/levels/eidos-7';
 const SECTION = 'parking-tower';
@@ -37,12 +38,38 @@ const openByKeyboard = async (page: Page) => {
   await expect(drawer(page)).not.toHaveAttribute('inert');
 };
 
-// Opens the drawer with a click, which leaves focus on the Contents button, and waits out the slide.
+// Opens the drawer with a click, which puts focus on an entry with no ring, and waits out the slide.
 const openByClick = async (page: Page) => {
   await contents(page).click();
   await expect(drawer(page)).not.toHaveAttribute('inert');
   await drawer(page).evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
 };
+
+// Xion scrolled near its end, where a section far down the drawer's list is lit.
+const xionNearItsEnd = async (page: Page) => {
+  await page.goto('/levels/xion');
+  await expect(page.locator('section[id] article[id]').first()).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight - 2 * innerHeight));
+  await expect(drawer(page).locator('[aria-current="location"]')).toHaveCount(1);
+};
+
+// The focused entry: whether it is lit, where it sits against the list's inside (a whole entry has
+// top >= 0 and bottom <= 0), how far the list has scrolled, whether it shows the ring, and the
+// page's offset.
+const focusedEntry = (page: Page) => page.evaluate(() => {
+  const entry = document.activeElement as HTMLElement;
+  const list = entry.closest<HTMLElement>('.overflow-y-auto')!;
+  const top = list.getBoundingClientRect().top + list.clientTop;
+  const r = entry.getBoundingClientRect();
+  return {
+    lit: entry.getAttribute('aria-current'),
+    top: r.top - top,
+    bottom: r.bottom - (top + list.clientHeight),
+    scrolled: list.scrollTop,
+    ring: entry.matches(':focus-visible'),
+    y: scrollY,
+  };
+});
 
 // A level page has rendered in full: its heading, then its cards. The address changes before
 // the page does, so a wait on the address alone would find the last page.
@@ -230,8 +257,10 @@ test.describe('the phone Contents drawer', () => {
   });
 
   test('names its close button and hands focus back on each way out', async ({ page }) => {
+    // At the top nothing is lit, so focus goes to the first entry, just after the close button.
     await openByKeyboard(page);
-    await page.keyboard.press('Tab');
+    await expect(drawer(page).locator('a[href]').first()).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
     await expect(closeButton(page)).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(contents(page)).toBeFocused();
@@ -248,6 +277,37 @@ test.describe('the phone Contents drawer', () => {
     await expect(contents(page)).toBeFocused();
     await expect.poll(() => page.evaluate((id) =>
       Math.round(document.getElementById(id)!.getBoundingClientRect().top), SECTION)).toBe(81);
+  });
+
+  // Xion's 13 places fill more than the drawer's list shows on a phone this short.
+  test.describe('opened on a short phone', () => {
+    test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
+
+    test('from the keyboard, it puts focus on the entry for the section on screen, scrolled into view, with the ring', async ({ page }) => {
+      await xionNearItsEnd(page);
+      const y = await page.evaluate(() => scrollY);
+      await openByKeyboard(page);
+      const entry = await focusedEntry(page);
+      expect(entry, 'the lit entry, with the ring, the page unmoved').toMatchObject({ lit: 'location', ring: true, y });
+      expect(entry.scrolled, 'the list scrolled to it').toBeGreaterThan(0);
+      expect(entry.top, 'whole in view').toBeGreaterThanOrEqual(0);
+      expect(Math.abs(entry.bottom), 'the list scrolled the least it could').toBeLessThanOrEqual(1);
+    });
+
+    for (const [how, press] of [
+      ['a click', (x: Locator) => x.click()],
+      ['a tap', (x: Locator) => x.tap()],
+    ] as const) {
+      test(`by ${how}, it puts focus on that entry with no ring, and leaves the list as it was`, async ({ page }) => {
+        await xionNearItsEnd(page);
+        const y = await page.evaluate(() => scrollY);
+        await press(contents(page));
+        await expect(drawer(page)).not.toHaveAttribute('inert');
+        const entry = await focusedEntry(page);
+        expect(entry).toMatchObject({ lit: 'location', ring: false, scrolled: 0, y });
+        expect(entry.bottom, 'out of the list\'s view').toBeGreaterThan(0);
+      });
+    }
   });
 
   test('Back and Forward between two levels put it away at once', async ({ page }) => {

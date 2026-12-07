@@ -1,9 +1,12 @@
 import { useState, useReducer, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
+import type { MouseEvent } from 'react'
 import { NavigationType, useLocation, useNavigationType } from 'react-router-dom'
 import { List, ChevronRight, X } from 'lucide-react'
 import { scrollToSection, type TocLink } from '../utils/toc'
 import { focusLeftNowhere } from '../utils/focus'
 import { inertOutside } from '../utils/inertOutside'
+import { pressedByPointer } from '../utils/pointerPress'
+import { scrollIntoBox } from '../utils/scrollIntoBox'
 import { browserEntryKey } from '../utils/historyEntry'
 import { setTo } from '../utils/setTo'
 import { DESKTOP_LAYOUT } from '../constants/layout'
@@ -50,8 +53,11 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
   // Set by close() with focus inside the drawer, and by noteFocus for a link removed while it
   // held focus: inert, or the removal, would drop that focus to <body>.
   const returnFocus = useRef(false)
+  // Whether the open came from a key or a screen reader, which shows the ring, not a mouse or a finger.
+  const openRing = useRef(false)
 
-  const open = useCallback(() => {
+  const open = useCallback((e: MouseEvent) => {
+    openRing.current = !pressedByPointer(e)
     setOpenedFor(browserEntryKey())
     setAnimates(true)
     setIsOpen(true)
@@ -107,6 +113,18 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
     if (!isOpen) return
     return inertOutside([drawerRef.current, backdropRef.current])
   }, [isOpen, location])
+
+  // Opening puts focus on the entry for the section on screen, else the first: Enter jumps from
+  // there, and Shift+Tab reaches the close button. After a key the list scrolls to show it; a
+  // press leaves the list as it was.
+  useLayoutEffect(() => {
+    if (!isOpen) return
+    const scroller = scrollerRef.current
+    const entry = scroller?.querySelector<HTMLElement>('a[aria-current="location"]') ?? scroller?.querySelector<HTMLElement>('a[href]')
+    if (!scroller || !entry) return
+    if (openRing.current) scrollIntoBox(scroller, entry)
+    entry.focus({ preventScroll: true, focusVisible: openRing.current })
+  }, [isOpen])
 
   // The drawer and its backdrop are lg:hidden, so the desktop layout (a tablet turned to landscape,
   // a window widened) puts it away, as the Navbar's drawer is. No focus moves: the Contents button
