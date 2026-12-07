@@ -163,6 +163,9 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         // Below the desktop layout the search doesn't show, so the key is left to the browser.
         if (!window.matchMedia(DESKTOP_LAYOUT).matches) return
+        // Over a dialog or the image viewer the search would open behind it, so the key is left to
+        // the browser too.
+        if (document.querySelector('dialog[open], [aria-modal="true"]')) return
         e.preventDefault()
         // A closed search opened from somewhere on the page gives focus back there when it closes.
         if (triggerRef.current) {

@@ -135,3 +135,71 @@ test.describe('a pick on an address with a trailing slash', () => {
     expect(await address(page), 'the slash kept').toBe(`${LEVEL}/#${card}`);
   });
 });
+
+// Whether the app took each K pressed from here on, read once the press has reached every listener.
+async function watchK(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { kTaken: boolean[] };
+    w.kTaken = [];
+    addEventListener('keydown', e => {
+      if (e.key === 'k') setTimeout(() => w.kTaken.push(e.defaultPrevented), 0);
+    });
+  });
+  return () => page.evaluate(() => (window as unknown as { kTaken: boolean[] }).kTaken);
+}
+
+// Over the image viewer or a dialog, where the search would open behind it, Ctrl+K and Cmd+K are
+// left to the browser and open nothing. Once it has gone they open the search again. The dialog is
+// a stand-in for the app's two, the same element opened the same way.
+test.describe('Ctrl+K over the image viewer or a dialog', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  const VIEWER = '.yarl__portal';
+  const surfaces = {
+    'the image viewer': {
+      open: async (page: Page) => {
+        await page.goto('/cosmetics/nano-suits');
+        await page.locator('section[id] article[id] button[type="button"]:has(img)').first().click();
+        await expect(page.locator(VIEWER)).toBeVisible();
+      },
+      close: async (page: Page) => {
+        await page.keyboard.press('Escape');
+        await expect(page.locator(VIEWER)).toHaveCount(0);
+      },
+    },
+    'a dialog': {
+      open: async (page: Page) => {
+        await page.goto('/privacy');
+        await page.evaluate(() => {
+          const dialog = document.createElement('dialog');
+          dialog.innerHTML = '<p>E2E dialog</p><button type="button">E2E button</button>';
+          document.body.append(dialog);
+          dialog.showModal();
+        });
+        await expect(page.getByRole('button', { name: 'E2E button', exact: true })).toBeFocused();
+      },
+      close: async (page: Page) => {
+        await page.evaluate(() => document.querySelector('dialog')!.close());
+      },
+    },
+  };
+
+  for (const [name, surface] of Object.entries(surfaces)) {
+    for (const [keyName, key] of [['Ctrl+K', 'Control+k'], ['Cmd+K', 'Meta+k']] as const) {
+      test(`${keyName} over ${name} is left to the browser, and opens the search once it has gone`, async ({ page }) => {
+        await surface.open(page);
+        const taken = await watchK(page);
+        await page.keyboard.press(key);
+        await expect.poll(taken, 'the press reached the page, and the app left it alone').toEqual([false]);
+        await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await expect(box(page), 'no search behind it').toHaveCount(0);
+        // By its label: under the viewer the page is inert, so out of the accessibility tree.
+        await expect(page.locator('button[aria-label="Search (Ctrl+K)"]'), 'the search, still closed').toHaveCount(1);
+        await surface.close(page);
+        await page.keyboard.press(key);
+        await expect(box(page)).toBeFocused();
+        await expect.poll(taken, 'the app took the second press').toEqual([false, true]);
+      });
+    }
+  }
+});
