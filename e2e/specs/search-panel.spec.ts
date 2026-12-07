@@ -812,3 +812,81 @@ test.describe('Enter with a modifier', () => {
     });
   });
 });
+
+// A screen reader's activation gives focus back with the ring, as a key does: Chromium's clicks
+// with the left button still held (buttons 1) and Firefox's with no pointer type, where a real
+// click has released the button and has one. Replayed as each engine's source dispatches them, on
+// Close search and on the result for the page already open. A real click still gives none
+// (search-focus.spec.ts and menu-drawer.spec.ts).
+test.describe("a screen reader's activation", () => {
+  const SEQUENCES = {
+    // Focus first, then pointerdown, mousedown, pointerup, mouseup and a click with detail 1,
+    // pointer type "mouse" and buttons 1 (ax_object.cc, simulated_event_util.cc).
+    Chromium: (el: HTMLElement) => {
+      el.focus();
+      const o = { bubbles: true, cancelable: true, composed: true, button: 0, clientX: 1, clientY: 1 };
+      el.dispatchEvent(new PointerEvent('pointerdown', { ...o, pointerType: 'mouse', pointerId: 1, isPrimary: true, buttons: 1 }));
+      el.dispatchEvent(new MouseEvent('mousedown', { ...o, buttons: 1 }));
+      el.dispatchEvent(new PointerEvent('pointerup', { ...o, pointerType: 'mouse', pointerId: 1, isPrimary: true, buttons: 1 }));
+      el.dispatchEvent(new MouseEvent('mouseup', { ...o, buttons: 1 }));
+      el.dispatchEvent(new PointerEvent('click', { ...o, pointerType: 'mouse', pointerId: 1, isPrimary: true, detail: 1, buttons: 1 }));
+    },
+    // Mousedown, mouseup and a click with detail 1 and no pointer type, with no pointer events
+    // (LocalAccessible.cpp).
+    Firefox: (el: HTMLElement) => {
+      const o = { bubbles: true, cancelable: true, composed: true, button: 0, clientX: 1, clientY: 1 };
+      el.dispatchEvent(new MouseEvent('mousedown', { ...o, buttons: 1 }));
+      el.dispatchEvent(new MouseEvent('mouseup', o));
+      el.dispatchEvent(new PointerEvent('click', { ...o, pointerType: '', pointerId: 0, detail: 1 }));
+    },
+  };
+  const ringOn = (target: Locator) => target.evaluate(el => el === document.activeElement && el.matches(':focus-visible'));
+  const LEVEL = '/levels/eidos-7';
+
+  for (const [engine, activate] of Object.entries(SEQUENCES)) {
+    test.describe(`as ${engine} sends it`, () => {
+      test.describe('in the bar', () => {
+        test.use({ viewport: { width: 1280, height: 800 } });
+
+        test('on Close search gives the Search button focus with the ring', async ({ page }) => {
+          await page.goto('/privacy');
+          await page.mouse.move(5, 700);
+          await openDesktop(page);
+          await page.getByRole('button', { name: 'Close search', exact: true }).evaluate(activate);
+          await expect(searchButton(page)).toBeFocused();
+          expect(await ringOn(searchButton(page)), 'the ring shows').toBe(true);
+        });
+
+        test('on the result for the page already open gives the Search button focus with the ring', async ({ page }) => {
+          await stubSearch(page, [{ kind: 'level', title: 'E2E page', url: LEVEL }]);
+          await page.goto(LEVEL);
+          await page.mouse.move(5, 700);
+          await openDesktop(page);
+          await box(page).fill('e2e');
+          await panel(page).getByRole('option', { name: 'E2E page', exact: true }).evaluate(activate);
+          await expect(searchButton(page)).toBeFocused();
+          expect(await ringOn(searchButton(page)), 'the ring shows').toBe(true);
+        });
+      });
+
+      test.describe('in the phone menu', () => {
+        test.use({ viewport: { width: 390, height: 844 } });
+
+        test('on the result for the page already open gives the menu button focus with the ring', async ({ page }) => {
+          await stubSearch(page, [{ kind: 'level', title: 'E2E page', url: LEVEL }]);
+          await page.goto(LEVEL);
+          await openPhone(page);
+          await phoneBox(page).fill('e2e');
+          const result = drawer(page).getByRole('option', { name: 'E2E page', exact: true });
+          await expect(result).toBeVisible();
+          // A press on the status line first, so nothing wears the ring as the activation comes, as
+          // after a screen reader's, which focuses as a mouse does.
+          await drawer(page).getByText('1 result found', { exact: true }).click();
+          await result.evaluate(activate);
+          await expect(menuButton(page)).toBeFocused();
+          expect(await ringOn(menuButton(page)), 'the ring shows').toBe(true);
+        });
+      });
+    });
+  }
+});

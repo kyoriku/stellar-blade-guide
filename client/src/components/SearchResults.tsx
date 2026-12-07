@@ -6,6 +6,7 @@ import { errorMessage } from '../services/api'
 import { usePrefetch } from '../hooks/usePrefetch'
 import { optionId, SEARCH_UNAVAILABLE } from '../hooks/useSearchCombobox'
 import { inPlace, isOpenAddress } from '../utils/openAddress'
+import { pressedByPointer } from '../utils/pointerPress'
 
 type Result = SearchResponse['results'][number]
 
@@ -17,7 +18,7 @@ interface SearchResultsProps {
   error?: unknown
   /**
    * A plain left click on a result; `stay` when it's the page already open, where nothing moves,
-   * and `byPointer` when a press made it, not Enter.
+   * and `byPointer` when a press made it, not Enter or a screen reader.
    */
   onResultClick: (stay: boolean, byPointer?: boolean) => void
   activeIndex?: number
@@ -87,8 +88,8 @@ export function SearchResults({
     // prevented, leaves this tab's search as it is, as a middle click does.
     if (e.button !== 0 || e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || e.defaultPrevented) return
     const open = isOpenAddress(url, location)
-    // A click from Enter has no detail, so focus goes back with the focus ring.
-    onResultClick(open && !parsePath(url).hash, e.detail > 0)
+    // Focus goes back with the focus ring after Enter or a screen reader's activation.
+    onResultClick(open && !parsePath(url).hash, pressedByPointer(e))
     if (!open) return
     e.preventDefault()
     void navigate(inPlace(url), { replace: true })

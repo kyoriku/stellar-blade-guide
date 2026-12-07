@@ -110,10 +110,13 @@ function Navbar() {
   const drawerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   // A close that takes the reader nowhere gives focus back to the menu button, from the drawer or
-  // from nothing. Focus moved elsewhere meanwhile stays put.
-  const closeDrawer = useCallback((giveFocusBack: boolean) => {
+  // from nothing, with the ring as `focusVisible` asks, or as the browser chooses. Focus moved
+  // elsewhere meanwhile stays put.
+  const closeDrawer = useCallback((giveFocusBack: boolean, focusVisible?: boolean) => {
     setIsOpen(false);
-    if (giveFocusBack && focusLeftNowhere(drawerRef.current)) menuButtonRef.current?.focus();
+    if (giveFocusBack && focusLeftNowhere(drawerRef.current)) {
+      menuButtonRef.current?.focus(focusVisible === undefined ? undefined : { focusVisible });
+    }
   }, []);
   // The scroller the phone's results sit in, which keeps the highlighted one in view.
   const drawerScrollerRef = useRef<HTMLDivElement>(null);
@@ -720,8 +723,9 @@ function Navbar() {
                     isLoading={mobileSearchPending}
                     isError={mobileSearchError}
                     error={mobileSearchErrorObj}
-                    // The page you're on, where nothing moves, gives focus back to the menu button.
-                    onResultClick={stay => (stay ? closeDrawer(true) : setIsOpen(false))}
+                    // The page you're on, where nothing moves, gives focus back to the menu button,
+                    // with the ring after Enter or a screen reader's activation.
+                    onResultClick={(stay, byPointer) => (stay ? closeDrawer(true, byPointer ? undefined : true) : setIsOpen(false))}
                     activeIndex={drawerSearch.activeIndex}
                     warmBy={drawerSearch.warmBy}
                     listboxId={drawerSearch.listboxId}

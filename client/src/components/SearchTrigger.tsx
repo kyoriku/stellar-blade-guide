@@ -6,6 +6,7 @@ import { useSearch } from '../hooks/useSearch'
 import { useSearchCombobox } from '../hooks/useSearchCombobox'
 import { DESKTOP_LAYOUT } from '../constants/layout'
 import { focusLeftNowhere } from '../utils/focus'
+import { pressedByPointer } from '../utils/pointerPress'
 import { SearchResults } from './SearchResults'
 
 interface SearchTriggerProps {
@@ -45,8 +46,9 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
   const panelRef = useRef<HTMLDivElement>(null)
   // Set by close(true): once the search has closed, focus goes back to what opened it.
   const returnFocus = useRef(false)
-  // Set when a pointer press closed it: focus goes back without the focus ring, as after a click.
-  const quietReturn = useRef(false)
+  // How a close that gives focus back shows it: false after a pointer press, with no ring, as
+  // after a click; true after a key or a screen reader's activation; unset leaves it to the browser.
+  const ringOnReturn = useRef<boolean | undefined>(undefined)
   // What had focus when Ctrl+K opened the search, if anything did: what opened it then.
   const opener = useRef<HTMLElement | null>(null)
   // The button of the open panel the opener sat in, which opening the search may close.
@@ -90,9 +92,9 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
   }, [isExpanded, avoidRef])
 
   // Every way the search closes. One that takes the reader nowhere gives focus back.
-  const close = useCallback((giveFocusBack: boolean, byPointer = false) => {
+  const close = useCallback((giveFocusBack: boolean, focusVisible?: boolean) => {
     returnFocus.current = giveFocusBack
-    quietReturn.current = byPointer
+    ringOnReturn.current = focusVisible
     setIsExpanded(false)
     setQuery('')
   }, [])
@@ -117,12 +119,12 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
       return
     }
     const giveBack = returnFocus.current
-    const quiet = quietReturn.current
+    const ring = ringOnReturn.current
     const from = opener.current
     const panelButton = openerPanel.current
     const panelClosed = openerPanelClosed.current
     returnFocus.current = false
-    quietReturn.current = false
+    ringOnReturn.current = undefined
     opener.current = null
     openerPanel.current = null
     openerPanelClosed.current = false
@@ -133,7 +135,7 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
     // the bell's, and hover may open a nav menu again meanwhile.
     const closedPanel = panelButton?.isConnected && (panelClosed || panelButton.getAttribute('aria-expanded') === 'false') && onScreen(panelButton, bar)
     const target = closedPanel ? panelButton : from?.isConnected && onScreen(from, bar) ? from : triggerRef.current
-    const options: FocusOptions = quiet ? { preventScroll: true, focusVisible: false } : { preventScroll: true }
+    const options: FocusOptions = ring === undefined ? { preventScroll: true } : { preventScroll: true, focusVisible: ring }
     target?.focus(options)
     // One that can't take focus (hidden, inert, disabled) leaves it to the Search button.
     if (document.activeElement !== target) triggerRef.current?.focus(options)
@@ -266,8 +268,8 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
                 setQuery('')
                 inputRef.current?.focus()
               } else {
-                // A click from Enter or Space has no detail, so it keeps the focus ring.
-                close(true, e.detail > 0)
+                // A press gives focus back with no ring; a key or a screen reader, with one.
+                close(true, !pressedByPointer(e))
               }
             }}
             className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-gray-500 hover:text-gray-300 transition-colors cursor-pointer"
@@ -285,7 +287,7 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
           isLoading={isPending}
           isError={isError}
           error={error}
-          onResultClick={close}
+          onResultClick={(stay, byPointer) => close(stay, !byPointer)}
           activeIndex={combobox.activeIndex}
           warmBy={combobox.warmBy}
           listboxId={combobox.listboxId}
