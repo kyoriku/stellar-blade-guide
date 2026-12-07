@@ -3,6 +3,7 @@ import { NavigationType, useLocation, useNavigationType } from 'react-router-dom
 import { List, ChevronRight, X } from 'lucide-react'
 import { scrollToSection, type TocLink } from '../utils/toc'
 import { focusLeftNowhere } from '../utils/focus'
+import { inertOutside } from '../utils/inertOutside'
 import { browserEntryKey } from '../utils/historyEntry'
 import { setTo } from '../utils/setTo'
 import { DESKTOP_LAYOUT } from '../constants/layout'
@@ -45,6 +46,7 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
 
   const buttonRef = useRef<HTMLButtonElement>(null)
   const drawerRef = useRef<HTMLDivElement>(null)
+  const backdropRef = useRef<HTMLDivElement>(null)
   // Set by close() with focus inside the drawer, and by noteFocus for a link removed while it
   // held focus: inert, or the removal, would drop that focus to <body>.
   const returnFocus = useRef(false)
@@ -98,6 +100,13 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [isOpen])
+
+  // While open, everything else is inert, as behind a modal dialog; the backdrop covers the navbar
+  // too. Lifted on each route change and taken again if the drawer stays open.
+  useLayoutEffect(() => {
+    if (!isOpen) return
+    return inertOutside([drawerRef.current, backdropRef.current])
+  }, [isOpen, location])
 
   // The drawer and its backdrop are lg:hidden, so the desktop layout (a tablet turned to landscape,
   // a window widened) puts it away, as the Navbar's drawer is. No focus moves: the Contents button
@@ -175,6 +184,7 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
       {/* Backdrop */}
       {isOpen && (
         <div
+          ref={backdropRef}
           className="lg:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm"
           // Holds the page still without pinning the body. touch-action only
           // suppresses browser-handled gestures, so the tap-to-close below

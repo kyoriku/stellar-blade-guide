@@ -1,11 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
+import { focusLastIn, inertInRoot, tabStops, underInert } from '../helpers/inert';
 
 // The phone Contents drawer (FloatingTOC) slides out of view when it closes. Inert keeps
 // its links out of the tab order then, its close button has a name, and closing it from
 // the keyboard gives focus back to the Contents button instead of dropping it. Like the
 // lightbox, it closes at once on any navigation (Back and Forward keep the page mounted when
-// the other entry's data is cached), unless it was opened for the page still rendering.
+// the other entry's data is cached), unless it was opened for the page still rendering. While it
+// is open everything else is inert, as behind a modal dialog: its backdrop covers the navbar too.
 
 const LEVEL = '/levels/eidos-7';
 const SECTION = 'parking-tower';
@@ -332,17 +334,112 @@ test.describe('the phone Contents drawer', () => {
     expect(await focuses(), 'one move, from the drawer').toBe(1);
   });
 
-  test('Back with focus outside it leaves focus where it is', async ({ page }) => {
+  test('Back with focus outside it, on a toast, leaves focus where it is', async ({ page }) => {
+    // A guest's checkmark the browser won't keep raises a toast, which renders outside the app: the
+    // one place outside the open drawer that takes focus.
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        get() { throw new DOMException('Access is denied for this document.', 'SecurityError'); },
+      });
+    });
+    await page.goto(LEVEL);
+    await showsLevel(page, 'Eidos 7');
     await toXion(page);
-    await openByClick(page);
-    const menu = page.getByRole('button', { name: 'Toggle menu', exact: true });
-    await menu.focus();
+    await page.locator('section[id] article[id]').first().getByRole('button', { name: 'Mark as found', exact: true }).click();
+    const dismiss = page.getByRole('status').getByRole('button', { name: 'Dismiss', exact: true });
+    await expect(dismiss).toBeVisible();
+    // A pointer over the toast keeps it up. It covers the Contents button, so the keyboard opens it.
+    await dismiss.hover();
+    await openByKeyboard(page);
+    await focusLastIn(page, DRAWER);
+    await page.keyboard.press('Tab');
+    await expect(dismiss, 'the toast stays reachable').toBeFocused();
     const focuses = await countFocus(page);
     await page.goBack();
     await expect(page).toHaveURL(new RegExp(`${LEVEL}$`));
     await expect(drawer(page)).toHaveAttribute('inert');
-    await expect(menu).toBeFocused();
+    await expect(dismiss).toBeFocused();
     expect(await focuses(), 'the Contents button took no focus').toBe(0);
+  });
+
+  test('Tab past its end never reaches the page or the bar behind it, which take no focus', async ({ page }) => {
+    await openByClick(page);
+    // Its last entry: a level's last place, or the e2e fixture's.
+    await focusLastIn(page, DRAWER);
+    const stops = await tabStops(page, 6, { drawer: DRAWER });
+    expect(stops.filter(stop => stop !== 'drawer' && stop !== 'nothing'), 'nothing behind the drawer').toEqual([]);
+    expect(stops, 'Tab comes back round into the drawer').toContain('drawer');
+    for (const behind of [nextLink(page), page.locator('nav a[href="/"]').first(), contents(page)]) {
+      await behind.focus();
+      await expect(behind, 'refuses focus').not.toBeFocused();
+    }
+  });
+
+  test('an element added beside it while it is open is inert until it closes, unless its owner made it inert meanwhile', async ({ page }) => {
+    await openByClick(page);
+    // As a section that loads late would be, in the drawer's own parent. The second one's owner
+    // lifts its inert while the drawer is open, which holds, and then sets it, which outlasts the drawer.
+    const added = await page.evaluate(async (selector) => {
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      const [plain, owned] = ['e2e-late', 'e2e-owned'].map((id) => {
+        const late = document.createElement('button');
+        late.id = id;
+        document.querySelector(selector)!.parentElement!.append(late);
+        return late;
+      });
+      await frame();
+      const taken = plain.inert && owned.inert;
+      owned.inert = false;
+      await frame();
+      const held = owned.inert;
+      owned.inert = true;
+      await frame();
+      return { taken, held };
+    }, DRAWER);
+    expect(added, 'inert while the drawer is open, the owner\'s lift included').toEqual({ taken: true, held: true });
+    await closeButton(page).click();
+    await expect(drawer(page)).toHaveAttribute('inert');
+    await expect(page.locator('#e2e-late')).not.toHaveAttribute('inert');
+    await expect(page.locator('#e2e-owned'), 'as its owner left it').toHaveAttribute('inert');
+  });
+
+  test('closing it gives every element back the inert state it had, the closed phone menu included', async ({ page }) => {
+    const before = await inertInRoot(page);
+    await openByClick(page);
+    expect(await underInert(page.getByRole('heading', { level: 1 })), 'everything else is inert while it is open').toBe(true);
+    await closeButton(page).click();
+    await expect(drawer(page)).toHaveAttribute('inert');
+    expect(await inertInRoot(page)).toEqual(before);
+    // Inert through its own prop: lifted, it would put the menu's links in the Tab order off screen.
+    await expect(page.locator('#mobile-menu')).toHaveAttribute('inert', '');
+  });
+
+  test('a route change or leaving the page while it is open gives every element back the inert state it had', async ({ page }) => {
+    // Read where the Next link's click leaves Eidos 7, and where Back returns: the desktop Back to
+    // top is inert only near the top.
+    await nextLink(page).scrollIntoViewIfNeeded();
+    const backToTop = page.locator('button.lg\\:flex[aria-label="Back to top"]');
+    await expect(backToTop).not.toHaveAttribute('inert');
+    const eidos = await inertInRoot(page);
+    await toXion(page);
+    await openByClick(page);
+    await page.goBack();
+    await showsLevel(page, 'Eidos 7');
+    await expect(drawer(page)).toHaveAttribute('inert');
+    await expect(backToTop).not.toHaveAttribute('inert');
+    expect(await inertInRoot(page), 'Back').toEqual(eidos);
+
+    // A link followed by a script, which inert doesn't stop, to a page with no Contents drawer.
+    await openByClick(page);
+    await page.locator('nav a[href="/"]').first().evaluate(a => (a as HTMLAnchorElement).click());
+    await expect(page).toHaveURL(/\/$/);
+    await expect(contents(page)).toHaveCount(0);
+    await expect(page.locator('#mobile-menu')).toHaveAttribute('inert', '');
+    const home = await inertInRoot(page);
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    expect(home, 'as on a fresh load of the home page').toEqual(await inertInRoot(page));
   });
 
   test('slides again once a navigation has put it away', async ({ page }) => {
@@ -356,21 +453,6 @@ test.describe('the phone Contents drawer', () => {
     await closeButton(page).click();
     await expect.poll(slides, 'the close slides').toBe(2);
     await expect(drawer(page)).toHaveAttribute('inert');
-  });
-
-  test('a link pressed from the keyboard behind it puts it away and keeps focus', async ({ page }) => {
-    await toXion(page);
-    await page.goBack();
-    await showsLevel(page, 'Eidos 7');
-    await openByClick(page);
-    // The drawer has no focus trap, so the keyboard reaches the page's own links behind it.
-    await nextLink(page).focus();
-    const focuses = await countFocus(page);
-    await page.keyboard.press('Enter');
-    await showsLevel(page, 'Xion');
-    await expect(drawer(page)).toHaveAttribute('inert');
-    await expect(nextLink(page)).toBeFocused();
-    expect(await focuses(), 'the Contents button took no focus').toBe(0);
   });
 
   test('a typed fragment puts it away', async ({ page }) => {
@@ -421,7 +503,7 @@ test.describe('the phone Contents drawer', () => {
     expect(race, 'the press landed, and Xion never showed').toEqual({ pressed: true, headings: ['Eidos 7'] });
   });
 
-  test('a Back that cancels a link followed from behind it puts it away', async ({ page }) => {
+  test('a Back that cancels a link followed behind it puts it away', async ({ page }) => {
     // The check in Xion's render closes the drawer, though that render never commits, and the Back
     // hands React Router the location it already had: the popstate listener's close must apply.
     await toXion(page);
@@ -434,9 +516,9 @@ test.describe('the phone Contents drawer', () => {
     await expect(lit, 'a section lit at the foot of Eidos 7').toHaveCount(1);
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(lit, 'none lit at the top').toHaveCount(0);
-    await nextLink(page).focus();
     await backWhileRendering(page, '/levels/xion');
-    await page.keyboard.press('Enter');
+    // A script's click, which inert doesn't stop: the page behind the drawer takes no press.
+    await nextLink(page).evaluate(a => (a as HTMLAnchorElement).click());
     const afterBack = () => page.evaluate(() => (window as unknown as { afterBack: AfterBack | null }).afterBack);
     await expect.poll(afterBack, 'Back landed').not.toBeNull();
     await expect(page).toHaveURL(new RegExp(`${LEVEL}$`));

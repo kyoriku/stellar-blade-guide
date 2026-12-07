@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { tapAsSafari } from '../helpers/safari';
+import { focusLastIn, inertInRoot, tabStops, underInert } from '../helpers/inert';
 import { buildSlugMap } from '../../client/src/utils/slugify';
 
 // The phone menu, the drawer under the menu button. When it closes without taking the reader
@@ -9,7 +10,8 @@ import { buildSlugMap } from '../../client/src/utils/slugify';
 // meanwhile. A link or a pick that lands somewhere leaves focus to the page, and Clear search
 // keeps focus in the box. Back closes it even when it cancels a page still rendering, and the
 // desktop layout closes it too. A click the browser takes, such as a Ctrl+click on a result,
-// leaves it open with its search.
+// leaves it open with its search. While it is open the page behind it is inert, as behind a modal
+// dialog, so Tab and a screen reader stay in the drawer and the bar above it.
 // Focus checks after Back and Forward use entries with no fragment: Chromium clears focus after
 // one that lands on a fragment naming an element.
 
@@ -325,17 +327,74 @@ test.describe('the phone menu', () => {
     });
   }
 
-  test('Escape with focus moved out of it closes it and leaves focus where it is', async ({ page }) => {
+  test('Escape with focus moved out of it, to the bar, closes it and leaves focus where it is', async ({ page }) => {
     await page.goto(LEVEL);
     await showsLevel(page, 'Eidos 7');
     await openDrawer(page);
-    // The page's own Next link, behind the drawer, which holds no focus trap.
-    await nextLink(page).focus();
+    // The logo: the bar above the drawer stays live, where the page behind it takes no focus.
+    const logo = page.locator('nav a[href="/"]').first();
+    await logo.focus();
     const focuses = await countMenuButtonFocus(page);
     await page.keyboard.press('Escape');
     await expectClosed(page);
-    await expect(nextLink(page)).toBeFocused();
+    await expect(logo).toBeFocused();
     expect(await focuses(), 'the menu button took no focus').toBe(0);
+  });
+
+  test('Tab past its end never reaches the page behind it, which takes no focus', async ({ page }) => {
+    await page.goto(LEVEL);
+    await showsLevel(page, 'Eidos 7');
+    await openDrawer(page);
+    expect(await focusLastIn(page, '#mobile-menu'), "the drawer's last control").toBe('Create account');
+    const stops = await tabStops(page, 6, { drawer: '#mobile-menu', bar: 'nav' });
+    expect(stops.filter(stop => stop.startsWith('page')), 'nothing behind the drawer').toEqual([]);
+    expect(stops, 'Tab comes round to the bar and back into the drawer').toEqual(expect.arrayContaining(['bar', 'drawer']));
+    await nextLink(page).focus();
+    await expect(nextLink(page), "the page's own Next link refuses focus").not.toBeFocused();
+  });
+
+  test('a toast stays reachable while it is open', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        get() { throw new DOMException('Access is denied for this document.', 'SecurityError'); },
+      });
+    });
+    await page.goto(LEVEL);
+    await showsLevel(page, 'Eidos 7');
+    // A guest's checkmark the browser won't keep raises a toast, which renders outside the app.
+    await page.locator(CARDS).first().getByRole('button', { name: 'Mark as found', exact: true }).tap();
+    const dismiss = page.getByRole('status').getByRole('button', { name: 'Dismiss', exact: true });
+    await expect(dismiss).toBeVisible();
+    await dismiss.hover();
+    await openDrawer(page);
+    await focusLastIn(page, '#mobile-menu');
+    await page.keyboard.press('Tab');
+    await expect(dismiss).toBeFocused();
+  });
+
+  test('closing it gives every element back the inert state it had', async ({ page }) => {
+    await page.goto(LEVEL);
+    await showsLevel(page, 'Eidos 7');
+    // The page's Contents drawer, closed, which is inert through its own prop.
+    const contents = page.locator('div:has(> div > button[aria-label="Close table of contents"])');
+    await expect(contents).toHaveAttribute('inert', '');
+    // Nothing beside the drawer is inert before it opens, so add something that is, as the closed
+    // phone menu is beside the Contents drawer.
+    await page.evaluate(() => {
+      const was = document.createElement('button');
+      was.id = 'e2e-was-inert';
+      was.inert = true;
+      document.getElementById('mobile-menu')!.parentElement!.append(was);
+    });
+    const before = await inertInRoot(page);
+    await openDrawer(page);
+    expect(await underInert(page.getByRole('heading', { level: 1 })), 'the page behind is inert while it is open').toBe(true);
+    await menuButton(page).tap();
+    await expectClosed(page);
+    expect(await inertInRoot(page)).toEqual(before);
+    await expect(page.locator('#e2e-was-inert')).toHaveAttribute('inert', '');
+    await expect(contents, 'still inert, out of the Tab order off screen').toHaveAttribute('inert', '');
   });
 
   test('Escape while it is closed does nothing', async ({ page }) => {

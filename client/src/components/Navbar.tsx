@@ -21,6 +21,7 @@ import { DESKTOP_LAYOUT } from '../constants/layout'
 import { useMenuButton } from '../hooks/useMenuButton'
 import { browserEntryKey } from '../utils/historyEntry'
 import { focusLeftNowhere } from '../utils/focus'
+import { inertOutside } from '../utils/inertOutside'
 
 // The account menu's items: the current page's in cyan, the others lit on hover and
 // on keyboard focus alike, as in the admin page's row menus (the arrows move focus
@@ -108,6 +109,8 @@ function Navbar() {
   // Takes back the focus a closing drawer held, which inert would drop to <body>. Always mounted.
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   // A close that takes the reader nowhere gives focus back to the menu button, from the drawer or
   // from nothing, with the ring as `focusVisible` asks, or as the browser chooses. Focus moved
@@ -286,6 +289,14 @@ function Navbar() {
     return () => { document.body.style.overflow = 'unset'; };
   }, [isOpen]);
 
+  // While open, the page behind the drawer is inert, as behind a modal dialog: Tab, a press and a
+  // screen reader stay in the drawer and the bar above it, whose menu button closes it. Lifted on
+  // each route change and taken again if the drawer stays open, so it holds the page on screen.
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    return inertOutside([navRef.current, backdropRef.current, drawerRef.current]);
+  }, [isOpen, location]);
+
   // The drawer and its backdrop are lg:hidden, so the desktop layout (a tablet turned to landscape,
   // a window widened) closes the drawer, lock and all. No focus moves: the menu button hides too.
   useEffect(() => {
@@ -425,7 +436,7 @@ function Navbar() {
           motivated it turned out to predate both positionings. Don't re-try it
           without a bisect against a build from before either — see
           docs/search-drawer-findings.md. */}
-      <nav className={`fixed inset-x-0 top-0 z-50 border-b border-gray-800 transition-[background-color,box-shadow] duration-300 px-3 lg:px-0 ${scrolled
+      <nav ref={navRef} className={`fixed inset-x-0 top-0 z-50 border-b border-gray-800 transition-[background-color,box-shadow] duration-300 px-3 lg:px-0 ${scrolled
         ? 'bg-[rgba(1,4,9,0.97)] shadow-lg shadow-black/20'
         : 'bg-nav'
         }`}>
@@ -608,6 +619,7 @@ function Navbar() {
       {/* Backdrop Overlay */}
       {isOpen && (
         <div
+          ref={backdropRef}
           className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden"
           onClick={() => { setIsOpen(false); menuButtonRef.current?.focus(); }}
           // Starts below the navbar. At z-40 it loses to the nav either way, so
