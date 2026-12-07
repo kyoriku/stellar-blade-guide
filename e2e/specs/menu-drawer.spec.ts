@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { ACTIVATIONS, ringOn } from '../helpers/activation';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { tapAsSafari } from '../helpers/safari';
 import { focusLastIn, inertInRoot, tabStops, underInert } from '../helpers/inert';
@@ -11,7 +12,8 @@ import { buildSlugMap } from '../../client/src/utils/slugify';
 // keeps focus in the box. Back closes it even when it cancels a page still rendering, and the
 // desktop layout closes it too. A click the browser takes, such as a Ctrl+click on a result,
 // leaves it open with its search. While it is open the page behind it is inert, as behind a modal
-// dialog, so Tab and a screen reader stay in the drawer and the bar above it.
+// dialog, so Tab and a screen reader stay in the drawer and the bar above it. Its backdrop takes a
+// press only while the drawer slides in, and closes it as the drawer's other ways out do.
 // Focus checks after Back and Forward use entries with no fragment: Chromium clears focus after
 // one that lands on a fragment naming an element.
 
@@ -46,6 +48,7 @@ const drawer = (page: Page) => page.locator('#mobile-menu');
 const field = (page: Page) => drawer(page).getByPlaceholder('Search collectibles, walkthroughs, levels…');
 const result = (page: Page, title: string) => drawer(page).getByRole('option', { name: title, exact: true });
 const clearSearch = (page: Page) => drawer(page).getByRole('button', { name: 'Clear search', exact: true });
+const backdrop = (page: Page) => page.locator('div.fixed.inset-0.backdrop-blur-sm.z-40');
 // The level page's own Next link, to the level after it.
 const nextLink = (page: Page) => page.locator('main a').filter({ hasText: /^Next/ });
 
@@ -53,6 +56,16 @@ async function openDrawer(page: Page) {
   await menuButton(page).tap();
   await expect(menuButton(page)).toHaveAttribute('aria-expanded', 'true');
   await expect(drawer(page)).not.toHaveAttribute('inert');
+}
+
+// Holds the drawer's slide at its start from its first frame, as a press in its first moments finds
+// it: off screen, with the backdrop beside it.
+async function holdTheSlide(page: Page) {
+  await drawer(page).evaluate(el => {
+    el.addEventListener('transitionrun', () => {
+      for (const a of el.getAnimations()) { a.pause(); a.currentTime = 0; }
+    });
+  });
 }
 
 async function expectClosed(page: Page) {
@@ -396,6 +409,38 @@ test.describe('the phone menu', () => {
     await expect(page.locator('#e2e-was-inert')).toHaveAttribute('inert', '');
     await expect(contents, 'still inert, out of the Tab order off screen').toHaveAttribute('inert', '');
   });
+
+  test('a tap on its backdrop while it slides in closes it and gives focus back to the menu button', async ({ page }) => {
+    await page.goto(LEVEL);
+    await showsLevel(page, 'Eidos 7');
+    await holdTheSlide(page);
+    // Safari's tap, which leaves focus on nothing.
+    await tapAsSafari(menuButton(page));
+    expect(await focusOnPage(page), 'focus on nothing').toBe(true);
+    await expect(backdrop(page)).toBeVisible();
+    await backdrop(page).tap({ position: { x: 195, y: 400 } });
+    await expectClosed(page);
+    await expect(menuButton(page)).toBeFocused();
+  });
+
+  for (const [engine, activate] of Object.entries(ACTIVATIONS)) {
+    test(`a screen reader's press on its backdrop, as ${engine} sends it, gives focus back with the ring`, async ({ page }) => {
+      await page.goto(LEVEL);
+      await showsLevel(page, 'Eidos 7');
+      await openDrawer(page);
+      await drawer(page).evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+      expect(await page.evaluate(() => !!document.elementFromPoint(195, 400)?.closest('#mobile-menu')),
+        'slid in, the drawer covers its backdrop').toBe(true);
+      // Focus in the drawer, with no ring, as a tap leaves it.
+      const section = drawer(page).getByRole('button', { name: 'Walkthroughs', exact: true });
+      await section.tap();
+      await expect(section).toBeFocused();
+      await backdrop(page).evaluate(activate);
+      await expectClosed(page);
+      await expect(menuButton(page)).toBeFocused();
+      expect(await ringOn(menuButton(page)), 'the ring shows').toBe(true);
+    });
+  }
 
   test('Escape while it is closed does nothing', async ({ page }) => {
     await page.goto(LEVEL);

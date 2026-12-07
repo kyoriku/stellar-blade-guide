@@ -22,6 +22,7 @@ import { useMenuButton } from '../hooks/useMenuButton'
 import { browserEntryKey } from '../utils/historyEntry'
 import { focusLeftNowhere } from '../utils/focus'
 import { inertOutside } from '../utils/inertOutside'
+import { pressedByPointer } from '../utils/pointerPress'
 
 // The account menu's items: the current page's in cyan, the others lit on hover and
 // on keyboard focus alike, as in the admin page's row menus (the arrows move focus
@@ -621,11 +622,10 @@ function Navbar() {
         <div
           ref={backdropRef}
           className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden"
-          onClick={() => { setIsOpen(false); menuButtonRef.current?.focus(); }}
-          // Starts below the navbar. At z-40 it loses to the nav either way, so
-          // a mismatch here is invisible while the nav is taller than this
-          // value — but it would show as a strip of bare page if the nav ever
-          // got shorter. Inline rather than a class so it beats inset-0 above.
+          // Dims the page while the drawer slides in, and takes a press there as the drawer's other
+          // ways out do. Once slid in, the drawer (z-50, the same top, full width) covers it. It
+          // starts at the nav's own height, inline so it beats inset-0.
+          onClick={e => closeDrawer(true, pressedByPointer(e) ? undefined : true)}
           style={{
             top: 'var(--nav-height)',
             animation: 'fadeIn 0.2s ease-out'
