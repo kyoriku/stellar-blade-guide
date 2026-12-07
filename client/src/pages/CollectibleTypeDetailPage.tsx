@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState, useMemo, useCallback } from 'react'
+import { useEffect, useReducer, useRef, useState, useMemo, useCallback } from 'react'
 import { useParams, Link, NavigationType, useLocation, useNavigationType, type Location } from 'react-router-dom'
 import { useCollectiblesByType } from '../hooks/useCollectibles'
 import QueryError from '../components/QueryError'
@@ -244,6 +244,8 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
     [sortedLevelData, sortMode]
   );
   const resetActiveSection = () => setActiveSection('');
+  // The h1 Back to top gives focus to.
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   const view: PageFilters = { cycle: cycleFilter, subtype: subtypeFilter, sort: sortMode };
   const setFilters = (next: PageFilters) => {
@@ -551,7 +553,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
                 onNavigate={handleTocNavigate}
               />
               <div className="mt-3">
-                <BackToTop onScrollToTop={resetActiveSection} />
+                <BackToTop onScrollToTop={resetActiveSection} headingRef={headingRef} />
               </div>
             </div>
           </aside>
@@ -561,7 +563,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
             <div className="mb-8">
               <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start sm:justify-between gap-4">
                 <div>
-                  <h1 className="text-3xl md:text-4xl font-bold text-gray-100 mb-2">{displayTypeName}</h1>
+                  <h1 ref={headingRef} className="text-3xl md:text-4xl font-bold text-gray-100 mb-2">{displayTypeName}</h1>
                   <p className="text-gray-300">
                     {(cycleFilter !== 'All' || subtypeFilter !== 'All')
                       ? `${filteredTotal} of ${totalCollectibles} ${displayTypeName}${cycleFilter !== 'All' ? ` (${cycleLabel(cycleFilter)})` : ''}${subtypeFilter !== 'All' ? ` (${subtypeFilter})` : ''}`
@@ -674,7 +676,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
               activeSection={activeSection}
               onNavigate={handleTocNavigate}
             />
-            <MobileBackToTop onScrollToTop={resetActiveSection} />
+            <MobileBackToTop onScrollToTop={resetActiveSection} headingRef={headingRef} />
 
             {/* Collectibles grouped by level (or flat A-Z), in the order usePageLightbox walks them
                 (typePageGalleries) and typePageAnchors lists their ids (utils/pageAnchors.ts) */}

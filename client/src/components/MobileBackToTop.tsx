@@ -1,10 +1,16 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, type RefObject } from 'react'
 import { ArrowUp } from 'lucide-react'
 import { useFloatingControl } from '../hooks/useFloatingControl'
 import { replaceAddress } from '../utils/historyEntry'
 import { noteJump } from '../hooks/useScrollMemory'
+import { focusInPlace } from '../utils/focus'
 
-export default function MobileBackToTop({ onScrollToTop }: { onScrollToTop?: () => void }) {
+// headingRef: the page's h1, which takes focus once the button has taken the page to the top and
+// gone, so focus doesn't drop to the page.
+export default function MobileBackToTop({ onScrollToTop, headingRef }: {
+  onScrollToTop?: () => void
+  headingRef: RefObject<HTMLHeadingElement | null>
+}) {
   const [visible, setVisible] = useState(false)
 
   useEffect(() => {
@@ -28,6 +34,7 @@ export default function MobileBackToTop({ onScrollToTop }: { onScrollToTop?: () 
         replaceAddress(window.location.pathname + window.location.search)
         noteJump()
         onScrollToTop?.()
+        if (headingRef.current) focusInPlace(headingRef.current, { preventScroll: true })
       }}
       className="lg:hidden fixed bottom-6 left-4 z-40 flex items-center gap-2 px-4 py-2.5 bg-secondary border border-gray-700 hover:border-cyan-500/50 rounded-full shadow-lg shadow-black/40 text-sm font-medium text-gray-200 hover:text-white transition-all duration-200 cursor-pointer"
       aria-label="Back to top"

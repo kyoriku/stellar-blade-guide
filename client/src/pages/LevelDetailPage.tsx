@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState, useMemo, useCallback } from 'react'
+import { useEffect, useReducer, useRef, useState, useMemo, useCallback } from 'react'
 import { useParams, Link, NavigationType, useLocation, useNavigationType } from 'react-router-dom'
 import { useLevelCollectibles } from '../hooks/useCollectibles'
 import QueryError from '../components/QueryError'
@@ -110,6 +110,8 @@ function LevelDetailPage() {
 
   // The filtered list: the sections a cycle filter brings back are new elements to observe.
   const [activeSection, setActiveSection] = useActiveSection('section[id]', [filteredLocationData]);
+  // The h1 Back to top gives focus to.
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const resetActiveSection = () => setActiveSection('');
 
   // Once per navigation, in render so its own commit (the jump included) shows the right list,
@@ -332,7 +334,7 @@ function LevelDetailPage() {
                 activeSection={activeSection}
               />
               <div className="mt-3">
-                <BackToTop onScrollToTop={resetActiveSection} />
+                <BackToTop onScrollToTop={resetActiveSection} headingRef={headingRef} />
               </div>
             </div>
           </aside>
@@ -342,7 +344,7 @@ function LevelDetailPage() {
             <div className="mb-8">
               <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start sm:justify-between gap-4">
                 <div>
-                  <h1 className="text-3xl md:text-4xl font-bold text-gray-100 mb-2">{displayLevelName}</h1>
+                  <h1 ref={headingRef} className="text-3xl md:text-4xl font-bold text-gray-100 mb-2">{displayLevelName}</h1>
                   <p className="text-gray-300">
                     {cycleFilter !== 'All'
                       ? `${filteredTotal} of ${totalCollectibles} collectibles (${cycleLabel(cycleFilter)})`
@@ -393,7 +395,7 @@ function LevelDetailPage() {
                 currentLevel={levelName} 
                 activeSection={activeSection} 
               />
-              <MobileBackToTop onScrollToTop={resetActiveSection} />
+              <MobileBackToTop onScrollToTop={resetActiveSection} headingRef={headingRef} />
             </div>
 
             {/* Collectible sections, in the order usePageLightbox walks them (levelPageGalleries)

@@ -48,6 +48,22 @@ export function startTabHere(): void {
   }
 }
 
+// Focuses something that takes no focus of its own (a heading, a comment), with a tabindex only
+// while it holds focus, so a press on it later still leaves focus on the page.
+export function focusInPlace(el: HTMLElement, options?: FocusOptions): void {
+  if (el.hasAttribute('tabindex')) {
+    el.focus(options)
+    return
+  }
+  el.tabIndex = -1
+  const letGo = () => el.removeAttribute('tabindex')
+  el.addEventListener('blur', letGo, { once: true })
+  el.focus(options)
+  if (document.activeElement === el) return
+  el.removeEventListener('blur', letGo)
+  letGo()
+}
+
 // A control out of sight gives up focus, and the next Tab starts where the reader is.
 export function giveUpFocus(control: HTMLElement): void {
   control.blur()

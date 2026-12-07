@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react'
-import { useParams, Link, useLocation } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useRef, type MouseEvent } from 'react'
+import { useParams, Link, NavigationType, useLocation, useNavigationType } from 'react-router-dom'
 import { useWalkthrough, useWalkthroughsByType } from '../hooks/useWalkthroughs'
 import QueryError from '../components/QueryError'
 import { useToast } from '../context/ToastContext'
@@ -23,6 +23,7 @@ import { walkthroughTypeName } from '../utils/walkthroughTypeName'
 import { sectionAnchor, slugifySection } from '../utils/slugify'
 import { walkthroughPriorityIndex } from '../utils/pageAnchors'
 import { serverWalkthroughTitle } from '../utils/serverHead'
+import { focusInPlace, focusLeftNowhere } from '../utils/focus'
 import { WALKTHROUGH_IMAGES } from '../constants/categoryImages'
 import { walkthroughPageSeo } from '../constants/walkthroughSeo'
 import { SECTION_LABELS } from '../constants/sections'
@@ -36,6 +37,7 @@ import MobileBackToTop from '../components/MobileBackToTop'
 function WalkthroughDetailPage() {
   const { type, slug } = useParams<{ type: string; slug: string }>();
   const location = useLocation();
+  const navigationType = useNavigationType();
   // Hand-written head copy for a page that has it in seo.json (the fishing
   // guide); every other walkthrough keeps the generated strings.
   const pageSeo = walkthroughPageSeo(type!, slug!);
@@ -64,6 +66,30 @@ function WalkthroughDetailPage() {
   const footerRef = useRef<HTMLDivElement>(null);
   const footerGrows = window.matchMedia('(width < 40rem)').matches;
   useLateContent(footerRef, !navLoading || !footerGrows, LATE_WAIT_MS);
+
+  // The h1 Back to top gives focus to, and Previous or Next once the page it opens shows: the page
+  // stays mounted, so with that page's data cached focus stayed on the same link, now leading
+  // further on, and without it dropped to the page with the skeleton.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const footerTarget = useRef<string | null>(null);
+  const followFooter = (e: MouseEvent, to: string) => {
+    if (e.button !== 0 || e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || e.defaultPrevented) return;
+    footerTarget.current = to;
+  };
+  useLayoutEffect(() => {
+    const target = footerTarget.current;
+    if (!target) return;
+    if (navigationType === NavigationType.Pop || location.pathname !== target) {
+      footerTarget.current = null;
+      return;
+    }
+    if (!ready) return;
+    footerTarget.current = null;
+    // Unless the reader moved focus on meanwhile.
+    if (focusLeftNowhere() || footerRef.current?.contains(document.activeElement)) {
+      if (headingRef.current) focusInPlace(headingRef.current, { preventScroll: true });
+    }
+  }, [ready, location, navigationType]);
 
   // Places the gallery the page loads first (priorityIdx, set after the loading state's early return).
   const openingHash = useOpeningHash(`${type}/${slug}`);
@@ -229,7 +255,7 @@ function WalkthroughDetailPage() {
                 activeSection={activeSection}
               />
               <div className="mt-3">
-                <BackToTop />
+                <BackToTop headingRef={headingRef} />
               </div>
             </div>
           </aside>
@@ -237,7 +263,7 @@ function WalkthroughDetailPage() {
           <div className="flex-1 min-w-0">
             {/* Header */}
             <div className="mb-8">
-              <h1 className="text-3xl md:text-4xl font-bold text-gray-100 mb-2">
+              <h1 ref={headingRef} className="text-3xl md:text-4xl font-bold text-gray-100 mb-2">
                 {walkthrough.title}
               </h1>
               {walkthrough.subtitle && (
@@ -279,7 +305,7 @@ function WalkthroughDetailPage() {
                 links={tocLinks}
                 activeSection={activeSection}
               />
-              <MobileBackToTop />
+              <MobileBackToTop headingRef={headingRef} />
             </div>
 
             {/* Content sections, in the order usePageLightbox walks them (walkthroughGalleries) and
@@ -328,6 +354,7 @@ function WalkthroughDetailPage() {
                     to={`/walkthroughs/${type}/${nextWalkthrough.slug}`}
                     className="group w-full sm:w-auto order-1 sm:order-2 rounded-xl"
                     onMouseEnter={() => void prefetchWalkthroughBySlug(type!, nextWalkthrough.slug)}
+                    onClick={e => followFooter(e, `/walkthroughs/${type}/${nextWalkthrough.slug}`)}
                   >
                     <div className="flex items-center gap-3 p-3 md:px-5 md:py-4 bg-linear-to-r from-cyan-600/20 to-cyan-500/10 hover:from-cyan-600/30 hover:to-cyan-500/20 border border-cyan-500/30 hover:border-cyan-500/50 rounded-xl transition-all duration-200 shadow-lg shadow-cyan-500/10 hover:shadow-cyan-500/20">
                       <div className="flex-1 min-w-0 text-right">
@@ -366,6 +393,7 @@ function WalkthroughDetailPage() {
                     to={`/walkthroughs/${type}/${previousWalkthrough.slug}`}
                     className="group w-full sm:w-auto order-2 sm:order-1 rounded-xl"
                     onMouseEnter={() => void prefetchWalkthroughBySlug(type!, previousWalkthrough.slug)}
+                    onClick={e => followFooter(e, `/walkthroughs/${type}/${previousWalkthrough.slug}`)}
                   >
                     <div className="flex items-center gap-3 p-3 md:px-5 md:py-4 bg-gray-800/50 hover:bg-gray-800 border border-gray-700 hover:border-gray-600 rounded-xl transition-all duration-200">
                       <div className="p-2 bg-gray-700/50 rounded-lg group-hover:bg-gray-700 transition-colors">
