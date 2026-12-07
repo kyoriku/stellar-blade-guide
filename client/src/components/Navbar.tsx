@@ -5,6 +5,7 @@ import BusyLabel from './BusyLabel'
 import { usePrefetch } from '../hooks/usePrefetch'
 import { useAuth } from '../hooks/useAuth'
 import { useSearch } from '../hooks/useSearch'
+import { useSearchCombobox } from '../hooks/useSearchCombobox'
 import { useUserStats, weightedFound } from '../hooks/useUserStats'
 import { useProgress } from '../hooks/useProgress'
 import { SearchTrigger } from './SearchTrigger'
@@ -109,11 +110,27 @@ function Navbar() {
   const drawerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   // A close that takes the reader nowhere gives focus back to the menu button, from the drawer or
-  // from nothing. Focus moved elsewhere meanwhile stays put.
-  const closeDrawer = useCallback((giveFocusBack: boolean) => {
+  // from nothing, with the ring as `focusVisible` asks, or as the browser chooses. Focus moved
+  // elsewhere meanwhile stays put.
+  const closeDrawer = useCallback((giveFocusBack: boolean, focusVisible?: boolean) => {
     setIsOpen(false);
-    if (giveFocusBack && focusLeftNowhere(drawerRef.current)) menuButtonRef.current?.focus();
+    if (giveFocusBack && focusLeftNowhere(drawerRef.current)) {
+      menuButtonRef.current?.focus(focusVisible === undefined ? undefined : { focusVisible });
+    }
   }, []);
+  // The scroller the phone's results sit in, which keeps the highlighted one in view.
+  const drawerScrollerRef = useRef<HTMLDivElement>(null);
+  // The phone search's arrow keys, highlighted row and Enter. Enter closes the drawer as a tap on
+  // the result does.
+  const drawerSearch = useSearchCombobox({
+    query: searchQuery,
+    search: { data: mobileSearchData, isPending: mobileSearchPending, isError: mobileSearchError, error: mobileSearchErrorObj },
+    open: isOpen,
+    scrollerRef: drawerScrollerRef,
+    warmFirst: false,
+    firstRow: title => `The first is ${title}.`,
+    onPick: stay => (stay ? closeDrawer(true) : setIsOpen(false)),
+  });
   // The desktop links, handed to the search so its input can size itself around them.
   const navLinksRef = useRef<HTMLDivElement>(null);
   const [openDropdown, setOpenDropdown] = useState<null | 'walkthroughs' | 'levels' | 'collectibles' | 'upgrades' | 'cosmetics'>(null);
@@ -240,7 +257,8 @@ function Navbar() {
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.isComposing) closeDrawer(true);
+      // Not one an input method is using (keyCode 229: Safari's ends a composition).
+      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) closeDrawer(true);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
@@ -637,7 +655,7 @@ function Navbar() {
               sibling, not its ancestor, so nothing ever passes underneath it —
               but it is left alone here deliberately. */}
           <div className="sticky top-0 z-10 px-4 py-3 flex-shrink-0 bg-primary border-b border-gray-800">
-            <div className="relative">
+            <form className="relative" {...drawerSearch.formProps}>
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 pointer-events-none" />
               <input
                 ref={searchInputRef}
@@ -646,10 +664,13 @@ function Navbar() {
                 placeholder="Search collectibles, walkthroughs, levels…"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                {...drawerSearch.inputProps}
+                aria-label="Search"
                 className="w-full pl-11 pr-10 py-3 border border-gray-600 rounded-xl text-gray-200 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-gray-500 focus:border-gray-500 transition-all text-base"
               />
               {searchQuery && (
                 <button
+                  type="button"
                   // A press leaves focus in the box, so the keyboard stays up, and the box takes it
                   // back from a key press: this button goes once the box is empty.
                   onMouseDown={e => e.preventDefault()}
@@ -660,7 +681,7 @@ function Navbar() {
                   <X className="w-5 h-5" />
                 </button>
               )}
-            </div>
+            </form>
 
             {searchQuery && (
               <div className="mt-2 text-xs text-gray-400">
@@ -674,6 +695,9 @@ function Navbar() {
                       : 'Searching…'}
               </div>
             )}
+            {/* What a screen reader hears once a list has stayed put: polite and read whole, as
+                role="status" is, which the toast region alone carries. */}
+            <p aria-live="polite" aria-atomic="true" className="sr-only">{drawerSearch.status}</p>
           </div>
 
           {/* Scrollable Content. overscroll-contain stops a drag past either end
@@ -684,7 +708,7 @@ function Navbar() {
               needs FloatingTOC's measured touch-action treatment, which is its
               own change: pan-y on a list with nowhere to scroll hands the drag
               straight to the page. */}
-          <div className="overflow-y-auto overscroll-contain mobile-menu-scrollbar flex-1 focus-inset">
+          <div ref={drawerScrollerRef} className="overflow-y-auto overscroll-contain mobile-menu-scrollbar flex-1 focus-inset">
             <div className="space-y-1">
               {searchQuery ? (
                 // Closing divider matches the one under the search field and the
@@ -699,8 +723,12 @@ function Navbar() {
                     isLoading={mobileSearchPending}
                     isError={mobileSearchError}
                     error={mobileSearchErrorObj}
-                    // The page you're on, where nothing moves, gives focus back to the menu button.
-                    onResultClick={stay => (stay ? closeDrawer(true) : setIsOpen(false))}
+                    // The page you're on, where nothing moves, gives focus back to the menu button,
+                    // with the ring after Enter or a screen reader's activation.
+                    onResultClick={(stay, byPointer) => (stay ? closeDrawer(true, byPointer ? undefined : true) : setIsOpen(false))}
+                    activeIndex={drawerSearch.activeIndex}
+                    warmBy={drawerSearch.warmBy}
+                    listboxId={drawerSearch.listboxId}
                   />
                 </div>
               ) : (

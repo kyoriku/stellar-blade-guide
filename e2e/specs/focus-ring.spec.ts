@@ -136,7 +136,7 @@ test.describe('the headings a link lands on', () => {
     await page.keyboard.press('Control+k');
     await expect(page.getByPlaceholder('Search…', { exact: true })).toBeFocused();
     await page.keyboard.type('xx');
-    const result = page.getByRole('link', { name: /A section/ });
+    const result = page.getByRole('option', { name: /A section/ });
     await expect(result).toBeVisible();
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');

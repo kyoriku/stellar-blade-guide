@@ -1,11 +1,12 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 import type { RefObject } from 'react'
-import { parsePath, useLocation, useNavigate } from 'react-router-dom'
+import { flushSync } from 'react-dom'
 import { Search, X } from 'lucide-react'
 import { useSearch } from '../hooks/useSearch'
+import { useSearchCombobox } from '../hooks/useSearchCombobox'
 import { DESKTOP_LAYOUT } from '../constants/layout'
 import { focusLeftNowhere } from '../utils/focus'
-import { isOpenAddress } from '../utils/openAddress'
+import { pressedByPointer } from '../utils/pointerPress'
 import { SearchResults } from './SearchResults'
 
 interface SearchTriggerProps {
@@ -39,15 +40,15 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
   const [isExpanded, setIsExpanded] = useState(false)
   const [inputWidth, setInputWidth] = useState(INPUT_WIDTH)
   const [query, setQuery] = useState('')
-  const [activeIndex, setActiveIndex] = useState(-1)
   const inputRef = useRef<HTMLInputElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   // Set by close(true): once the search has closed, focus goes back to what opened it.
   const returnFocus = useRef(false)
-  // Set when a pointer press closed it: focus goes back without the focus ring, as after a click.
-  const quietReturn = useRef(false)
+  // How a close that gives focus back shows it: false after a pointer press, with no ring, as
+  // after a click; true after a key or a screen reader's activation; unset leaves it to the browser.
+  const ringOnReturn = useRef<boolean | undefined>(undefined)
   // What had focus when Ctrl+K opened the search, if anything did: what opened it then.
   const opener = useRef<HTMLElement | null>(null)
   // The button of the open panel the opener sat in, which opening the search may close.
@@ -58,8 +59,6 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
   // commit rather than during render, so a render React sets aside never reaches it.
   const onExpandRef = useRef(onExpand)
   useEffect(() => { onExpandRef.current = onExpand })
-  const navigate = useNavigate()
-  const location = useLocation()
   // isPending, as on mobile: TanStack's isLoading is false while the query is still
   // debouncing (disabled), which flashed "No results" on the second character.
   const { data, isPending, isError, error } = useSearch(query)
@@ -92,32 +91,25 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
     return () => window.removeEventListener('resize', measure)
   }, [isExpanded, avoidRef])
 
-  // Reset activeIndex when query changes
-  useEffect(() => {
-    setActiveIndex(-1)
-  }, [query])
-
-  // A keyboard move brings the highlighted result whole into view, scrolling the panel the least
-  // it can and never the page.
-  useLayoutEffect(() => {
-    const panel = panelRef.current
-    const row = activeIndex >= 0 ? panel?.querySelector('[data-active]') : null
-    if (!panel || !row) return
-    const top = panel.getBoundingClientRect().top + panel.clientTop
-    const bottom = top + panel.clientHeight
-    const rect = row.getBoundingClientRect()
-    if (rect.top < top) panel.scrollTop -= top - rect.top
-    else if (rect.bottom > bottom) panel.scrollTop += rect.bottom - bottom
-  }, [activeIndex])
-
   // Every way the search closes. One that takes the reader nowhere gives focus back.
-  const close = useCallback((giveFocusBack: boolean, byPointer = false) => {
+  const close = useCallback((giveFocusBack: boolean, focusVisible?: boolean) => {
     returnFocus.current = giveFocusBack
-    quietReturn.current = byPointer
+    ringOnReturn.current = focusVisible
     setIsExpanded(false)
     setQuery('')
-    setActiveIndex(-1)
   }, [])
+
+  // The arrow keys, the highlighted row and Enter. The page you're on, with no card or section to
+  // land on, moves nothing, so focus goes back.
+  const combobox = useSearchCombobox({
+    query,
+    search: { data, isPending, isError, error },
+    open: isExpanded,
+    scrollerRef: panelRef,
+    warmFirst: true,
+    firstRow: title => `Enter opens ${title}.`,
+    onPick: close,
+  })
 
   // The Search button only mounts once the search has closed, and by now React has put back
   // what focus it could, so this sticks. Focus someone moved on meanwhile stays where it is.
@@ -127,12 +119,12 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
       return
     }
     const giveBack = returnFocus.current
-    const quiet = quietReturn.current
+    const ring = ringOnReturn.current
     const from = opener.current
     const panelButton = openerPanel.current
     const panelClosed = openerPanelClosed.current
     returnFocus.current = false
-    quietReturn.current = false
+    ringOnReturn.current = undefined
     opener.current = null
     openerPanel.current = null
     openerPanelClosed.current = false
@@ -143,7 +135,7 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
     // the bell's, and hover may open a nav menu again meanwhile.
     const closedPanel = panelButton?.isConnected && (panelClosed || panelButton.getAttribute('aria-expanded') === 'false') && onScreen(panelButton, bar)
     const target = closedPanel ? panelButton : from?.isConnected && onScreen(from, bar) ? from : triggerRef.current
-    const options: FocusOptions = quiet ? { preventScroll: true, focusVisible: false } : { preventScroll: true }
+    const options: FocusOptions = ring === undefined ? { preventScroll: true } : { preventScroll: true, focusVisible: ring }
     target?.focus(options)
     // One that can't take focus (hidden, inert, disabled) leaves it to the Search button.
     if (document.activeElement !== target) triggerRef.current?.focus(options)
@@ -152,9 +144,13 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
   const expand = () => {
     opener.current = null
     openerPanel.current = null
-    setIsExpanded(true)
-    onExpandRef.current?.()
-    setTimeout(() => inputRef.current?.focus(), 0)
+    // Focused within the tap's own click: iOS raises the keyboard only for a focus made while the
+    // tap's events run, never from a timer.
+    flushSync(() => {
+      setIsExpanded(true)
+      onExpandRef.current?.()
+    })
+    inputRef.current?.focus()
   }
 
   // Cmd+K / Ctrl+K — registered once via ref to avoid re-registering on every render
@@ -163,6 +159,9 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         // Below the desktop layout the search doesn't show, so the key is left to the browser.
         if (!window.matchMedia(DESKTOP_LAYOUT).matches) return
+        // Over a dialog or the image viewer the search would open behind it, so the key is left to
+        // the browser too.
+        if (document.querySelector('dialog[open], [aria-modal="true"]')) return
         e.preventDefault()
         // A closed search opened from somewhere on the page gives focus back there when it closes.
         if (triggerRef.current) {
@@ -184,7 +183,8 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
   useEffect(() => {
     if (!isExpanded) return
     const handler = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing) return
+      // Not one an input method is using (keyCode 229: Safari's ends a composition).
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
       close(focusLeftNowhere(containerRef.current))
     }
     document.addEventListener('keydown', handler)
@@ -198,7 +198,9 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
     const onPop = () => {
       opener.current = null
       openerPanel.current = null
-      close(!!containerRef.current?.contains(document.activeElement))
+      // The panel holds focus only after a press on it, which leaves focus on the page.
+      const at = document.activeElement
+      close(at !== panelRef.current && !!containerRef.current?.contains(at))
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
@@ -228,31 +230,6 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
     return () => document.removeEventListener('mousedown', handler)
   }, [isExpanded, close])
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    // Rows the panel is hiding behind its skeleton can't be selected or opened.
-    const results = isPending ? [] : (data?.results ?? [])
-    const count = results.length
-    if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      setActiveIndex(i => Math.min(i + 1, count - 1))
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      setActiveIndex(i => Math.max(i - 1, -1))
-    } else if (e.key === 'Enter') {
-      if (activeIndex >= 0 && results[activeIndex]) {
-        // Its keypress would press the Search button once that takes focus, and reopen the search.
-        e.preventDefault()
-        // The address already open replaces its entry, so Back still leaves the page.
-        const url = results[activeIndex].navigation_url
-        const open = isOpenAddress(url, location)
-        void navigate(url, { replace: open })
-        // The page you're on, with no card or section to land on: nothing moves, so focus
-        // goes back.
-        close(open && !parsePath(url).hash)
-      }
-    }
-  }
-
   if (!isExpanded) {
     return (
       <button
@@ -270,18 +247,20 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
     <div ref={containerRef} className="hidden lg:block relative">
       <div className="w-9 h-10" aria-hidden="true" />
       <div className="absolute right-0 top-1/2 -translate-y-1/2 z-50" style={{ width: inputWidth }}>
-        <div className="relative">
+        <form className="relative" {...combobox.formProps}>
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={e => setQuery(e.target.value)}
-            onKeyDown={handleKeyDown}
+            {...combobox.inputProps}
+            aria-label="Search"
             placeholder="Search…"
             className="w-full pl-9 pr-8 py-1.5 bg-secondary border border-gray-600 rounded-lg text-sm text-gray-200 placeholder-gray-400 focus:outline-hidden focus:ring-1 focus:ring-gray-500 focus:border-gray-500 transition-colors"
           />
           <button
+            type="button"
             // A press keeps focus in the box, in every engine.
             onMouseDown={e => e.preventDefault()}
             onClick={e => {
@@ -289,8 +268,8 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
                 setQuery('')
                 inputRef.current?.focus()
               } else {
-                // A click from Enter or Space has no detail, so it keeps the focus ring.
-                close(true, e.detail > 0)
+                // A press gives focus back with no ring; a key or a screen reader, with one.
+                close(true, !pressedByPointer(e))
               }
             }}
             className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-gray-500 hover:text-gray-300 transition-colors cursor-pointer"
@@ -298,19 +277,24 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
           >
             <X className="w-4 h-4" />
           </button>
-        </div>
+        </form>
       </div>
-      <div ref={panelRef} className="animate-drop-in absolute right-0 mt-2 w-88 bg-nav backdrop-blur-xl rounded-xl shadow-2xl border border-gray-700 z-50 overflow-hidden max-h-96 overflow-y-auto custom-scrollbar">
+      {/* Never a Tab stop of its own, as a scroll box with nothing to focus becomes. */}
+      <div ref={panelRef} tabIndex={-1} className="animate-drop-in absolute right-0 mt-2 w-88 bg-nav backdrop-blur-xl rounded-xl shadow-2xl border border-gray-700 z-50 overflow-hidden max-h-[min(24rem,calc(100dvh-var(--nav-height)-0.5rem))] overflow-y-auto custom-scrollbar">
         <SearchResults
           query={query}
           data={data}
           isLoading={isPending}
           isError={isError}
           error={error}
-          onResultClick={close}
-          activeIndex={activeIndex}
+          onResultClick={(stay, byPointer) => close(stay, !byPointer)}
+          activeIndex={combobox.activeIndex}
+          warmBy={combobox.warmBy}
+          listboxId={combobox.listboxId}
         />
       </div>
+      {/* Polite and read whole, as role="status" is, which the toast region alone carries. */}
+      <p aria-live="polite" aria-atomic="true" className="sr-only">{combobox.status}</p>
     </div>
   )
 }

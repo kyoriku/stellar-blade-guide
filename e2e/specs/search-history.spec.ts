@@ -56,12 +56,12 @@ async function stubSearch(page: Page, results: Result[]) {
 
 const desktopPanel = (page: Page) => page.locator('.animate-drop-in');
 const drawer = (page: Page) => page.locator('#mobile-menu');
-const resultIn = (panel: Locator, title: string) => panel.getByRole('link', { name: title, exact: true });
+const resultIn = (panel: Locator, title: string) => panel.getByRole('option', { name: title, exact: true });
 
 async function openSearch(page: Page) {
   await page.getByRole('button', { name: 'Search (Ctrl+K)', exact: true }).click();
   await page.getByPlaceholder('Search…').fill('e2e');
-  await expect(desktopPanel(page).getByRole('link').first()).toBeVisible();
+  await expect(desktopPanel(page).getByRole('option').first()).toBeVisible();
 }
 
 async function pickByClick(page: Page, title: string) {
@@ -69,13 +69,13 @@ async function pickByClick(page: Page, title: string) {
   await resultIn(desktopPanel(page), title).click();
 }
 
-// Arrows down to the result, as the box takes them, then Enter.
+// Arrows down to the result from the first, which shows highlighted, as the box takes them, then Enter.
 async function pickByEnter(page: Page, title: string) {
   await openSearch(page);
-  const rows = desktopPanel(page).getByRole('link');
+  const rows = desktopPanel(page).getByRole('option');
   const index = (await rows.allTextContents()).findIndex(text => text.trim() === title);
   expect(index, `a result titled ${title}`).toBeGreaterThanOrEqual(0);
-  for (let i = 0; i <= index; i++) await page.keyboard.press('ArrowDown');
+  for (let i = 0; i < index; i++) await page.keyboard.press('ArrowDown');
   await expect(rows.nth(index)).toHaveClass(/bg-gray-800\/70/);
   await page.keyboard.press('Enter');
 }

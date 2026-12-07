@@ -12,8 +12,9 @@ import { pressAsSafari, tapAsSafari } from '../helpers/safari';
 // link or an item, or on nothing, as a tap or Safari's click on the arrow leaves it, giving
 // focus to the arrow from an item, or from nothing when the arrow opened the menu; with
 // focus elsewhere, in the open search say, the menu stays open, even where the search's own
-// Escape gives focus back inside it. With focus on nothing and the search or the bell's panel
-// open as well, Escape closes only that, giving focus back: one Escape closes one panel.
+// Escape gives focus back inside it. With focus on nothing and the bell's panel open as well,
+// or on the results panel after a press there, Escape closes only that panel, giving focus back:
+// one Escape closes one panel.
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -355,7 +356,7 @@ test.describe('desktop nav menus', () => {
     await searchButton.click();
     await expect(box).toBeFocused();
     await box.fill('e2e');
-    await expect(page.getByRole('link', { name: 'E2E page', exact: true })).toBeVisible();
+    await expect(page.getByRole('option', { name: 'E2E page', exact: true })).toBeVisible();
     // Hovering a menu leaves the search open: the Collectibles label, clear of the open search.
     const arrow = page.getByRole('button', { name: 'Toggle collectibles menu', exact: true });
     await arrow.locator('xpath=preceding-sibling::a').hover();
@@ -368,7 +369,7 @@ test.describe('desktop nav menus', () => {
     await expect(arrow, 'the menu, still open').toHaveAttribute('aria-expanded', 'true');
   });
 
-  test('with focus on nothing while the search is open, Escape closes the search and leaves a menu hover opened open', async ({ page }) => {
+  test('after a press on the results panel, Escape closes the search and leaves a menu hover opened open', async ({ page }) => {
     await page.route('**/api/search/**', route => route.fulfill({
       json: { query: 'e2e', total: 1, results: [{ kind: 'level', id: 1, title: 'E2E page', snippet: null, navigation_url: '/levels/eidos-7', score: 4 }] },
     }));
@@ -378,11 +379,11 @@ test.describe('desktop nav menus', () => {
     await searchButton.click();
     await expect(box).toBeFocused();
     await box.fill('e2e');
-    await expect(results.getByRole('link', { name: 'E2E page', exact: true })).toBeVisible();
-    // A press on the results panel's padding: focus on nothing, the search still open.
+    await expect(results.getByRole('option', { name: 'E2E page', exact: true })).toBeVisible();
+    // A press on the results panel's padding: focus on the panel, the search still open.
     const edge = (await results.boundingBox())!;
     await page.mouse.click(edge.x + 24, edge.y + 2);
-    expect(await focusOnPage(page), 'focus on nothing').toBe(true);
+    await expect(results, 'focus on the panel').toBeFocused();
     const arrow = page.getByRole('button', { name: 'Toggle collectibles menu', exact: true });
     await arrow.locator('xpath=preceding-sibling::a').hover();
     await expect(arrow).toHaveAttribute('aria-expanded', 'true');
@@ -448,7 +449,7 @@ test.describe('desktop nav menus', () => {
     expect(await landed(), 'no landing since').toEqual(['Toggle levels menu']);
   });
 
-  test('with focus on nothing, Escape after Ctrl+K from an item of a menu hover opened again gives focus to its arrow and leaves the menu open', async ({ page }) => {
+  test('after a press on the results panel, Escape after Ctrl+K from an item of a menu hover opened again gives focus to its arrow and leaves the menu open', async ({ page }) => {
     await page.route('**/api/search/**', route => route.fulfill({
       json: { query: 'e2e', total: 1, results: [{ kind: 'level', id: 1, title: 'E2E page', snippet: null, navigation_url: '/levels/eidos-7', score: 4 }] },
     }));
@@ -461,11 +462,11 @@ test.describe('desktop nav menus', () => {
     await expect(arrow).toHaveAttribute('aria-expanded', 'false');
     await expect.poll(() => panel.evaluate(el => getComputedStyle(el).visibility), 'the menu, faded out').toBe('hidden');
     await box.fill('e2e');
-    await expect(results.getByRole('link', { name: 'E2E page', exact: true })).toBeVisible();
-    // A press on the results panel's padding: focus on nothing, the search still open.
+    await expect(results.getByRole('option', { name: 'E2E page', exact: true })).toBeVisible();
+    // A press on the results panel's padding: focus on the panel, the search still open.
     const edge = (await results.boundingBox())!;
     await page.mouse.click(edge.x + 24, edge.y + 2);
-    expect(await focusOnPage(page), 'focus on nothing').toBe(true);
+    await expect(results, 'focus on the panel').toBeFocused();
     await expect(box, 'the search, still open').toHaveCount(1);
     // Hovering the label opens the menu again and leaves the search open.
     await label.hover();

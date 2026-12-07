@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { isOpenAddress, type Address } from './openAddress'
+import { inPlace, isOpenAddress, type Address } from './openAddress'
 
 // An address as a location holds it, split as written: nothing is encoded or decoded.
 function at(path: string): Address {
@@ -60,6 +60,15 @@ const ROWS: [string, string, string, string, boolean][] = [
   ["no hash against '#'", LEVEL, `${LEVEL}#parking-tower`, `${LEVEL}#`, true],
   ["'#' is the page itself after a Contents jump", `${LEVEL}#`, LEVEL, `${LEVEL}#parking-tower`, true],
   ["a router holding '#' holds no hash", LEVEL, `${LEVEL}#`, `${LEVEL}#parking-tower`, true],
+  ['the page, on an address with a trailing slash', LEVEL, `${LEVEL}/`, `${LEVEL}/`, true],
+  ['the page with a trailing slash, on an address without one', `${LEVEL}/`, LEVEL, LEVEL, true],
+  ['a card picked again, on an address with a trailing slash', CARD, `${DOCS}/#truth-of-the-cradle`, `${DOCS}/#truth-of-the-cradle`, true],
+  ['the page after a Contents jump, on an address with a trailing slash', LEVEL, `${LEVEL}/`, `${LEVEL}/#parking-tower`, true],
+  ['the page while at a card, on an address with a trailing slash', DOCS, `${DOCS}/#truth-of-the-cradle`, `${DOCS}/#truth-of-the-cradle`, false],
+  ['another page, on an address with a trailing slash', '/levels/xion', `${LEVEL}/`, `${LEVEL}/`, false],
+  ['two trailing slashes are not trimmed', LEVEL, `${LEVEL}//`, `${LEVEL}//`, false],
+  ['the home page, as itself', '/', '/', '/', true],
+  ["the home page is not '//'", '/', '//', '//', false],
 ]
 
 describe('isOpenAddress', () => {
@@ -80,5 +89,26 @@ describe("isOpenAddress's default, the browser's address", () => {
     expect(isOpenAddress(LEVEL, at(LEVEL))).toBe(true)
     vi.stubGlobal('window', { location: at('/levels/xion') })
     expect(isOpenAddress(LEVEL, at(LEVEL))).toBe(false)
+  })
+})
+
+describe('inPlace', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it("spells the pick with the browser's path, keeping the pick's hash and query", () => {
+    expect(inPlace(LEVEL, at(`${LEVEL}/`))).toBe(`${LEVEL}/`)
+    expect(inPlace(CARD, at(`${DOCS}/#eidos-7`))).toBe(`${DOCS}/#truth-of-the-cradle`)
+    expect(inPlace(`${LEVEL}?ref=e2e`, at(`${LEVEL}/?fbclid=e2e`))).toBe(`${LEVEL}/?ref=e2e`)
+  })
+
+  it("drops the address's own query and hash when the pick has none", () => {
+    expect(inPlace(LEVEL, at(`${LEVEL}?fbclid=e2e#parking-tower`))).toBe(LEVEL)
+  })
+
+  it("reads the browser's address when called", () => {
+    vi.stubGlobal('window', { location: at(`${LEVEL}/`) })
+    expect(inPlace(LEVEL)).toBe(`${LEVEL}/`)
   })
 })

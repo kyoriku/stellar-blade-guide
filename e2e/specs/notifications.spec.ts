@@ -702,21 +702,21 @@ test.describe('notifications', () => {
     const bell = bellButton(page);
     await pressAsSafari(bell);
     await expect(bell).toHaveAttribute('aria-expanded', 'true');
-    // A script's click moves no focus and presses nothing outside the panel, so only the button
-    // itself can close it before the box takes focus a task later, which would close it anyway.
-    const atOpen: AtOpen = await page.evaluate(async () => {
+    // A script's click moves no focus and presses nothing outside the panel. The box takes focus
+    // within the click, which would close the panel by itself, so the bell is read as it does:
+    // the button has closed it already.
+    const atOpen = await page.evaluate(() => {
+      const bellOpen = () => document.querySelector('button[aria-label^="Notifications"]')?.getAttribute('aria-expanded') ?? null;
+      let openAsBoxFocused: string | null = 'never';
+      window.addEventListener('focusin', e => {
+        if (openAsBoxFocused === 'never' && (e.target as Element).matches('nav input')) openAsBoxFocused = bellOpen();
+      }, true);
       document.querySelector<HTMLElement>('button[aria-label="Search (Ctrl+K)"]')!.click();
-      // React commits the click in a microtask; the box takes focus in a later task.
-      await Promise.resolve();
-      await Promise.resolve();
       const box = document.querySelector('nav input');
-      return {
-        open: document.querySelector('button[aria-label^="Notifications"]')?.getAttribute('aria-expanded') ?? null,
-        box: !!box,
-        boxFocused: !!box && document.activeElement === box,
-      };
+      return { open: bellOpen(), box: !!box, boxFocused: !!box && document.activeElement === box, openAsBoxFocused };
     });
-    expect(atOpen, 'the press closes it in its own task').toEqual({ open: 'false', box: true, boxFocused: false });
+    expect(atOpen, 'the press closes it, then the box takes focus, in its own task')
+      .toEqual({ open: 'false', box: true, boxFocused: true, openAsBoxFocused: 'false' });
     await expect(page.getByPlaceholder('Search…', { exact: true })).toBeFocused();
     await expect(bell).toHaveAttribute('aria-expanded', 'false');
     await expect(await bellPanel(page)).toBeHidden();

@@ -117,8 +117,8 @@ const revealButton = (page: Page, account: Account) =>
 const hideButton = (page: Page, account: Account) =>
   page.getByRole('button', { name: ADMIN_COPY.hideFor(account.username), exact: true });
 const searchBox = (page: Page) => page.getByLabel(ADMIN_COPY.searchLabel, { exact: true });
-// The count above the list.
-const statusLine = (page: Page) => page.locator('p[aria-live="polite"]');
+// The count above the list, not the search's lines in the navbar and the phone menu.
+const statusLine = (page: Page) => page.locator('p[aria-live="polite"]:not(nav *):not(#mobile-menu *)');
 // The page's own announcements: not an open dialog's live region, nor the navbar's.
 const announcement = (page: Page) => page.locator('span.sr-only[aria-live="polite"]:not(dialog *):not(nav *)');
 // Results are toasts; the toast container is the page's only role="status".
