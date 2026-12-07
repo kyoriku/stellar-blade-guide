@@ -183,7 +183,7 @@ export function useProgress() {
     // Config-level, NOT mutate-scoped: TanStack only fires mutate-scoped
     // callbacks for the latest mutate() call, so a second click while an
     // earlier write is in flight would strand the earlier id in pendingIds
-    // (checkbox disabled forever). Config-level callbacks run for every
+    // (checkbox refused forever). Config-level callbacks run for every
     // mutation, even after the owning page unmounted.
     onSettled: (_data, _error, { collectibleId }) => {
       setPendingIds(prev => {
@@ -211,7 +211,7 @@ export function useProgress() {
       // Intent is read from the query cache (not render state) at click time:
       // earlier optimistic writes have already landed there, so rapid clicks
       // across different items each compute against the freshest belief. Same-id
-      // clicks are serialized by the pendingIds disable below.
+      // clicks are serialized by pendingIds: the box refuses a press while its save is out.
       const current = queryClient.getQueryData<number[]>(['progress']) ?? []
       const desired = !current.includes(collectibleId)
       setPendingIds(prev => new Set(prev).add(collectibleId))
@@ -231,7 +231,7 @@ export function useProgress() {
   }, [isAuthenticated, writeProgress, queryClient, showToast])
 
   // isCompleted and isToggling are deliberately NOT stabilised: their identity
-  // changing is what repaints a checkbox and disables it mid-write, and
+  // changing is what repaints a checkbox and refuses it mid-write, and
   // e2e/specs/progress.spec.ts asserts both. isAuthenticated stays a real dep
   // for the same kind of reason — stabilising it away would let a just-logged-in
   // user's click fall into the guest localStorage branch above.
