@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { ACTIVATIONS, ringOn } from '../helpers/activation';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { defaultFontSize } from '../helpers/font';
 import { SERVER_ERROR_MESSAGE } from '../../client/src/constants/errorCopy';
@@ -819,31 +820,9 @@ test.describe('Enter with a modifier', () => {
 // Close search and on the result for the page already open. A real click still gives none
 // (search-focus.spec.ts and menu-drawer.spec.ts).
 test.describe("a screen reader's activation", () => {
-  const SEQUENCES = {
-    // Focus first, then pointerdown, mousedown, pointerup, mouseup and a click with detail 1,
-    // pointer type "mouse" and buttons 1 (ax_object.cc, simulated_event_util.cc).
-    Chromium: (el: HTMLElement) => {
-      el.focus();
-      const o = { bubbles: true, cancelable: true, composed: true, button: 0, clientX: 1, clientY: 1 };
-      el.dispatchEvent(new PointerEvent('pointerdown', { ...o, pointerType: 'mouse', pointerId: 1, isPrimary: true, buttons: 1 }));
-      el.dispatchEvent(new MouseEvent('mousedown', { ...o, buttons: 1 }));
-      el.dispatchEvent(new PointerEvent('pointerup', { ...o, pointerType: 'mouse', pointerId: 1, isPrimary: true, buttons: 1 }));
-      el.dispatchEvent(new MouseEvent('mouseup', { ...o, buttons: 1 }));
-      el.dispatchEvent(new PointerEvent('click', { ...o, pointerType: 'mouse', pointerId: 1, isPrimary: true, detail: 1, buttons: 1 }));
-    },
-    // Mousedown, mouseup and a click with detail 1 and no pointer type, with no pointer events
-    // (LocalAccessible.cpp).
-    Firefox: (el: HTMLElement) => {
-      const o = { bubbles: true, cancelable: true, composed: true, button: 0, clientX: 1, clientY: 1 };
-      el.dispatchEvent(new MouseEvent('mousedown', { ...o, buttons: 1 }));
-      el.dispatchEvent(new MouseEvent('mouseup', o));
-      el.dispatchEvent(new PointerEvent('click', { ...o, pointerType: '', pointerId: 0, detail: 1 }));
-    },
-  };
-  const ringOn = (target: Locator) => target.evaluate(el => el === document.activeElement && el.matches(':focus-visible'));
   const LEVEL = '/levels/eidos-7';
 
-  for (const [engine, activate] of Object.entries(SEQUENCES)) {
+  for (const [engine, activate] of Object.entries(ACTIVATIONS)) {
     test.describe(`as ${engine} sends it`, () => {
       test.describe('in the bar', () => {
         test.use({ viewport: { width: 1280, height: 800 } });

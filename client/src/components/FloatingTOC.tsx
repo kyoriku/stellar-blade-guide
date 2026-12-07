@@ -50,9 +50,13 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
   const buttonRef = useRef<HTMLButtonElement>(null)
   const drawerRef = useRef<HTMLDivElement>(null)
   const backdropRef = useRef<HTMLDivElement>(null)
-  // Set by close() with focus inside the drawer, and by noteFocus for a link removed while it
-  // held focus: inert, or the removal, would drop that focus to <body>.
+  // Set by close() with focus inside the drawer or on nothing (a press on the backdrop, or Safari's
+  // on a button or link, focuses nothing), and by noteFocus for a link removed while it held focus:
+  // inert, or the removal, would drop that focus to <body>.
   const returnFocus = useRef(false)
+  // The ring on that return: shown after a key or a screen reader's press, the browser's call after
+  // a mouse's or a finger's.
+  const returnRing = useRef<boolean | undefined>(undefined)
   // Whether the open came from a key or a screen reader, which shows the ring, not a mouse or a finger.
   const openRing = useRef(false)
 
@@ -63,8 +67,9 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
     setIsOpen(true)
   }, [])
 
-  const close = useCallback(() => {
-    returnFocus.current = drawerRef.current?.contains(document.activeElement) ?? false
+  const close = useCallback((byPointer = false) => {
+    returnFocus.current = focusLeftNowhere(drawerRef.current)
+    returnRing.current = byPointer ? undefined : true
     setIsOpen(false)
   }, [])
 
@@ -149,13 +154,16 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
     noteJump()
   }, [isOpen])
 
-  // The Contents button takes back the focus a closing drawer held, unless focus has moved on.
+  // The Contents button takes back the focus a closing drawer held, or that its press left on
+  // nothing, unless focus has moved on.
   // A link that stays still holds it here: no engine moves focus off an inert element this soon.
   useLayoutEffect(() => {
     if (isOpen) return
     const held = returnFocus.current || !!drawerRef.current?.contains(document.activeElement)
+    const ring = returnRing.current
     returnFocus.current = false
-    if (held && focusLeftNowhere(drawerRef.current)) buttonRef.current?.focus({ preventScroll: true })
+    returnRing.current = undefined
+    if (held && focusLeftNowhere(drawerRef.current)) buttonRef.current?.focus({ preventScroll: true, focusVisible: ring })
   }, [isOpen])
 
   // pan-y is only safe while the list has somewhere to scroll. overscroll-behavior
@@ -180,10 +188,10 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
     return () => observer.disconnect()
   }, [isOpen])
 
-  const handleLinkClick = (href: string) => {
+  const handleLinkClick = (href: string, byPointer: boolean) => {
     onNavigate?.(href)
     pendingJump.current = href
-    close()
+    close(byPointer)
   }
 
   return (
@@ -208,7 +216,7 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
           // suppresses browser-handled gestures, so the tap-to-close below
           // still fires.
           style={{ touchAction: 'none' }}
-          onClick={close}
+          onClick={e => close(pressedByPointer(e))}
         />
       )}
 
@@ -231,7 +239,7 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
           </div>
           <h2 className="text-base font-bold text-white flex-1">Contents</h2>
           <button
-            onClick={close}
+            onClick={e => close(pressedByPointer(e))}
             aria-label="Close table of contents"
             className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-700/50 transition-colors cursor-pointer"
           >
@@ -262,7 +270,7 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
                   <a
                     ref={noteFocus}
                     href={linkGroup.mainLink}
-                    onClick={(e) => { e.preventDefault(); handleLinkClick(linkGroup.mainLink) }}
+                    onClick={(e) => { e.preventDefault(); handleLinkClick(linkGroup.mainLink, pressedByPointer(e)) }}
                     className={`flex items-center gap-2 text-sm font-medium px-2 py-2 rounded-lg transition-all duration-200 ${isCurrentLevel
                         ? 'bg-gradient-to-r from-cyan-600/20 to-cyan-500/10 text-cyan-400 border-l-2 border-cyan-400'
                         : 'text-gray-200 hover:text-white hover:bg-gray-700/50 border-l-2 border-transparent hover:border-gray-600'
@@ -282,7 +290,7 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
                               ref={noteFocus}
                               href={subLink.href}
                               aria-current={isActive ? 'location' : undefined}
-                              onClick={(e) => { e.preventDefault(); handleLinkClick(subLink.href) }}
+                              onClick={(e) => { e.preventDefault(); handleLinkClick(subLink.href, pressedByPointer(e)) }}
                               className={`flex items-center gap-2 text-sm px-3 py-1.5 rounded-lg transition-all duration-200 ${isActive
                                   ? 'text-cyan-400 bg-cyan-500/10 font-medium'
                                   : 'text-gray-300 hover:text-cyan-400 hover:bg-gray-700/30'
