@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useIsMutating } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ChevronDown, ListChecks } from 'lucide-react'
@@ -13,6 +13,7 @@ import { cycleLabel } from '../constants/cycleLabels'
 import { buildRequest, bulkErrorMessage, pickableCycles, scopeForCopy, scopeGroups, scopeOffered, soleCycle } from '../utils/bulkProgress'
 import { CYCLE_NAMES } from '../utils/progressRows'
 import { scrollToElement } from '../utils/scrollToElement'
+import { setTo } from '../utils/setTo'
 import type { BulkAction, BulkCycle, BulkPreviewResponse, BulkProgressRequest, UserStatsResponse } from '../services/api'
 
 // What the dialog shows is frozen at the press, and Confirm sends exactly this
@@ -31,8 +32,9 @@ const CYCLE_OPTIONS: { value: BulkCycle | ''; label: string }[] = [
 
 export default function BulkProgressSection({ stats }: { stats?: UserStatsResponse }) {
   const [open, setOpen] = useState(false)
-  const [scopeValue, setScopeValue] = useState('')
-  const [cycle, setCycle] = useState<BulkCycle | ''>('')
+  // Reducers, so the resets below always apply (utils/setTo.ts).
+  const [scopeValue, setScopeValue] = useReducer(setTo<string>, '')
+  const [cycle, setCycle] = useReducer(setTo<BulkCycle | ''>, '')
   const [counting, setCounting] = useState<BulkAction | null>(null)
   const [dialog, setDialog] = useState<Snapshot | null>(null)
   const [writeError, setWriteError] = useState<string | null>(null)

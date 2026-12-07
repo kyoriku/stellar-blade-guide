@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef } from 'react'
 import type { FocusEvent, KeyboardEvent, MouseEvent } from 'react'
+import { setTo } from '../utils/setTo'
 
 // The WAI-ARIA menu button pattern, for any menu: the admin page's row menus and the
 // navbar's account menu (whose items are mostly links). The consumer renders the
@@ -54,7 +55,8 @@ export interface MenuButtonOptions {
 }
 
 export function useMenuButton({ disabled = false }: MenuButtonOptions = {}) {
-  const [open, setOpen] = useState(false)
+  // A reducer, so the close below always applies (utils/setTo.ts).
+  const [open, setOpen] = useReducer(setTo<boolean>, false)
   // Adjusted during render rather than in an effect, so a disabled menu never paints open.
   if (disabled && open) setOpen(false)
   const menuId = useId()
