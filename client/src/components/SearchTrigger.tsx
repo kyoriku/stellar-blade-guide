@@ -1,5 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 import type { RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import { parsePath, useLocation, useNavigate } from 'react-router-dom'
 import { Search, X } from 'lucide-react'
 import { useSearch } from '../hooks/useSearch'
@@ -152,9 +153,13 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
   const expand = () => {
     opener.current = null
     openerPanel.current = null
-    setIsExpanded(true)
-    onExpandRef.current?.()
-    setTimeout(() => inputRef.current?.focus(), 0)
+    // Focused within the tap's own click: iOS raises the keyboard only for a focus made while the
+    // tap's events run, never from a timer.
+    flushSync(() => {
+      setIsExpanded(true)
+      onExpandRef.current?.()
+    })
+    inputRef.current?.focus()
   }
 
   // Cmd+K / Ctrl+K — registered once via ref to avoid re-registering on every render

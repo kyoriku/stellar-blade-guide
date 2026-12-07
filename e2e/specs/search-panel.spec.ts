@@ -203,3 +203,44 @@ test.describe('Ctrl+K over the image viewer or a dialog', () => {
     }
   }
 });
+
+// A press on Search focuses the box within its own click, so on an iPad in landscape, which gets
+// the desktop search, one tap raises the keyboard: iOS raises it only for a focus made while the
+// tap's events run. A last bubbling click listener on the window sees focus already in the box.
+test.describe('the tap that opens the search', () => {
+  async function watchClickFocus(page: Page) {
+    await page.evaluate(() => {
+      const w = window as unknown as { focusAtClick: string[] };
+      w.focusAtClick = [];
+      addEventListener('click', () => {
+        const el = document.activeElement;
+        w.focusAtClick.push(el instanceof HTMLInputElement ? `input:${el.placeholder}` : el?.tagName ?? 'none');
+      });
+    });
+    return () => page.evaluate(() => (window as unknown as { focusAtClick: string[] }).focusAtClick);
+  }
+
+  test.describe('on a desktop', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test('a click on Search has focused the box by the end of its click', async ({ page }) => {
+      await page.goto('/privacy');
+      const seen = await watchClickFocus(page);
+      await searchButton(page).click();
+      await expect(box(page)).toBeFocused();
+      expect(await seen()).toEqual(['input:Search…']);
+    });
+  });
+
+  test.describe('on an iPad in landscape', () => {
+    test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true });
+
+    test('a tap on Search has focused the box by the end of its click', async ({ page }) => {
+      await page.goto('/privacy');
+      const seen = await watchClickFocus(page);
+      await searchButton(page).tap();
+      await expect(box(page)).toBeFocused();
+      expect(await seen()).toEqual(['input:Search…']);
+    });
+  });
+});
