@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { defaultFontSize } from '../helpers/font';
+import { SERVER_ERROR_MESSAGE } from '../../client/src/constants/errorCopy';
 
 // The search panel, beyond where focus goes (search-focus.spec.ts) and what a pick does to
 // history (search-history.spec.ts). One describe per behaviour. Every search answers fixed
@@ -464,6 +465,191 @@ test.describe("the first row's warm", () => {
       await page.clock.runFor(1);
       await flush(page);
       expect(asked, 'nothing warmed by 2 s').toEqual([]);
+    });
+  });
+});
+
+// Each box is a combobox over its results' listbox. A new list shows its first option selected,
+// with no active descendant, so nothing reads out while typing; the arrow keys set the active
+// descendant to the option they reach. Tab goes from the box to Clear search, then out.
+test.describe('the combobox', () => {
+  for (const [where, viewport, open, input, scope] of [
+    ['the bar', { width: 1280, height: 800 }, openDesktop, box, panel],
+    ['the phone menu', { width: 390, height: 844 }, openPhone, phoneBox, drawer],
+  ] as const) {
+    test(`the box in ${where} is a combobox over its listbox, whose active option the arrow keys set`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await stubSearch(page, rows(3));
+      await page.goto('/privacy');
+      await open(page);
+      const combobox = page.getByRole('combobox', { name: 'Search', exact: true });
+      await expect(combobox).toBeVisible();
+      await expect(combobox).toHaveAttribute('aria-expanded', 'false');
+      await expect(combobox).not.toHaveAttribute('aria-controls');
+      await input(page).fill('e2e');
+      const listbox = scope(page).getByRole('listbox', { name: 'Search results', exact: true });
+      const options = listbox.getByRole('option');
+      await expect(options).toHaveCount(3);
+      await expect(combobox).toHaveAttribute('aria-expanded', 'true');
+      await expect(combobox).toHaveAttribute('aria-controls', (await listbox.getAttribute('id'))!);
+      await expect(options.nth(0)).toHaveAttribute('aria-selected', 'true');
+      await expect(options.nth(1)).toHaveAttribute('aria-selected', 'false');
+      await expect(combobox).not.toHaveAttribute('aria-activedescendant');
+      await page.keyboard.press('ArrowDown');
+      await expect(combobox).toHaveAttribute('aria-activedescendant', (await options.nth(1).getAttribute('id'))!);
+      await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+      await expect(options.nth(0)).toHaveAttribute('aria-selected', 'false');
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('button', { name: 'Clear search', exact: true })).toBeFocused();
+    });
+  }
+
+  test.describe('typing', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test('through three lists sets no active descendant, and the first ArrowDown sets the second option', async ({ page }) => {
+      await stubSearch(page, rows(3));
+      await page.clock.install();
+      await page.goto('/privacy');
+      await openDesktop(page);
+      await box(page).evaluate(el => {
+        const w = window as unknown as { activeLog: (string | null)[] };
+        w.activeLog = [];
+        new MutationObserver(() => w.activeLog.push(el.getAttribute('aria-activedescendant')))
+          .observe(el, { attributes: true, attributeFilter: ['aria-activedescendant'] });
+      });
+      await page.clock.pauseAt(Date.now() + 1000);
+      for (const key of ['e', '2', 'x']) {
+        await page.keyboard.type(key);
+        if (key !== 'e') await land(page, row(page, 1));
+      }
+      const activeLog = () => page.evaluate(() => (window as unknown as { activeLog: (string | null)[] }).activeLog);
+      expect(await activeLog(), 'no active descendant set by three lists').toEqual([]);
+      const option = (n: number) => panel(page).getByRole('option').nth(n);
+      await expect(option(0)).toHaveAttribute('aria-selected', 'true');
+      await expect(option(0)).toHaveClass(HIGHLIGHT);
+      await page.keyboard.press('ArrowDown');
+      expect(await activeLog()).toEqual([await option(1).getAttribute('id')]);
+    });
+
+    test('Tab from Clear search leaves the search, focusing neither the panel nor an option', async ({ page }) => {
+      // Enough rows that the panel scrolls: a scroll box with nothing to focus is what becomes a
+      // Tab stop.
+      await stubSearch(page, rows(12));
+      await page.goto('/privacy');
+      await openDesktop(page);
+      await box(page).fill('e2e');
+      await expect(row(page, 12)).toBeAttached();
+      expect(await panel(page).evaluate(p => p.scrollHeight > p.clientHeight), 'the panel scrolls').toBe(true);
+      await page.evaluate(() => {
+        const w = window as unknown as { focusLog: string[] };
+        w.focusLog = [];
+        document.addEventListener('focusin', e => {
+          const el = e.target as HTMLElement;
+          w.focusLog.push(el.getAttribute('aria-label') ?? el.getAttribute('role') ?? el.className.split(' ')[0] ?? el.tagName);
+        }, true);
+      });
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeFocused();
+      await expect(box(page)).toHaveCount(0);
+      expect(await page.evaluate(() => (window as unknown as { focusLog: string[] }).focusLog), 'Clear search, then out')
+        .toEqual(['Clear search', expect.not.stringMatching(/^(option|animate-drop-in)$/)]);
+    });
+  });
+});
+
+// Once a list has stayed put 600 ms, a polite status reads out its count, naming the first row,
+// which Enter opens: in the bar "Enter opens …", in the phone menu, whose key may say Go or Search,
+// "The first is …". No results and a failure read out the panel's own sentence. The arrow keys
+// clear it, since each option they reach is read out instead; a list typed past says nothing, and
+// so does a closed search.
+test.describe('the count read out', () => {
+  const desktopStatus = (page: Page) => panel(page).locator('xpath=following-sibling::p[@aria-live="polite" and @aria-atomic="true"]');
+  const phoneStatus = (page: Page) => drawer(page).locator('p[aria-live="polite"][aria-atomic="true"]');
+
+  test.describe('in the bar', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    for (const [what, results, status] of [
+      ['twelve results', rows(12), '12 results found. Enter opens Row 1.'],
+      ['one result', rows(1), '1 result found. Enter opens Row 1.'],
+      ['no results', [], 'No results for \u201ce2e\u201d'],
+    ] as const) {
+      test(`${what} read out "${status}", cleared by the arrow keys`, async ({ page }) => {
+        await stubSearch(page, [...results]);
+        await page.goto('/privacy');
+        await openDesktop(page);
+        await box(page).fill('e2e ');
+        await expect(desktopStatus(page)).toHaveText(status);
+        if (!results.length) return;
+        await page.keyboard.press('ArrowDown');
+        await expect(desktopStatus(page)).toHaveText('');
+      });
+    }
+
+    test("a failure reads out the panel's sentence", async ({ page }) => {
+      await page.route('**/api/search/**', route => route.fulfill({ status: 500, json: { detail: 'e2e' } }));
+      await page.goto('/privacy');
+      await openDesktop(page);
+      await box(page).fill('e2e');
+      await expect(panel(page).getByText(SERVER_ERROR_MESSAGE, { exact: true })).toBeVisible();
+      await expect(desktopStatus(page)).toHaveText(SERVER_ERROR_MESSAGE);
+    });
+
+    test('typing through lists reads out only the last, and a closed search says nothing', async ({ page }) => {
+      await page.addInitScript(() => {
+        const w = window as unknown as { readOut: string[] };
+        w.readOut = [];
+        new MutationObserver(() => {
+          for (const el of document.querySelectorAll('nav p[aria-live="polite"]')) {
+            const text = el.textContent ?? '';
+            if (text && el.getAttribute('data-e2e-read') !== text) w.readOut.push(text);
+            el.setAttribute('data-e2e-read', text);
+          }
+        }).observe(document, { subtree: true, childList: true, characterData: true });
+      });
+      await stubSearch(page, rows(12));
+      await page.clock.install();
+      await page.goto('/privacy');
+      await openDesktop(page);
+      await page.clock.pauseAt(Date.now() + 1000);
+      await box(page).fill('e2e');
+      await land(page, row(page, 1));
+      await page.clock.runFor(300);
+      await page.keyboard.type('x');
+      await land(page, row(page, 1));
+      await page.clock.runFor(600);
+      await flush(page);
+      const readOut = () => page.evaluate(() => (window as unknown as { readOut: string[] }).readOut);
+      expect(await readOut(), 'the last list, once').toEqual(['12 results found. Enter opens Row 1.']);
+      await page.keyboard.press('Escape');
+      await expect(box(page)).toHaveCount(0);
+      await page.clock.runFor(1000);
+      await flush(page);
+      expect(await readOut(), 'nothing once closed').toEqual(['12 results found. Enter opens Row 1.']);
+    });
+  });
+
+  test.describe('in the phone menu', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test('twelve results read out "12 results found. The first is Row 1.", and a closed menu says nothing', async ({ page }) => {
+      await stubSearch(page, rows(12));
+      await page.goto('/privacy');
+      await openPhone(page);
+      await phoneBox(page).fill('e2e');
+      await expect(phoneStatus(page)).toHaveText('12 results found. The first is Row 1.');
+      await menuButton(page).click();
+      await expect(menuButton(page)).toHaveAttribute('aria-expanded', 'false');
+      await expect(phoneStatus(page)).toHaveText('');
+      // Reopened with its query left in, it reads the list out again, and the arrow keys clear it.
+      await openPhone(page);
+      await expect(phoneBox(page)).toHaveValue('e2e');
+      await expect(phoneStatus(page)).toHaveText('12 results found. The first is Row 1.');
+      await phoneBox(page).focus();
+      await page.keyboard.press('ArrowDown');
+      await expect(phoneStatus(page)).toHaveText('');
     });
   });
 });

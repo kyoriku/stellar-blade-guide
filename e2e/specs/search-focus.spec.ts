@@ -43,7 +43,7 @@ async function stubSearch(page: Page, results: { kind: string; title: string; ur
 const searchButton = (page: Page) => page.getByRole('button', { name: 'Search (Ctrl+K)', exact: true });
 const box = (page: Page) => page.getByPlaceholder('Search…');
 const panel = (page: Page) => page.locator('.animate-drop-in');
-const result = (page: Page, title: string) => panel(page).getByRole('link', { name: title, exact: true });
+const result = (page: Page, title: string) => panel(page).getByRole('option', { name: title, exact: true });
 const pill = (page: Page, label: string) => page.getByRole('button', { name: label, exact: true });
 
 async function openByButton(page: Page) {
@@ -197,16 +197,16 @@ test.describe('search focus, desktop', () => {
     }],
     ['from a result', async (page: Page) => {
       await openWithResults(page);
-      await page.keyboard.press('Tab');
-      await page.keyboard.press('Tab');
+      // Out of the Tab order, as options are: a screen reader that moves focus puts it there.
+      await result(page, 'E2E page').focus();
       await expect(result(page, 'E2E page')).toBeFocused();
     }],
     ['after a press on the results panel', async (page: Page) => {
       await openWithResults(page);
-      // Its padding, above the first result: no control, so focus falls to the page.
+      // Its padding, above the first result: no control, so the panel takes focus.
       const edge = (await panel(page).boundingBox())!;
       await page.mouse.click(edge.x + 24, edge.y + 2);
-      expect(await focusOnPage(page), 'focus on the page').toBe(true);
+      await expect(panel(page)).toBeFocused();
     }],
   ] as const) {
     test(`Escape ${from} closes the search and gives focus back to the Search button`, async ({ page }) => {
@@ -297,8 +297,7 @@ test.describe('search focus, desktop', () => {
   for (const [how, pick, ring] of [
     ['a Safari-style press', async (page: Page) => { await pressAsSafari(result(page, 'E2E page')); }, false],
     ['Enter on the result', async (page: Page) => {
-      await page.keyboard.press('Tab');
-      await page.keyboard.press('Tab');
+      await result(page, 'E2E page').focus();
       await expect(result(page, 'E2E page')).toBeFocused();
       await page.keyboard.press('Enter');
     }, true],
@@ -577,12 +576,12 @@ const openerNow = (page: Page) => page.evaluate(() => {
   return { connected: opener.isConnected, href: opener.getAttribute('href'), text: opener.textContent };
 });
 
-// A press on the results panel's padding, above the first result: no control, so focus falls to
-// the page.
+// A press on the results panel's padding, above the first result: no control, so the panel takes
+// focus.
 async function pressThePanel(page: Page) {
   const edge = (await panel(page).boundingBox())!;
   await page.mouse.click(edge.x + 24, edge.y + 2);
-  expect(await focusOnPage(page), 'focus on the page').toBe(true);
+  await expect(panel(page)).toBeFocused();
 }
 
 // The footer's Terms link: a second entry, made in the app.
@@ -635,8 +634,7 @@ test.describe('search on Back, Forward and Tab, desktop', () => {
     ['in the box', async (page: Page) => { await openWithResults(page); }],
     ['on a result', async (page: Page) => {
       await openWithResults(page);
-      await page.keyboard.press('Tab');
-      await page.keyboard.press('Tab');
+      await result(page, 'E2E page').focus();
       await expect(result(page, 'E2E page')).toBeFocused();
     }],
   ] as const) {
@@ -759,12 +757,25 @@ test.describe('search on Back, Forward and Tab, desktop', () => {
     expect(await searchButtonFocus(), 'the Search button took no focus').toBe(0);
   });
 
+  test('a typed fragment after a press on the results panel closes the search, and focus stays on the page', async ({ page }) => {
+    await page.goto('/privacy');
+    await openWithResults(page);
+    await pressThePanel(page);
+    const searchButtonFocus = await countSearchButtonFocus(page);
+    await page.evaluate(() => { location.hash = 'probe-fragment'; });
+    await expect(box(page)).toHaveCount(0);
+    await settle(page);
+    expect(await focusOnPage(page), 'focus still on the page').toBe(true);
+    expect(await searchButtonFocus(), 'the Search button took no focus').toBe(0);
+  });
+
   test('Tab past its last control closes the search, and focus stays where Tab put it', async ({ page }) => {
     await page.goto('/privacy');
     await openWithResults(page);
+    // Clear search is the last: the results are options, out of the Tab order, and the panel
+    // holding them is no stop of its own.
     await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
-    await expect(result(page, 'E2E page')).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Clear search', exact: true })).toBeFocused();
     const searchButtonFocus = await countSearchButtonFocus(page);
     await page.keyboard.press('Tab');
     await expect(signIn(page)).toBeFocused();
@@ -796,8 +807,8 @@ test.describe('search on Back, Forward and Tab, desktop', () => {
     await page.goto('/privacy');
     await openWithResults(page);
     const clear = page.getByRole('button', { name: 'Clear search', exact: true });
-    const stops = [box(page), clear, result(page, 'E2E page'), result(page, 'E2E other page')];
-    for (const [key, at] of [['Tab', 1], ['Tab', 2], ['Tab', 3], ['Shift+Tab', 2], ['Shift+Tab', 1], ['Shift+Tab', 0]] as const) {
+    const stops = [box(page), clear];
+    for (const [key, at] of [['Tab', 1], ['Shift+Tab', 0]] as const) {
       await page.keyboard.press(key);
       await expect(stops[at]).toBeFocused();
       await expect(box(page)).toBeVisible();
@@ -821,7 +832,7 @@ test.describe('search on Back, Forward and Tab, desktop', () => {
     await openByButton(page);
     // The prompt holds no link, so Tab carries on from the press, past the search.
     await panel(page).getByText('Search collectibles, walkthroughs, levels…', { exact: true }).click();
-    expect(await focusOnPage(page), 'focus on the page').toBe(true);
+    await expect(panel(page)).toBeFocused();
     await expect(box(page)).toBeVisible();
     const searchButtonFocus = await countSearchButtonFocus(page);
     await page.keyboard.press('Tab');
@@ -839,7 +850,7 @@ test.describe('search on Back, Forward and Tab, desktop', () => {
     await box(page).fill('e2e');
     const none = panel(page).getByText(/^No results for/);
     await none.click();
-    expect(await focusOnPage(page), 'focus on the page').toBe(true);
+    await expect(panel(page)).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(signIn(page)).toBeFocused();
     await page.keyboard.press('Enter');
@@ -968,7 +979,7 @@ test.describe('the highlighted result, desktop', () => {
   });
 
   const row = (page: Page, n: number) =>
-    panel(page).getByRole('link').filter({ has: page.getByText(`Row ${n}`, { exact: true }) });
+    panel(page).getByRole('option').filter({ has: page.getByText(`Row ${n}`, { exact: true }) });
 
   // Where the row sits against the panel's inside: a whole row has top >= 0 and bottom <= 0.
   const placeOf = (page: Page, n: number) => row(page, n).evaluate(a => {

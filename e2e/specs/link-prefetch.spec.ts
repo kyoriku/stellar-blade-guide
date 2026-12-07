@@ -157,8 +157,8 @@ test.describe('the warm a link with an anchor gives', () => {
   });
 });
 
-// A search result the keyboard rests on warms as a hovered one does: the bar's arrow keys, or Tab
-// in the phone menu, whose field takes no arrow keys. It waits until the keyboard has rested on
+// A search result the keyboard rests on warms as a hovered one does: the arrow keys in the bar's
+// box or the phone menu's. It waits until the keyboard has rested on
 // the result a moment, so held keys warm only the result they stop on. The page's clock holds
 // that wait, so a test can pass one result and rest on the next. The bar's first row, highlighted
 // as its list shows, warms only once the list has stayed put, which the arrow keys come before.
@@ -211,22 +211,24 @@ test.describe('the warm a search result gives from the keyboard', () => {
     });
   });
 
-  test('Tab in the phone menu warms the result it rests on, not one it passes', async ({ page }) => {
+  test('the arrow keys in the phone menu warm the result they rest on, not one they pass', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const xion = files((await levelCards(page, 'xion')).cards.slice(0, 3));
     await page.clock.install();
     const seen = await openWithLinks(page, '');
     await page.getByRole('button', { name: 'Toggle menu' }).click();
     await page.locator('#mobile-menu input[name="text"]').fill('e2e');
-    const rows = page.locator('#mobile-menu').getByRole('link').filter({ has: page.locator('p') });
+    const rows = page.locator('#mobile-menu').getByRole('option');
     await holdOnResults(page, rows);
     await expectWarms(page, seen, 'the Xion result', xion, async () => {
-      await page.keyboard.press('Tab'); // Clear search
-      await page.keyboard.press('Tab');
-      await expect(rows.nth(0)).toBeFocused();
+      await page.keyboard.press('ArrowDown');
+      await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
       await page.clock.runFor(100);
-      await page.keyboard.press('Tab');
-      await expect(rows.nth(1)).toBeFocused();
+      await page.keyboard.press('ArrowUp');
+      await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'true');
+      await page.clock.runFor(100);
+      await page.keyboard.press('ArrowDown');
+      await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
       await page.clock.runFor(150);
     });
   });

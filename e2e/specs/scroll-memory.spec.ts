@@ -296,7 +296,7 @@ test.describe('saving', () => {
     }));
     await page.getByRole('button', { name: 'Search (Ctrl+K)', exact: true }).click();
     await page.getByPlaceholder('Search…').fill('e2e');
-    await expect(page.locator('.animate-drop-in').getByRole('link', { name: 'Xion', exact: true })).toBeVisible();
+    await expect(page.locator('.animate-drop-in').getByRole('option', { name: 'Xion', exact: true })).toBeVisible();
     await page.keyboard.press('ArrowDown');
     // No click and no Back: only the commit can save it, well inside the pause.
     await scrollAndWait(page, 2222);
@@ -475,7 +475,7 @@ test.describe('saving', () => {
     }));
     await page.getByRole('button', { name: 'Search (Ctrl+K)', exact: true }).click();
     await page.getByPlaceholder('Search…').fill('e2e');
-    await page.locator('.animate-drop-in').getByRole('link', { name: 'Eidos 7', exact: true }).click();
+    await page.locator('.animate-drop-in').getByRole('option', { name: 'Eidos 7', exact: true }).click();
     await expect.poll(() => entryKeyHere(page)).not.toBe(first);
     const replaced = await entryKeyHere(page);
     // The router writes history at once and commits a moment later, when the place moves.

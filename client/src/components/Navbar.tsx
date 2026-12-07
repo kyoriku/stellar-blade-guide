@@ -125,6 +125,7 @@ function Navbar() {
     open: isOpen,
     scrollerRef: drawerScrollerRef,
     warmFirst: false,
+    firstRow: title => `The first is ${title}.`,
     onPick: stay => (stay ? closeDrawer(true) : setIsOpen(false)),
   });
   // The desktop links, handed to the search so its input can size itself around them.
@@ -660,6 +661,7 @@ function Navbar() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 {...drawerSearch.inputProps}
+                aria-label="Search"
                 className="w-full pl-11 pr-10 py-3 border border-gray-600 rounded-xl text-gray-200 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-gray-500 focus:border-gray-500 transition-all text-base"
               />
               {searchQuery && (
@@ -689,6 +691,9 @@ function Navbar() {
                       : 'Searching…'}
               </div>
             )}
+            {/* What a screen reader hears once a list has stayed put: polite and read whole, as
+                role="status" is, which the toast region alone carries. */}
+            <p aria-live="polite" aria-atomic="true" className="sr-only">{drawerSearch.status}</p>
           </div>
 
           {/* Scrollable Content. overscroll-contain stops a drag past either end
@@ -718,6 +723,7 @@ function Navbar() {
                     onResultClick={stay => (stay ? closeDrawer(true) : setIsOpen(false))}
                     activeIndex={drawerSearch.activeIndex}
                     warmBy={drawerSearch.warmBy}
+                    listboxId={drawerSearch.listboxId}
                   />
                 </div>
               ) : (

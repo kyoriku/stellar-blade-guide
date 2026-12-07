@@ -4,6 +4,7 @@ import { Compass, Zap, Sparkles, BookOpen, Map, Layers, Book } from 'lucide-reac
 import type { SearchResponse } from '../services/api'
 import { errorMessage } from '../services/api'
 import { usePrefetch } from '../hooks/usePrefetch'
+import { optionId, SEARCH_UNAVAILABLE } from '../hooks/useSearchCombobox'
 import { inPlace, isOpenAddress } from '../utils/openAddress'
 
 type Result = SearchResponse['results'][number]
@@ -25,6 +26,8 @@ interface SearchResultsProps {
    * ('list'), or nothing yet, as for the first row of a list still being typed past.
    */
   warmBy: 'key' | 'list' | null
+  /** The listbox's id, which the box names; each option's id is built from it. */
+  listboxId: string
 }
 
 const KIND_ICONS = {
@@ -70,6 +73,7 @@ export function SearchResults({
   onResultClick,
   activeIndex = -1,
   warmBy,
+  listboxId,
 }: SearchResultsProps) {
   const { prefetchCollectiblesByType, prefetchWalkthroughBySlug, prefetchWalkthroughsByType, prefetchLevel } = usePrefetch()
   const navigate = useNavigate()
@@ -153,7 +157,7 @@ export function SearchResults({
   if (isError) {
     return (
       <div className="px-4 py-6 text-sm text-gray-400 text-center">
-        {errorMessage(error, 'Search is unavailable. Try again later.')}
+        {errorMessage(error, SEARCH_UNAVAILABLE)}
       </div>
     )
   }
@@ -174,13 +178,19 @@ export function SearchResults({
     // the first and last row's `mx-1 rounded-lg` hover background collides with
     // the panel's corners. Mobile supplies its own `px-4 py-2` wrapper, so here
     // it only doubled up.
-    <div className="lg:py-1">
+    <div role="listbox" id={listboxId} aria-label="Search results" className="lg:py-1">
       {data.results.map((result, i) => {
         const Icon = KIND_ICONS[result.kind]
         const isActive = i === activeIndex
         return (
           <Link
             key={`${result.kind}-${result.id}`}
+            // An option of the box's listbox: focus stays in the box, and the arrow keys move
+            // through the list. Still a link, so every click and tap works as one.
+            role="option"
+            id={optionId(listboxId, i)}
+            aria-selected={isActive}
+            tabIndex={-1}
             to={result.navigation_url}
             // Never Link's own test, which would replace a card picked again after Contents or
             // Back to top moved away.

@@ -42,7 +42,7 @@ async function stubSearch(page: Page, results: { kind: string; title: string; ur
 const menuButton = (page: Page) => page.getByRole('button', { name: 'Toggle menu', exact: true });
 const drawer = (page: Page) => page.locator('#mobile-menu');
 const field = (page: Page) => drawer(page).getByPlaceholder('Search collectibles, walkthroughs, levels…');
-const result = (page: Page, title: string) => drawer(page).getByRole('link', { name: title, exact: true });
+const result = (page: Page, title: string) => drawer(page).getByRole('option', { name: title, exact: true });
 const clearSearch = (page: Page) => drawer(page).getByRole('button', { name: 'Clear search', exact: true });
 // The level page's own Next link, to the level after it.
 const nextLink = (page: Page) => page.locator('main a').filter({ hasText: /^Next/ });

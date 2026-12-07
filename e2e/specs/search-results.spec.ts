@@ -39,7 +39,7 @@ const DESKTOP = {
 
 // A result row is a link holding its title and snippet as paragraphs. The drawer's
 // sign-in links hold none.
-const rows = (panel: Locator) => panel.getByRole('link').filter({ has: panel.page().locator('p') });
+const rows = (panel: Locator) => panel.getByRole('option').filter({ has: panel.page().locator('p') });
 const rowTitled = (panel: Locator, title: string) =>
   rows(panel).filter({ has: panel.page().getByText(title, { exact: true }) });
 

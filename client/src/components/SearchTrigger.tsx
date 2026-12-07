@@ -105,6 +105,7 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
     open: isExpanded,
     scrollerRef: panelRef,
     warmFirst: true,
+    firstRow: title => `Enter opens ${title}.`,
     onPick: close,
   })
 
@@ -194,7 +195,9 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
     const onPop = () => {
       opener.current = null
       openerPanel.current = null
-      close(!!containerRef.current?.contains(document.activeElement))
+      // The panel holds focus only after a press on it, which leaves focus on the page.
+      const at = document.activeElement
+      close(at !== panelRef.current && !!containerRef.current?.contains(at))
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
@@ -249,6 +252,7 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
             value={query}
             onChange={e => setQuery(e.target.value)}
             {...combobox.inputProps}
+            aria-label="Search"
             placeholder="Search…"
             className="w-full pl-9 pr-8 py-1.5 bg-secondary border border-gray-600 rounded-lg text-sm text-gray-200 placeholder-gray-400 focus:outline-hidden focus:ring-1 focus:ring-gray-500 focus:border-gray-500 transition-colors"
           />
@@ -272,7 +276,8 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
           </button>
         </form>
       </div>
-      <div ref={panelRef} className="animate-drop-in absolute right-0 mt-2 w-88 bg-nav backdrop-blur-xl rounded-xl shadow-2xl border border-gray-700 z-50 overflow-hidden max-h-[min(24rem,calc(100dvh-var(--nav-height)-0.5rem))] overflow-y-auto custom-scrollbar">
+      {/* Never a Tab stop of its own, as a scroll box with nothing to focus becomes. */}
+      <div ref={panelRef} tabIndex={-1} className="animate-drop-in absolute right-0 mt-2 w-88 bg-nav backdrop-blur-xl rounded-xl shadow-2xl border border-gray-700 z-50 overflow-hidden max-h-[min(24rem,calc(100dvh-var(--nav-height)-0.5rem))] overflow-y-auto custom-scrollbar">
         <SearchResults
           query={query}
           data={data}
@@ -282,8 +287,11 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
           onResultClick={close}
           activeIndex={combobox.activeIndex}
           warmBy={combobox.warmBy}
+          listboxId={combobox.listboxId}
         />
       </div>
+      {/* Polite and read whole, as role="status" is, which the toast region alone carries. */}
+      <p aria-live="polite" aria-atomic="true" className="sr-only">{combobox.status}</p>
     </div>
   )
 }
