@@ -1,8 +1,9 @@
+import type { MouseEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 
 interface MobileNavLinkProps {
   to: string;
-  onClick: () => void;
+  onClick: (e: MouseEvent<HTMLAnchorElement>) => void;
   children: React.ReactNode;
   indent?: boolean;
   onMouseEnter?: () => void;

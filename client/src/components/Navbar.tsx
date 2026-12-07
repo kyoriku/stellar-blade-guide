@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, type MouseEvent } from 'react'
 import { Link, NavigationType, useLocation, useNavigationType } from 'react-router-dom'
 import { Menu, X, ChevronDown, Search, LogIn, User, LogOut, Settings, BarChart3, Shield } from 'lucide-react'
 import BusyLabel from './BusyLabel'
@@ -19,6 +19,7 @@ import MobileAccordionSection from './navbar/MobileAccordionSection'
 import { ADMIN_COPY } from '../constants/adminCopy'
 import { DESKTOP_LAYOUT } from '../constants/layout'
 import { useMenuButton } from '../hooks/useMenuButton'
+import { useOpenPageClick } from '../hooks/useOpenPageClick'
 import { browserEntryKey } from '../utils/historyEntry'
 import { focusLeftNowhere } from '../utils/focus'
 import { inertOutside } from '../utils/inertOutside'
@@ -128,6 +129,13 @@ function Navbar() {
       menuButtonRef.current?.focus(focusVisible === undefined ? undefined : { focusVisible });
     }
   }, []);
+  const openPageClick = useOpenPageClick();
+  // A link in the drawer closes it. One to the page already open moves nothing, so focus goes back
+  // to the menu button, with the ring after a key or a screen reader's press.
+  const followDrawerLink = (e: MouseEvent<HTMLAnchorElement>, to: string, state?: unknown) => {
+    if (openPageClick(e, to, state)) closeDrawer(true, pressedByPointer(e) ? undefined : true);
+    else setIsOpen(false);
+  };
   // The scroller the phone's results sit in, which keeps the highlighted one in view.
   const drawerScrollerRef = useRef<HTMLDivElement>(null);
   // The phone search's arrow keys, highlighted row and Enter. Enter closes the drawer as a tap on
@@ -487,6 +495,7 @@ function Navbar() {
           <div className="flex items-center justify-between h-16">
             <Link
               to="/"
+              onClick={e => openPageClick(e, '/')}
               className="group flex items-center gap-2 text-xl font-bold text-white hover:text-cyan-400 transition-all duration-300"
             >
               <img
@@ -575,7 +584,7 @@ function Navbar() {
                     <div {...accountMenu.menuProps} aria-label="Account menu" className="py-1.5">
                       <Link
                         to="/progress"
-                        {...accountMenu.getItemProps()}
+                        {...accountMenu.getItemProps(e => openPageClick(e, '/progress'))}
                         className={accountItemClass(location.pathname === '/progress')}
                       >
                         <BarChart3 className="w-4 h-4" />
@@ -589,7 +598,7 @@ function Navbar() {
                       </Link>
                       <Link
                         to="/settings"
-                        {...accountMenu.getItemProps()}
+                        {...accountMenu.getItemProps(e => openPageClick(e, '/settings'))}
                         className={accountItemClass(location.pathname === '/settings')}
                       >
                         <Settings className="w-4 h-4" />
@@ -598,7 +607,7 @@ function Navbar() {
                       {isAdmin && (
                         <Link
                           to="/admin"
-                          {...accountMenu.getItemProps()}
+                          {...accountMenu.getItemProps(e => openPageClick(e, '/admin'))}
                           className={accountItemClass(location.pathname === '/admin')}
                         >
                           <Shield className="w-4 h-4" />
@@ -621,6 +630,7 @@ function Navbar() {
                   ref={desktopSignInRef}
                   to="/login"
                   state={{ from: location.pathname }}
+                  onClick={e => openPageClick(e, '/login', { from: location.pathname })}
                   className="hidden lg:flex items-center justify-center gap-1.5 lg:w-[106px] px-4 py-1.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/20 hover:border-cyan-500/40 text-cyan-400 hover:text-cyan-300 text-sm font-medium transition-all duration-200 cursor-pointer"
                 >
                   <LogIn className="w-4 h-4" />
@@ -792,7 +802,7 @@ function Navbar() {
                       section={s}
                       isOpen={openSections[s.key]}
                       onToggle={() => toggleSection(s.key)}
-                      onNavigate={() => setIsOpen(false)}
+                      onNavigate={followDrawerLink}
                       prefetchItem={prefetchFor(s)}
                       prefetchIndex={() => prefetchIndex(s.key)}
                     />
@@ -833,7 +843,7 @@ function Navbar() {
                     <div className={isAdmin ? 'grid grid-cols-2 gap-3' : 'flex gap-3'}>
                       <Link
                         to="/progress"
-                        onClick={() => setIsOpen(false)}
+                        onClick={e => followDrawerLink(e, '/progress')}
                         className="flex-1 flex items-center justify-center gap-2 py-3 rounded-lg border border-gray-700 text-gray-300 hover:text-white hover:border-gray-600 transition-all duration-200 text-sm font-medium"
                       >
                         <BarChart3 className="w-4 h-4" />
@@ -841,7 +851,7 @@ function Navbar() {
                       </Link>
                       <Link
                         to="/settings"
-                        onClick={() => setIsOpen(false)}
+                        onClick={e => followDrawerLink(e, '/settings')}
                         className="flex-1 flex items-center justify-center gap-2 py-3 rounded-lg border border-gray-700 text-gray-300 hover:text-white hover:border-gray-600 transition-all duration-200 text-sm font-medium"
                       >
                         <Settings className="w-4 h-4" />
@@ -850,7 +860,7 @@ function Navbar() {
                       {isAdmin && (
                         <Link
                           to="/admin"
-                          onClick={() => setIsOpen(false)}
+                          onClick={e => followDrawerLink(e, '/admin')}
                           className="flex-1 flex items-center justify-center gap-2 py-3 rounded-lg border border-gray-700 text-gray-300 hover:text-white hover:border-gray-600 transition-all duration-200 text-sm font-medium"
                         >
                           <Shield className="w-4 h-4" />
@@ -871,7 +881,7 @@ function Navbar() {
                     <Link
                       to="/login"
                       state={{ from: location.pathname }}
-                      onClick={() => setIsOpen(false)}
+                      onClick={e => followDrawerLink(e, '/login', { from: location.pathname })}
                       className="flex-1 flex items-center justify-center gap-2 py-3 rounded-lg border border-gray-700 text-gray-300 hover:text-white hover:border-gray-600 transition-all duration-200 text-sm font-medium"
                     >
                       <LogIn className="w-4 h-4" />
@@ -880,7 +890,7 @@ function Navbar() {
                     <Link
                       to="/register"
                       state={{ from: location.pathname }}
-                      onClick={() => setIsOpen(false)}
+                      onClick={e => followDrawerLink(e, '/register', { from: location.pathname })}
                       className="flex-1 flex items-center justify-center gap-2 py-3 rounded-lg bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 hover:bg-cyan-500/20 hover:border-cyan-500/40 transition-all duration-200 text-sm font-medium"
                     >
                       Create account
