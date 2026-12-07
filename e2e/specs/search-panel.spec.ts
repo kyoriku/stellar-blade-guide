@@ -68,3 +68,70 @@ test.describe('the results panel in a short window', () => {
     });
   }
 });
+
+// The page's own result on an address with a trailing slash, which the router opens as the page,
+// replaces its entry in place: the slash and the reader's place stay, and one Back leaves. A card
+// picked again there replaces too.
+test.describe('a pick on an address with a trailing slash', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  const LEVEL = '/levels/eidos-7';
+  const CARDS = 'section[id] article[id]';
+  const key = (page: Page) => page.evaluate(() => (history.state as { key?: string } | null)?.key);
+  const length = (page: Page) => page.evaluate(() => history.length);
+  const address = (page: Page) => page.evaluate(() => location.pathname + location.hash);
+  const settle = (page: Page) => page.evaluate(() =>
+    new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100)))));
+
+  async function pick(page: Page, how: 'click' | 'Enter', title: string) {
+    const result = panel(page).locator('a').filter({ has: page.getByText(title, { exact: true }) });
+    if (how === 'click') return result.click();
+    await expect(result).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await expect(result).toHaveClass(HIGHLIGHT);
+    await page.keyboard.press('Enter');
+  }
+
+  for (const how of ['click', 'Enter'] as const) {
+    test(`the page's own result by ${how} keeps the entry, the place and the slash, and one Back leaves`, async ({ page }) => {
+      await stubSearch(page, [{ kind: 'level', title: 'E2E page', url: LEVEL }]);
+      await page.goto('/privacy');
+      await page.goto(`${LEVEL}/`);
+      await page.locator(CARDS).first().waitFor();
+      const y = await page.evaluate(() => {
+        window.scrollTo(0, Math.min(1500, document.documentElement.scrollHeight - window.innerHeight));
+        return window.scrollY;
+      });
+      expect(y, 'the page scrolls').toBeGreaterThan(300);
+      const [keyBefore, lengthBefore] = [await key(page), await length(page)];
+      await openDesktop(page);
+      await box(page).fill('e2e');
+      await pick(page, how, 'E2E page');
+      await expect.poll(() => key(page), 'the pick navigated').not.toBe(keyBefore);
+      await settle(page);
+      expect(await length(page), 'no entry added').toBe(lengthBefore);
+      expect(await page.evaluate(() => window.scrollY), 'still where it was').toBe(y);
+      expect(await address(page), 'the slash kept').toBe(`${LEVEL}/`);
+      await page.goBack();
+      await expect(page).toHaveURL(/\/privacy$/);
+    });
+  }
+
+  test('a card picked again keeps the entry and the slash', async ({ page }) => {
+    const res = await page.request.get(`/api${LEVEL}`);
+    const locations = (await res.json()) as { collectibles: { id: number }[] }[];
+    const card = `collectible-${locations[3].collectibles[0].id}`;
+    await stubSearch(page, [{ kind: 'collectibles', title: 'E2E card', url: `${LEVEL}#${card}` }]);
+    await page.goto('/privacy');
+    await page.goto(`${LEVEL}/#${card}`);
+    await page.locator(CARDS).first().waitFor();
+    const [keyBefore, lengthBefore] = [await key(page), await length(page)];
+    await openDesktop(page);
+    await box(page).fill('e2e');
+    await pick(page, 'click', 'E2E card');
+    await expect.poll(() => key(page), 'the pick navigated').not.toBe(keyBefore);
+    await settle(page);
+    expect(await length(page), 'no entry added').toBe(lengthBefore);
+    expect(await address(page), 'the slash kept').toBe(`${LEVEL}/#${card}`);
+  });
+});

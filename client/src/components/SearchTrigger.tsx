@@ -5,7 +5,7 @@ import { Search, X } from 'lucide-react'
 import { useSearch } from '../hooks/useSearch'
 import { DESKTOP_LAYOUT } from '../constants/layout'
 import { focusLeftNowhere } from '../utils/focus'
-import { isOpenAddress } from '../utils/openAddress'
+import { inPlace, isOpenAddress } from '../utils/openAddress'
 import { SearchResults } from './SearchResults'
 
 interface SearchTriggerProps {
@@ -245,7 +245,7 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
         // The address already open replaces its entry, so Back still leaves the page.
         const url = results[activeIndex].navigation_url
         const open = isOpenAddress(url, location)
-        void navigate(url, { replace: open })
+        void navigate(open ? inPlace(url) : url, { replace: open })
         // The page you're on, with no card or section to land on: nothing moves, so focus
         // goes back.
         close(open && !parsePath(url).hash)

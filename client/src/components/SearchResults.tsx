@@ -4,7 +4,7 @@ import { Compass, Zap, Sparkles, BookOpen, Map, Layers, Book } from 'lucide-reac
 import type { SearchResponse } from '../services/api'
 import { errorMessage } from '../services/api'
 import { usePrefetch } from '../hooks/usePrefetch'
-import { isOpenAddress } from '../utils/openAddress'
+import { inPlace, isOpenAddress } from '../utils/openAddress'
 
 type Result = SearchResponse['results'][number]
 
@@ -81,7 +81,7 @@ export function SearchResults({
     onResultClick(open && !parsePath(url).hash, e.detail > 0)
     if (!open) return
     e.preventDefault()
-    void navigate(url, { replace: true })
+    void navigate(inPlace(url), { replace: true })
   }
 
   const warm = (result: Result) => {
