@@ -9,7 +9,9 @@ import { cardsShow } from '../helpers/scroll';
 // browser's spelling of the address counts, as it does for the search's pick of the open page.
 // Focus then goes where the link leaves it: a nav menu's item gives it to the menu's arrow, a
 // phone menu link to the menu button, an account menu item to the Account menu button, a link
-// with an anchor to what it lands on, the bell's link to the comment, and the rest keep it.
+// with an anchor to what it lands on, the bell's link to the comment, and the rest keep it. From a
+// card's own address, a link to the bare page (in text, a nav menu's item, a search result or a phone
+// menu link) is a step to the top, where the heading takes focus.
 
 let fx: Fixtures;
 const QUERY = '?fbclid=e2e';
@@ -38,6 +40,24 @@ async function openSection(page: Page, label: string) {
   if (await section.getAttribute('aria-expanded') !== 'true') await section.tap();
   await expect(section).toHaveAttribute('aria-expanded', 'true');
 }
+
+// From the fixture card's address on Eidos 7, `pick` follows a link to the bare page: a Back step to
+// the top, where the heading takes focus with no ring drawn.
+async function headingTakesFocus(page: Page, pick: () => Promise<void>) {
+  const before = await historyLength(page);
+  await pick();
+  await expect(page).toHaveURL(/\/levels\/eidos-7$/);
+  expect(await historyLength(page), 'a Back step').toBe(before + 1);
+  const heading = page.getByRole('heading', { level: 1 });
+  await expect(heading).toBeFocused();
+  await expect.poll(() => page.evaluate(() => scrollY), 'at the top').toBe(0);
+  expect(await heading.evaluate(el => {
+    const style = getComputedStyle(el);
+    return style.outlineStyle === 'none' || style.outlineColor === 'rgba(0, 0, 0, 0)';
+  }), 'no ring drawn on the heading').toBe(true);
+}
+
+const fixtureCard = () => `/levels/eidos-7#collectible-${fx.collectibleId}`;
 
 test.beforeAll(() => {
   fx = readFixtures();
@@ -96,6 +116,65 @@ test.describe('on a desktop', () => {
     await noBackStep(page, '/cosmetics/nano-suits#crew-style', () => link.click());
     await expect(page.locator('article#crew-style').getByRole('heading')).toBeFocused();
   });
+
+  // From a card's own address, the link to the bare page is a real step: it goes to the top, where
+  // the page's heading takes focus, rather than leaving it on the link far below.
+  for (const by of ['key', 'click'] as const) {
+    test(`a link in text to the bare page, by ${by} from a card's address, goes to the top and gives focus to the heading`, async ({ page }) => {
+      const card = fixtureCard();
+      await page.goto(card);
+      await cardsShow(page);
+      const link = page.locator(`article#collectible-${fx.collectibleId}`).getByRole('link', { name: 'Eidos 7 page' });
+      await headingTakesFocus(page, async () => {
+        if (by === 'key') {
+          await link.focus();
+          await page.keyboard.press('Enter');
+        } else await link.click();
+      });
+
+      // Back returns to the card, and a press on the heading later leaves focus on the page.
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`${card}$`));
+      await expect(page.getByRole('heading', { level: 1 })).not.toHaveAttribute('tabindex');
+    });
+  }
+
+  // A nav menu opened by its arrow's keys or by hover, its item then pressed or clicked.
+  for (const by of ['key', 'click'] as const) {
+    test(`a nav menu's item for the bare page, by ${by} from a card's address, gives focus to the heading`, async ({ page }) => {
+      await page.goto(fixtureCard());
+      await cardsShow(page);
+      await page.mouse.move(5, 700);
+      const arrow = page.getByRole('button', { name: 'Toggle levels menu' });
+      if (by === 'key') {
+        await arrow.focus();
+        await page.keyboard.press('Enter');
+      } else await arrow.hover();
+      const item = page.locator(`[id="${await arrow.getAttribute('aria-controls')}"]`)
+        .getByRole('link', { name: 'Eidos 7', exact: true });
+      await expect(item).toBeVisible();
+      await headingTakesFocus(page, async () => {
+        if (by === 'key') {
+          await item.focus();
+          await page.keyboard.press('Enter');
+        } else await item.click();
+      });
+    });
+  }
+
+  test("a search result for the bare page, picked from a card's address, gives focus to the heading", async ({ page }) => {
+    await page.route('**/api/search/**', route => route.fulfill({
+      json: { query: 'e2e', total: 1, results: [{ kind: 'level', id: 1, title: 'Eidos 7', snippet: null, navigation_url: '/levels/eidos-7', score: 4 }] },
+    }));
+    await page.goto(fixtureCard());
+    await cardsShow(page);
+    await page.mouse.move(5, 700);
+    await page.getByRole('button', { name: 'Search (Ctrl+K)', exact: true }).click();
+    await page.getByRole('combobox').fill('e2e');
+    const result = page.getByRole('option', { name: /Eidos 7/ });
+    await expect(result).toBeVisible();
+    await headingTakesFocus(page, () => result.click());
+  });
 });
 
 test.describe('on a phone', () => {
@@ -124,6 +203,15 @@ test.describe('on a phone', () => {
       expect(await ringOn(menuButton(page)), 'the ring after a key only').toBe(by === 'key');
     });
   }
+
+  test("a menu link for the bare page, by tap from a card's address, gives focus to the heading", async ({ page }) => {
+    await page.goto(fixtureCard());
+    await cardsShow(page);
+    await openDrawer(page);
+    await openSection(page, 'Levels');
+    await headingTakesFocus(page, () => drawer(page).getByRole('link', { name: 'Eidos 7', exact: true }).tap());
+    await expect(menuButton(page)).toHaveAttribute('aria-expanded', 'false');
+  });
 
   for (const { what, path, open, link } of [
     { what: "a section's View all", path: '/levels', open: 'Levels', link: 'View all Levels' },

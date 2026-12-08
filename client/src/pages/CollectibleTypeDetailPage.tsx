@@ -244,7 +244,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
     [sortedLevelData, sortMode]
   );
   const resetActiveSection = () => setActiveSection('');
-  // The h1 Back to top gives focus to.
+  // The h1 Back to top, and a link to the bare page from a card, give focus to.
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const view: PageFilters = { cycle: cycleFilter, subtype: subtypeFilter, sort: sortMode };
@@ -311,7 +311,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
 
   // Once per navigation, when the cards are on screen.
   const ready = levelData.length > 0 && !isError;
-  useHashJump(ready, scrollToCard);
+  useHashJump(ready, scrollToCard, headingRef);
   usePageReady(ready);
   // A signed-in reader's progress can wrap the found line, so a restore waits for it, a little.
   useLateContent(null, !progressLoading, PROGRESS_WAIT_MS);

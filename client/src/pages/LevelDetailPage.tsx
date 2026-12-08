@@ -65,9 +65,11 @@ function LevelDetailPage() {
     if (found !== undefined) noteToggle(id, found)
   }, [toggle, noteToggle])
 
+  // The h1 Back to top, and a link to the bare page from a card, give focus to.
+  const headingRef = useRef<HTMLHeadingElement>(null);
   // Once per navigation, when the cards are on screen.
   const ready = locationData.length > 0 && !isError;
-  useHashJump(ready, scrollToCard);
+  useHashJump(ready, scrollToCard, headingRef);
   usePageReady(ready);
   // A signed-in reader's progress can wrap the found line, so a restore waits for it, a little.
   useLateContent(null, !progressLoading, PROGRESS_WAIT_MS);
@@ -110,8 +112,6 @@ function LevelDetailPage() {
 
   // The filtered list: the sections a cycle filter brings back are new elements to observe.
   const [activeSection, setActiveSection] = useActiveSection('section[id]', [filteredLocationData]);
-  // The h1 Back to top gives focus to.
-  const headingRef = useRef<HTMLHeadingElement>(null);
   const resetActiveSection = () => setActiveSection('');
 
   // Once per navigation, in render so its own commit (the jump included) shows the right list,

@@ -57,9 +57,13 @@ function WalkthroughDetailPage() {
     if (navError && !isError) showToast("Couldn't load previous/next walkthroughs.");
   }, [navError, isError, showToast]);
 
+  // The h1 Back to top and a link to the bare page give focus to, and Previous or Next once the
+  // page it opens shows: the page stays mounted, so with that page's data cached focus stayed on
+  // the same link, now leading further on, and without it dropped to the page with the skeleton.
+  const headingRef = useRef<HTMLHeadingElement>(null);
   // Once per navigation, when the walkthrough is on screen.
   const ready = !!walkthrough && !isError;
-  useHashJump(ready, scrollToElement);
+  useHashJump(ready, scrollToElement, headingRef);
   usePageReady(ready);
   // Below sm, Previous and Next show above the comments once the category list lands; from sm up
   // they take the row the Finished card held, at its height.
@@ -67,10 +71,6 @@ function WalkthroughDetailPage() {
   const footerGrows = window.matchMedia('(width < 40rem)').matches;
   useLateContent(footerRef, !navLoading || !footerGrows, LATE_WAIT_MS);
 
-  // The h1 Back to top gives focus to, and Previous or Next once the page it opens shows: the page
-  // stays mounted, so with that page's data cached focus stayed on the same link, now leading
-  // further on, and without it dropped to the page with the skeleton.
-  const headingRef = useRef<HTMLHeadingElement>(null);
   const footerTarget = useRef<string | null>(null);
   const followFooter = (e: MouseEvent, to: string) => {
     if (e.button !== 0 || e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || e.defaultPrevented) return;
