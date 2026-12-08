@@ -1,10 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
 import { chromeTree, type AXNode } from '../helpers/accessibility';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
+import { holdRoute } from '../helpers/route';
 
 // The landmarks a screen reader lists, from Chrome's own tree: the navbar's navigation, then the
 // page's main, then the footer, a content info landmark holding the Footer navigation. The page's
-// own landmarks and headings sit inside main.
+// own landmarks and headings sit inside main, where a detail page's Contents sidebar is one
+// landmark, its navigation named Contents.
 
 const LANDMARKS = ['banner', 'complementary', 'contentinfo', 'form', 'main', 'navigation', 'region', 'search'];
 const PAGES = [
@@ -63,3 +65,25 @@ test('the root error page, above the layout, has a main of its own', async ({ pa
   expect(landmarks(tree)).toEqual([{ role: 'main', name: '', within: [] }]);
   expect(tree.filter((n) => n.role === 'heading' && !n.path.includes('main')).map((n) => n.name)).toEqual([]);
 });
+
+test("a detail page's Contents sidebar is one landmark, the navigation named Contents, loading or loaded", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const contents = [{ role: 'navigation', name: 'Contents', within: ['main'] }];
+  const sidebar = async () => landmarks(await chromeTree(page))
+    .filter((m) => m.role === 'complementary' || m.name === 'Contents');
+  for (const [url, api] of [
+    ['/levels/eidos-7', '**/api/levels/eidos-7'],
+    ['/collectibles/cans', '**/api/collectibles/cans'],
+    ['/walkthroughs/side-quests/urgent-information', '**/api/walkthroughs/side-quests/urgent-information'],
+  ]) {
+    const held = await holdRoute(page, api);
+    await page.goto(url);
+    await held.seen;
+    await expect(page.getByRole('heading', { name: 'Contents', exact: true })).toBeVisible();
+    expect(await sidebar(), `${url}, loading`).toEqual(contents);
+    held.release();
+    await expect(page.locator('aside nav a').first()).toBeVisible();
+    expect(await sidebar(), `${url}, loaded`).toEqual(contents);
+  }
+});
+

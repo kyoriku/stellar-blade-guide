@@ -242,7 +242,11 @@ function LevelDetailPage() {
         {seo}
         <div className="container mx-auto px-3 py-8">
           <div className="flex gap-8">
-            <aside className="hidden lg:block w-64 flex-shrink-0">
+            <aside
+              // Its Contents nav is the landmark; as an aside it was an unnamed one around it.
+              role="none"
+              className="hidden lg:block w-64 flex-shrink-0"
+            >
               <TableOfContentsSkeleton />
             </aside>
 
@@ -312,7 +316,11 @@ function LevelDetailPage() {
 
       <div className="container mx-auto px-3 py-8">
         <div className="flex gap-8">
-          <aside className="hidden lg:block w-64 flex-shrink-0">
+          <aside
+            // Its Contents nav is the landmark; as an aside it was an unnamed one around it.
+            role="none"
+            className="hidden lg:block w-64 flex-shrink-0"
+          >
             {/* Clears the fixed navbar. At top-4 the panel's first 49px sat
                 behind the bar, clipping its corner and half the heading — the
                 nav is z-50 and this wrapper is z-auto, so the bar wins on paint.
