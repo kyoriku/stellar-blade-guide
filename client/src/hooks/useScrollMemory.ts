@@ -123,6 +123,9 @@ let fragmentFix: object | null = null
 // A move of ours left the next Tab's start where the page was: a control it took focus off, or
 // Chromium's landing on the hash. Placed where the reader is once the moves are done.
 let tabFar = false
+// A return to a saved place, until its first Tab or a press: the browser starts that Tab at the
+// page's top, or the hash's target, wherever the place is.
+let tabFromPlace: Location | null = null
 // The last Back or Forward's start.
 let popAt = 0
 // The comment the address names, while it hasn't landed (a link's, or a visit's with no saved
@@ -171,6 +174,17 @@ function moveTo(y: number): void {
     control.blur()
     tabFar = true
   }
+}
+
+// The first Tab after a return to a saved place starts where the reader is, unless the page's top
+// shows, where the browser starts it already.
+function tabFromHere(e: KeyboardEvent): void {
+  const from = tabFromPlace
+  tabFromPlace = null
+  if (from !== onScreen?.location || e.ctrlKey || e.altKey || e.metaKey || e.isComposing || !focusLeftNowhere()) return
+  const h1 = document.querySelector<HTMLElement>('main h1')
+  if (h1 && showsBelowNavbar(h1)) return
+  startTabHere()
 }
 
 // Once the moves are done, the next Tab starts where the reader is, while focus is still on nothing.
@@ -436,6 +450,7 @@ function arrive(location: Location, type: NavigationType): void {
   // other Back or Forward is the browser's to restore.
   const firstLoad = leaving === null
   const saved = restoredFor(location, type) ? savedAt(onScreen) : null
+  tabFromPlace = saved ? location : null
   const target = hashTarget(location.hash)
   awaiting = !saved && target !== null && isCommentId(target) && !document.getElementById(target) ? location : null
   if (saved && (firstLoad || !isReady() || lateFor(saved).length > 0)) {
@@ -552,6 +567,8 @@ function onInput(e: Event): void {
   if (guard && endsGuard(input, guard.start)) stopGuard()
   if (silentUntilInput && endsGuard(input, 0)) silentUntilInput = false
   if (cancelsRestore(input, -Infinity, scrollbarX)) scrolledAt = input.timeStamp
+  if (e.type === 'pointerdown') tabFromPlace = null
+  else if (e.type === 'keydown' && input.key === 'Tab') tabFromHere(e as KeyboardEvent)
 }
 
 /**
