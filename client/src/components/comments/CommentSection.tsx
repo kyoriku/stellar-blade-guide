@@ -100,9 +100,12 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
         <MessageSquare className="w-5 h-5 text-cyan-400" />
         <h2 ref={headingRef} data-comments-heading tabIndex={-1} className="text-lg font-semibold text-white">
           Comments
-          {totalCount > 0 && (
-            <span className="ml-2 text-sm font-normal text-gray-400">({totalCount})</span>
-          )}
+          {/* Read from its own copy, which carries the space the margin shows: inline, the
+              name ran together ("Comments(5)"). */}
+          {totalCount > 0 && (<>
+            <span aria-hidden="true" className="ml-2 text-sm font-normal text-gray-400">({totalCount})</span>
+            <span className="sr-only"> ({totalCount})</span>
+          </>)}
         </h2>
       </div>
 

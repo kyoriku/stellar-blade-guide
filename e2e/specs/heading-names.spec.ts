@@ -3,7 +3,8 @@ import { chromeNames } from '../helpers/accessibility';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 
 // A heading reads what it shows, with the gap the eye sees: a card's quantity after its title
-// ("Drone Upgrade Module x2"). The names here are Chrome's own, from its accessibility tree.
+// ("Drone Upgrade Module x2"), and the comment count after "Comments" ("Comments (5)"). The names
+// here are Chrome's own, from its accessibility tree.
 
 type Item = { id: number; title: string; quantity: number; level: string; types: string[] };
 
@@ -40,3 +41,33 @@ test("a card's quantity is read after a space, on its level page and in a type p
     .toEqual(modules.map((item) => `${item.title} x${item.quantity}`).sort());
   expect(names.filter((name) => /\Sx\d+$/.test(name))).toEqual([]);
 });
+
+test('the Comments heading reads its count after a space', async ({ page }) => {
+  const url = '/walkthroughs/side-quests/urgent-information';
+  const { id } = (await (await page.request.get(`/api${url}`)).json()) as { id: number };
+  const created = new Date().toISOString();
+  const comment = (n: number, parent: number | null = null) => ({
+    id: 990000 + n, content_type: 'walkthrough', content_id: id, parent_id: parent, body: `E2E comment ${n}`,
+    is_deleted: false, created_at: created, updated_at: created,
+    user: { id: 1, username: 'e2e_someone', avatar_url: null, role: 'user' }, replies: [] as unknown[],
+  });
+  let thread: unknown[] = [];
+  await page.route(`**/api/comments/walkthrough/${id}`, (route) => route.fulfill({ json: thread }));
+  const heading = '[data-comments-heading]';
+
+  await page.goto(url);
+  await expect(page.getByText('No comments yet')).toBeVisible();
+  expect(await chromeNames(page, heading)).toEqual(['Comments']);
+
+  thread = [comment(1)];
+  await page.reload();
+  await expect(page.locator('#comment-990001')).toBeVisible();
+  expect(await chromeNames(page, heading)).toEqual(['Comments (1)']);
+
+  // Replies count too: three comments and two replies.
+  thread = [{ ...comment(1), replies: [comment(2, 990001), comment(3, 990001)] }, comment(4), comment(5)];
+  await page.reload();
+  await expect(page.locator('#comment-990005')).toBeVisible();
+  expect(await chromeNames(page, heading)).toEqual(['Comments (5)']);
+});
+
