@@ -341,6 +341,8 @@ FROM (
   UNION ALL
   -- each matched collectible type's full title list in page order, for the anchor suffixes (_build_slug_map).
   -- The keys sort as k1 DESC, k2 DESC, k3: type and level negated, location and item not.
+  -- That is the API's order (services/collectibles.py), which the client numbers in typeCardIds
+  -- (client/src/utils/pageAnchors.ts) and search_eval.py's PAGE_ORDER_SQL copies to check these links.
   SELECT 1, 'slug', c.id, c.title, NULL, NULL, ctm.type_id, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
          NULL, NULL, -ctm.type_id, -lv.display_order, loc.display_order * 100000 + c.display_order
   FROM collectible_type_mappings ctm JOIN collectibles c ON c.id = ctm.collectible_id
