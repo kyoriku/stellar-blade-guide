@@ -3,10 +3,10 @@ import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type 
 import { readFixtures, type Fixtures } from '../helpers/db';
 import { holdRoute } from '../helpers/route';
 
-// A sign-in, a sign-up, a Google or Discord return and a password reset each move the page once
-// their answer is in. A reader who has moved to another page meanwhile stays there (what they
-// asked for still happens), and a return to the page they left goes on to where it would have
-// landed, leaving no sign-in page behind.
+// A sign-in, a sign-up, a Google or Discord return, a password reset, and Settings' sign-outs and
+// deletion each move the page once their answer is in. A reader who has moved to another page
+// meanwhile stays there (what they asked for still happens), and a return to the page they left
+// goes on to where it would have landed, leaving no sign-in page behind.
 
 const LEVEL = '/levels/eidos-7';
 let fx: Fixtures;
@@ -15,6 +15,7 @@ test.beforeAll(() => { fx = readFixtures(); });
 const accountMenu = (page: Page) => page.getByRole('button', { name: 'Account menu' });
 const signInLink = (page: Page) => page.locator('nav').first().getByRole('link', { name: 'Sign in', exact: true });
 const levelsLink = (page: Page) => page.locator('nav').first().getByRole('link', { name: 'Levels', exact: true });
+const main = (page: Page) => page.locator('main');
 
 // Moves on to the Levels page by the navbar, as a reader would while the answer is out.
 async function moveOn(page: Page) {
@@ -22,6 +23,21 @@ async function moveOn(page: Page) {
   await levelsLink(page).click();
   await expect(page).toHaveURL(/\/levels$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Levels' })).toBeVisible();
+}
+
+// Each `method` request to `url` waits for release, then gets this answer instead of the server's.
+async function holdAnswer(page: Page, method: string, url: string, answer: { status: number; json?: unknown }) {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let arrived!: () => void;
+  const seen = new Promise<void>(resolve => { arrived = resolve; });
+  await page.route(url, async route => {
+    if (route.request().method() !== method) return route.fallback();
+    arrived();
+    await held;
+    await route.fulfill(answer.json === undefined ? { status: answer.status } : { status: answer.status, json: answer.json });
+  });
+  return { release, seen };
 }
 
 let ip: string;
@@ -145,5 +161,98 @@ test.describe('the sign-in pages', () => {
     await page.goBack();
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByRole('heading', { name: 'Welcome back', exact: true })).toBeVisible();
+  });
+});
+
+test.describe('Settings', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  // From the home page by the account menu, so Settings has a page before it.
+  async function openSettings(page: Page) {
+    await page.goto('/');
+    await accountMenu(page).click();
+    await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Account Settings' })).toBeVisible();
+  }
+
+  async function changePassword(page: Page) {
+    await main(page).getByLabel('Current password', { exact: true }).fill('e2e-Password-123');
+    await main(page).getByLabel('New password', { exact: true }).fill('e2e-Password-456');
+    await main(page).getByRole('button', { name: 'Update password', exact: true }).click();
+  }
+
+  const signOutAll = (page: Page) => main(page).getByRole('button', { name: 'Sign out', exact: true });
+
+  test('a password change replaces Settings with the sign-in page', async ({ page }) => {
+    await newUser(page, 'll_pw_stay', true);
+    // Answered here, so the password stays for the clean-up.
+    await page.route('**/api/auth/change-password', route => route.fulfill({ json: {} }));
+    await openSettings(page);
+    await changePassword(page);
+    await expect(page).toHaveURL(/\/login$/, { timeout: 10_000 });
+    await expect(signInLink(page)).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test('a password change that lands after the reader has moved on signs out and leaves them there', async ({ page }) => {
+    await newUser(page, 'll_pw_moved', true);
+    const change = await holdAnswer(page, 'POST', '**/api/auth/change-password', { status: 200, json: {} });
+    await openSettings(page);
+    await changePassword(page);
+    await change.seen;
+    await moveOn(page);
+    change.release();
+    await expect(signInLink(page)).toBeVisible({ timeout: 10_000 });
+    await expect(page).toHaveURL(/\/levels$/);
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/login$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test('signing out of all devices replaces Settings with the sign-in page', async ({ page }) => {
+    await newUser(page, 'll_all_stay', true);
+    await openSettings(page);
+    await signOutAll(page).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(signInLink(page)).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test('signing out of all devices after the reader has moved on signs out and leaves them there', async ({ page }) => {
+    await newUser(page, 'll_all_moved', true);
+    await openSettings(page);
+    const logoutAll = await holdRoute(page, '**/api/auth/logout-all');
+    await signOutAll(page).click();
+    await logoutAll.seen;
+    await moveOn(page);
+    logoutAll.release();
+    await expect(signInLink(page)).toBeVisible();
+    await expect(page).toHaveURL(/\/levels$/);
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/login$/);
+  });
+
+  test('an account deleted after the reader has moved on leaves them there, and Back goes on to the home page', async ({ page }) => {
+    const user = await newUser(page, 'll_delete', true);
+    // Answered here, so the account stays for the clean-up.
+    const remove = await holdAnswer(page, 'DELETE', '**/api/users/me', { status: 204 });
+    await openSettings(page);
+    await page.getByLabel(`Type ${user.username} to confirm`).fill(user.username);
+    await page.getByRole('button', { name: 'Delete my account', exact: true }).click();
+    await remove.seen;
+    await moveOn(page);
+    remove.release();
+    await expect(signInLink(page)).toBeVisible();
+    await expect(page).toHaveURL(/\/levels$/);
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole('heading', { name: 'Welcome back', exact: true })).toHaveCount(0);
   });
 });
