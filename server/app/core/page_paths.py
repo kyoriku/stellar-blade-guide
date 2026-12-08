@@ -2,10 +2,12 @@
 page shape, one starting with a probe's prefix, and one over the length guard; seo_head
 redirects a page path holding a capital to its lowercase spelling. One copy of each rule,
 read by both and by the seed check (scripts/db/page_anchors.py), so the check and the
-site can't disagree. It imports nothing from the app: the seed check runs without its
-settings."""
+site can't disagree. It needs nothing that reads the app's settings: the seed check runs
+without them."""
 
 import re
+
+from app.core.segments import is_text_segment
 
 # Pure bot-signature path prefixes that pass the regex but are never legitimate
 BOT_SIGNATURES = (
@@ -133,3 +135,23 @@ def lowercase_page_path(path: str) -> str | None:
     if lowered == '/api' or lowered.startswith('/api/'):
         return None
     return lowered
+
+
+def served_as_written(path: str) -> str | None:
+    """Why the site doesn't open a page path (decoded, as the router matches it) as written,
+    or None: the path guard answers one that isn't printable text with the 404 page, seo_head
+    redirects one holding a capital, and the bot filter refuses one starting with a probe's
+    prefix, one over its length guard, and one outside the page shape."""
+    if not is_text_segment(path):
+        return "holds a character that isn't printable text, which the site answers with its 404 page"
+    if lowercase_page_path(path):
+        return "holds a capital, which the site redirects to its lowercase spelling"
+    normalized = normalize_path(path)
+    if is_probe(normalized):
+        return "starts as a probe for another kind of site does, which the site refuses"
+    if too_long(normalized):
+        return f"is over {MAX_PATH_LENGTH} characters, which the site refuses"
+    if not page_shaped(normalized):
+        return ("holds something other than lowercase letters, digits and hyphens between single "
+                "slashes, which the site refuses")
+    return None

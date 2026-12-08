@@ -246,7 +246,9 @@ tunnels only for the run, and don't run a Claude Code task while they're open.
    run before anything is written if a walkthrough is still marked `[VERIFY]`
    or holds text deeper than search indexes, an image path is still local, an
    entry or walkthrough has no id, two entries or two walkthroughs share an id,
-   or two walkthroughs a slug (each one is printed with its file), or a link
+   or two walkthroughs a slug (each one is printed with its file), a
+   walkthrough's `mission_type` and `slug` make an address no page opens as
+   written (a plain dev seed seeds it with a warning), or a link
    (`[[<path>#<anchor>|...]]`) anywhere in the seed files starts with a slash
    or names a level page, type page, or walkthrough, or a section or card on
    one, that the site doesn't render. Each such link is printed with its file,

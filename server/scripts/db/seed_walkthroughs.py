@@ -6,8 +6,9 @@ Usage:
 Both refuse a file whose text sits deeper than search can index (see check_depth), and both
 exit 1 when there are no walkthrough files at all. --check also refuses a walkthrough still
 marked [VERIFY] or still holding a local image path, one with no id, two that share an id or a
-slug, and any link in the seed files that lands on nothing (scripts/db/page_anchors.py);
-prod_seed.py runs it before any seeder writes.
+slug, one no page can reach, and any link in the seed files that lands on nothing
+(scripts/db/page_anchors.py); prod_seed.py runs it before any seeder writes. A plain seed warns
+about a walkthrough no page can reach and seeds it.
 
 Seeding runs in one transaction, so a run that stops before its COMMIT leaves the database
 exactly as it was. Exits 1 on any failure, so prod_seed.py stops before its purge.
@@ -33,7 +34,7 @@ from app.core.cache import invalidate_cache_pattern
 from app.models.walkthroughs import Walkthrough
 from scripts.images.paths import local_image_paths, normalize_image_path, normalize_content_images
 from scripts.cache import purge_manifest
-from scripts.db.page_anchors import SeedFileError, check_links, walkthrough_files
+from scripts.db.page_anchors import SeedFileError, check_links, walkthrough_address_problem, walkthrough_files
 from scripts.db.seed_guard import (
     NO_ANSWER, NO_ANSWER_SECONDS, Watchdog, failure_line, seed_engine, seed_sessionmaker,
     watch_engine,
@@ -126,6 +127,27 @@ def check_local_paths(walkthrough_data):
                   f"local masters folder, such as {paths[0]}. Run the image pipeline "
                   f"(dev_workflow.py walkthroughs), commit, then seed prod.\033[0m")
     return ok
+
+
+def unreachable(walkthrough_data):
+    """Each walkthrough no page can reach, as (title, why): page_anchors' address rule."""
+    found = []
+    for item in walkthrough_data:
+        why = walkthrough_address_problem(item) if isinstance(item, dict) else None
+        if why:
+            found.append((item.get('title', '?'), why))
+    return found
+
+
+def check_reachable(walkthrough_data):
+    """--check: True when a page can reach every walkthrough. One whose category the navigation
+    doesn't list never shows on the index or its category's page, and one whose address the site
+    redirects or refuses can't be opened at the address its links and search use."""
+    found = unreachable(walkthrough_data)
+    for title, why in found:
+        print(f"\033[31m✗ {title} {why}, so no page shows it. Fix its mission_type or slug "
+              f"(the seed-data README lists the rules).\033[0m")
+    return not found
 
 
 def check_unique():
@@ -223,6 +245,10 @@ async def seed_walkthroughs():
         return 1
     if not check_depth(walkthrough_data):
         return 1
+    # It can't be looked at on dev either, so it seeds with a word; --check refuses it.
+    for title, why in unreachable(walkthrough_data):
+        print(f"\033[33m⚠ Warning: {title} {why}, so no page shows it. "
+              f"--check refuses it, which stops a prod seed.\033[0m")
 
     added = 0
     updated = 0      # existing rows that actually differ, not rows merely present
@@ -443,6 +469,7 @@ def check_main():
     ok = check_markers(data) and ok
     ok = check_local_paths(data) and ok
     ok = check_unique() and ok
+    ok = check_reachable(data) and ok
     ok = check_links(project_root / 'seed-data') and ok
     return 0 if ok else 1
 

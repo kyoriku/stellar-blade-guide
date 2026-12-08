@@ -19,7 +19,7 @@ from scripts.db import page_anchors, seed_collectibles, seed_walkthroughs
 from scripts.db.page_anchors import (
     check_links, collectible_texts, entry_types, known_pages, level_card_id, level_link_problem,
     level_pages, level_section_id, level_slug, link_problem, slugify_place, type_pages, type_rows,
-    walkthrough_pages, walkthrough_texts, wikilinks,
+    walkthrough_address_problem, walkthrough_pages, walkthrough_texts, wikilinks,
 )
 
 CLIENT = Path(__file__).resolve().parents[2] / "client" / "src"
@@ -301,6 +301,37 @@ def test_walkthrough_page_ids():
         "walkthroughs/side-quests/oblivion": {"fish-slice", "section-2", "objectives", "objective-0", "objective-1"},
         "walkthroughs/fishing/all-fish": set(),
     }
+
+
+# A walkthrough no page shows: its category isn't the navigation's, or its address isn't one the
+# site opens as written (app/core/page_paths.py, which tests/test_page_paths.py pins).
+@pytest.mark.parametrize("mission_type, slug, why", [
+    ("side-quest", "oblivion", None),
+    ("fishing", "all-fish", None),
+    ("main-story", "eve-protocol", None),
+    (None, "oblivion", "has no mission_type"),
+    ("", "oblivion", "has no mission_type"),
+    ("side-quests", "oblivion",
+     'has the mission_type "side-quests", which is no walkthrough category in the navigation (closest: side-quest)'),
+    ("bosses", "tachy", 'has the mission_type "bosses", which is no walkthrough category in the navigation'),
+    ("side-quest", None, "has no slug"),
+    ("side-quest", 7, "has no slug"),
+    ("side-quest", "a/b", 'has the slug "a/b", which holds a slash; a slug is one segment of the address'),
+    ("side-quest", "Oblivion",
+     'has the address "/walkthroughs/side-quests/Oblivion", which holds a capital, which the site redirects to its lowercase spelling'),
+    ("side-quest", "aarons_journal",
+     'has the address "/walkthroughs/side-quests/aarons_journal", which holds something other than lowercase '
+     'letters, digits and hyphens between single slashes, which the site refuses'),
+    ("side-quest", "caf" + chr(0xE9),
+     'has the address "/walkthroughs/side-quests/caf\\u00e9", which holds something other than lowercase '
+     'letters, digits and hyphens between single slashes, which the site refuses'),
+    ("side-quest", "one" + chr(0xA) + "two",
+     'has the address "/walkthroughs/side-quests/one\\ntwo", which holds a character that isn\'t printable text, '
+     'which the site answers with its 404 page'),
+])
+def test_walkthrough_address_problem(mission_type, slug, why):
+    walkthrough = {"title": "T", "mission_type": mission_type, "slug": slug}
+    assert walkthrough_address_problem(walkthrough) == why
 
 
 KNOWN = known_pages(ENTRIES + TYPED, WALKTHROUGHS)
