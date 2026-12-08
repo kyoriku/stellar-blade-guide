@@ -257,6 +257,39 @@ test.describe('desktop nav menus', () => {
     await expect(arrow).toHaveAttribute('aria-expanded', 'false');
   });
 
+  // Safari's mousedown on a link focuses nothing and blurs what had focus, which closed the menu
+  // before the click landed, so the click did nothing.
+  for (const from of ['the arrow', 'an item'] as const) {
+    test(`Safari's click on an item, with focus on ${from}, goes to its page`, async ({ page }) => {
+      const { arrow, items } = await levelsMenu(page);
+      await arrow.focus();
+      await page.keyboard.press('Enter');
+      await expect(items.first()).toBeVisible();
+      if (from === 'an item') {
+        await page.keyboard.press('Tab');
+        await expect(items.first()).toBeFocused();
+      }
+      const item = items.nth(1);
+      const href = await item.getAttribute('href');
+      await pressAsSafari(item);
+      await expect(page).toHaveURL(href!);
+      await expect(arrow).toHaveAttribute('aria-expanded', 'false');
+    });
+  }
+
+  test('focus going to nothing with no press under way still closes it, after presses in it have ended', async ({ page }) => {
+    const { arrow } = await levelsMenu(page);
+    // Hover opens it, a click closes it, and a second click opens it again with focus on the arrow.
+    await arrow.hover();
+    await arrow.click();
+    await expect(arrow).toHaveAttribute('aria-expanded', 'false');
+    await arrow.click();
+    await expect(arrow).toHaveAttribute('aria-expanded', 'true');
+    await expect(arrow).toBeFocused();
+    await arrow.evaluate(el => el.blur());
+    await expect(arrow).toHaveAttribute('aria-expanded', 'false');
+  });
+
   test("a click on the arrow toggles its menu, whether or not hover opened it", async ({ page }) => {
     const { arrow } = await levelsMenu(page);
     await arrow.hover();
@@ -638,6 +671,19 @@ test.describe('desktop nav menus by touch', () => {
     await expect(page).toHaveURL(/\/privacy$/);
     await expect(arrow).toHaveAttribute('aria-expanded', 'false');
     expect(await arrowFocus(), 'focus stays where it was').toBe(0);
+  });
+
+  // A tap's mousedown, which blurs in Safari, comes after its pointerup.
+  test("Safari's tap on an item, with focus on the arrow, goes to its page", async ({ page }) => {
+    const { arrow, items } = await levelsMenu(page);
+    await arrow.focus();
+    await page.keyboard.press('Enter');
+    await expect(items.first()).toBeVisible();
+    const item = items.nth(1);
+    const href = await item.getAttribute('href');
+    await tapAsSafari(item);
+    await expect(page).toHaveURL(href!);
+    await expect(arrow).toHaveAttribute('aria-expanded', 'false');
   });
 
   test('Escape closes a menu a tap opened, where the tap left the arrow unfocused, giving focus to the arrow', async ({ page }) => {
