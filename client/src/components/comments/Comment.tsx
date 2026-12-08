@@ -91,13 +91,25 @@ export default function Comment({
   // later one of the same kind lands, and focus still goes to the heading. This holds
   // until the dialog opens again: a later failure in the same dialog doesn't change it.
   const refused = useRef(false)
+  // Whether the result landed with its dialog already closed: Back, Forward or a forced close.
+  const landedUnseen = useRef(false)
+  // preventScroll: the heading can be a long way up a thread. A result that landed unseen can find
+  // it out of sight: focus stays on the page then, and the next Tab starts where the reader is.
+  const focusHeading = useCallback(() => {
+    const heading = headingRef.current
+    if (!heading) return
+    if (!landedUnseen.current || showsBelowNavbar(heading)) heading.focus({ preventScroll: true })
+    else if (focusLeftNowhere(deleteButtonRef.current)) {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      startTabHere()
+    }
+  }, [headingRef])
   const focusHeadingOnceDeleted = useCallback(() => {
     if (!deleted.current || !dialogGone.current || !listUpdated.current) return
     // Only when the delete left focus nowhere: anyone who moved on meanwhile keeps their place.
     if (!focusLeftNowhere(deleteButtonRef.current)) return
-    // preventScroll: the heading can be a long way up a thread.
-    headingRef.current?.focus({ preventScroll: true })
-  }, [headingRef])
+    focusHeading()
+  }, [focusHeading])
   // The list's update reaches this comment one of two ways: a soft delete
   // re-renders it as deleted, and a hard removal unmounts it.
   useEffect(() => {
@@ -209,6 +221,7 @@ export default function Comment({
   const openDeleteModal = () => {
     deleted.current = false
     refused.current = false
+    landedUnseen.current = false
     dialogGone.current = false
     listUpdated.current = false
     setDeleteError(null)
@@ -220,7 +233,7 @@ export default function Comment({
     if (deleted.current) focusHeadingOnceDeleted()
     // The refusal showed the Delete button is out of date: its refresh or reload
     // normally takes it away, before or after this close.
-    else if (refused.current) headingRef.current?.focus({ preventScroll: true })
+    else if (refused.current) focusHeading()
     else if (deleteButtonRef.current) {
       const button = deleteButtonRef.current
       // Back, Forward or a typed fragment can leave it off screen or behind the navbar, where it
@@ -245,6 +258,7 @@ export default function Comment({
       await onDelete(comment.id)
       // Its dialog closed first, so the result can land out of sight: a toast says it went through.
       const unseen = !deleteDialogRef.current?.open
+      landedUnseen.current = unseen
       deleted.current = true
       closeDeleteModal()
       const toast = () => showToast('The comment was deleted.', { variant: 'info' })
@@ -253,6 +267,7 @@ export default function Comment({
       else showIfGone(() => headingRef.current, toast)
     } catch (err) {
       refused.current ||= err instanceof ApiError && err.status === 403 && err.fromServer
+      landedUnseen.current = !deleteDialogRef.current?.open
       const message = errorMessage(err, 'Failed to delete comment')
       // A dialog the browser closed mid-delete has nowhere to show the error, and nor has one that
       // Back closes before any frame paints it.
@@ -263,9 +278,7 @@ export default function Comment({
         showToast(message)
         // That close gave focus back to the Delete button, which the refusal shows is
         // out of date: its refresh or reload normally takes it away.
-        if (refused.current && focusLeftNowhere(deleteButtonRef.current)) {
-          headingRef.current?.focus({ preventScroll: true })
-        }
+        if (refused.current && focusLeftNowhere(deleteButtonRef.current)) focusHeading()
       }
     } finally {
       setIsDeleting(false)

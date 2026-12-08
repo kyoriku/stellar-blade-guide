@@ -963,6 +963,20 @@ test.describe('Ctrl+K at the desktop layout', () => {
       await expect.poll(taken, 'the app took the press').toEqual([true]);
     });
   }
+
+  // A press that reaches the page in the commit that first shows the Search button, as one pressed
+  // while the page renders can, opens the search too.
+  test('Ctrl+K pressed as the Search button first shows opens the search', async ({ page }) => {
+    await page.addInitScript((selector) => {
+      new MutationObserver((_, observer) => {
+        if (!document.querySelector(selector)) return;
+        observer.disconnect();
+        dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
+      }).observe(document, { childList: true, subtree: true });
+    }, SEARCH_BUTTON);
+    await page.goto('/privacy');
+    await expect(box(page)).toBeFocused();
+  });
 });
 
 // The arrow keys keep the highlighted result whole in view, scrolling the panel the least they

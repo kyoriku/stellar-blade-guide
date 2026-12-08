@@ -489,6 +489,8 @@ test.describe('saving', () => {
     await nextLink(page).click();
     await seen;
     await expect(page).toHaveURL(/\/levels\/xion$/);
+    // The address changes before Xion renders: until its skeleton shows, a scroll lands on Eidos 7.
+    await expect(page.locator('#skeleton-1')).toBeVisible();
     const key = await entryKeyHere(page);
     expect(await scrollAndWait(page, 700), 'the skeleton scrolls').toBeGreaterThan(0);
     await page.waitForTimeout(400);
@@ -1829,19 +1831,41 @@ test.describe('input before the restore', () => {
     await expect.poll(async () => savedY(page, await entryKeyHere(page))).toBe(at);
   });
 
-  test('a wheel begun before the landing but reaching the page after it takes the page back', async ({ page }) => {
+  // A rebuild that lands on its place, with an input made while the page loads that a busy page
+  // hands on only after the landing. Gives the entry and where the page is once the input is in.
+  async function lateAfterLanding(page: Page, kind: 'wheel' | 'PageDown') {
     await openWalkthrough(page);
-    await fileInstead(page, await leaveAt(page, 4000), 3600);
+    const key = await leaveAt(page, 4000);
+    await fileInstead(page, key, 3600);
     await page.goto('about:blank');
     const { release, seen } = await holdRoute(page, WALKTHROUGH_API);
     await page.goBack();
     await seen;
-    // Made while the page loads, as the reader turns the wheel; a busy page hands it on later.
-    await page.evaluate(() => { (window as unknown as { heldWheel: Event }).heldWheel = new WheelEvent('wheel', { deltaY: 200 }); });
+    await page.evaluate((kind) => {
+      (window as unknown as { held: Event }).held = kind === 'wheel'
+        ? new WheelEvent('wheel', { deltaY: 200 }) : new KeyboardEvent('keydown', { key: kind });
+    }, kind);
     release();
     await landsAt(page, 3600);
-    await page.evaluate(() => dispatchEvent((window as unknown as { heldWheel: Event }).heldWheel));
-    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).not.toBe(3600);
+    const at = await page.evaluate(() => {
+      dispatchEvent((window as unknown as { held: Event }).held);
+      return Math.round(window.scrollY);
+    });
+    return { key, at };
+  }
+
+  test("a wheel begun before the landing but reaching the page after it leaves the landing, and the wheel's scroll stands", async ({ page }) => {
+    const { key, at } = await lateAfterLanding(page, 'wheel');
+    expect(at, 'the landing stays').toBe(3600);
+    // The wheel's own scroll, which reaches the page from where the landing put it.
+    await page.evaluate(() => window.scrollBy(0, 200));
+    await expect.poll(() => savedY(page, key)).toBe(3800);
+    expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(3800);
+  });
+
+  test('a key pressed before the landing but reaching the page after it takes the page back', async ({ page }) => {
+    const { at } = await lateAfterLanding(page, 'PageDown');
+    expect(at).not.toBe(3600);
   });
 
   test('Try Again on a page that failed to load still lands on the place', async ({ page }) => {
@@ -2295,5 +2319,100 @@ test.describe("a signed-in reader's restore", () => {
     // So Escape still closes it.
     await page.keyboard.press('Escape');
     await expect(viewer).toHaveCount(0);
+  });
+});
+
+// Chromium starts the first Tab after a Back or a reload at the page's top, wherever the place
+// is: on Xion at 390 wide it jumped 19,872 px. The first Tab after a return to a saved place starts
+// where the reader is instead.
+test.describe('the first Tab after a return to a saved place', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  async function openXion(page: Page, y: number) {
+    await page.goto('/levels/xion');
+    await cardsShow(page);
+    await settle(page);
+    await leaveAt(page, y);
+  }
+
+  // Xion left at `y` by the footer's Privacy link, followed with the DOM's click, which scrolls
+  // nothing first, then Back.
+  async function backToXion(page: Page, y: number) {
+    await openXion(page, y);
+    await page.evaluate(() => document.querySelector<HTMLAnchorElement>('footer a[href="/privacy"]')!.click());
+    await expect(page.getByRole('heading', { level: 1, name: 'Privacy Policy', exact: true })).toBeVisible();
+    await page.goBack();
+    await cardsShow(page);
+    await landsAt(page, y);
+    await settle(page);
+  }
+
+  // The second card whose top shows below the navbar.
+  const secondCard = (page: Page) => page.evaluate(() => {
+    const bar = document.querySelector('nav')!.getBoundingClientRect().bottom;
+    return [...document.querySelectorAll('section[id] article[id]')].filter(a => a.getBoundingClientRect().top > bar)[1].id;
+  });
+
+  // Whether focus is in the element with the given id, or after it.
+  const focusFrom = (page: Page, id: string) => page.evaluate((id) => {
+    const el = document.getElementById(id)!;
+    const active = document.activeElement!;
+    return el.contains(active) || !!(el.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }, id);
+
+  test('Back to a place far down starts it there', async ({ page }) => {
+    await backToXion(page, 20000);
+    await tabStartsHere(page);
+  });
+
+  test('a reload starts it there', async ({ page }) => {
+    await openXion(page, 20000);
+    await page.reload();
+    await cardsShow(page);
+    await landsAt(page, 20000);
+    await settle(page);
+    await tabStartsHere(page);
+  });
+
+  test('a press first leaves the start where the reader pressed', async ({ page }) => {
+    await backToXion(page, 20000);
+    // The second card's description brought to the window's foot, so the first card's title still
+    // shows above it, then pressed on its first word with nothing scrolled first.
+    const id = await secondCard(page);
+    const description = page.locator(`[id="${id}"] p`).first();
+    await page.evaluate((y) => window.scrollBy(0, y), await description.evaluate(el => Math.ceil(el.getBoundingClientRect().bottom - innerHeight + 8)));
+    const target = await description.evaluate((p) => {
+      const r = p.getBoundingClientRect();
+      const at = { x: r.left + 2, y: r.top + 8 };
+      return { ...at, onText: document.elementFromPoint(at.x, at.y) === p };
+    });
+    expect(target.onText, 'the press lands on the description, not a link in it').toBe(true);
+    expect(await page.evaluate((id) => {
+      const bar = document.querySelector('nav')!.getBoundingClientRect().bottom;
+      const card = document.getElementById(id)!;
+      const before = [...document.querySelectorAll('section[id] article[id]')].find(a => a.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING && a.querySelector('h3')!.getBoundingClientRect().top > bar);
+      return !!before;
+    }, id), "an earlier card's title shows").toBe(true);
+    await page.mouse.click(target.x, target.y);
+    await page.keyboard.press('Tab');
+    expect(await focusFrom(page, id), 'Tab goes on from the press').toBe(true);
+  });
+
+  test('focus on a control leaves its Tab order alone', async ({ page }) => {
+    await backToXion(page, 20000);
+    const id = await secondCard(page);
+    const control = page.locator(`[id="${id}"]`).getByRole('button').first();
+    await control.focus();
+    await page.keyboard.press('Tab');
+    expect(await control.evaluate(el => !!(el.compareDocumentPosition(document.activeElement!) & Node.DOCUMENT_POSITION_FOLLOWING)),
+      'Tab goes on from the control').toBe(true);
+    expect(await focusFrom(page, id)).toBe(true);
+  });
+
+  test('with the top of the page showing, the first Tab reaches the navbar first, as on a fresh load', async ({ page }) => {
+    await backToXion(page, 40);
+    await expect(page.getByRole('heading', { level: 1 })).toBeInViewport();
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => !!document.activeElement?.closest('nav')), 'Tab lands in the navbar').toBe(true);
   });
 });
