@@ -494,9 +494,37 @@ test.describe('comment delete dialog', () => {
 
       del.release();
       await expect(deletedBody(page)).toBeVisible();
-      await expect(heading(page)).toBeFocused();
       await expect(toast(page, DELETED), 'it landed out of sight, so a toast says so').toBeVisible();
       expect(await offset(page), 'the delete landed where the reader was').toBe(ENTRY_OFFSET);
+      // The Comments heading is out of sight below: focus stays on the page, and Tab starts here.
+      expect(await focusOnPage(page), 'focus on the page, not on Comments out of sight').toBe(true);
+      await tabStartsHere(page, heading(page));
+    });
+
+    test('a refusal that lands after Back leaves focus on the page with Comments out of sight', async ({ page }) => {
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      let arrived!: () => void;
+      const seen = new Promise<void>(resolve => { arrived = resolve; });
+      await page.route(`**/api/comments/${parentId}`, async route => {
+        if (route.request().method() !== 'DELETE') return route.fallback();
+        arrived();
+        await gate;
+        await route.fulfill({ status: 403, json: { detail: REFUSED } });
+      });
+      await secondEntry(page);
+      await deleteAction(page).click();
+      await dialog(page).getByRole('button', { name: 'Delete', exact: true }).click();
+      await seen;
+
+      await page.goBack();
+      await closed(page);
+      expect(await offset(page), 'the offset Back restored').toBe(ENTRY_OFFSET);
+      release();
+      await expect(toast(page, REFUSED)).toBeVisible();
+      expect(await offset(page), 'the refusal landed where the reader was').toBe(ENTRY_OFFSET);
+      expect(await focusOnPage(page), 'focus on the page, not on Comments out of sight').toBe(true);
+      await tabStartsHere(page, heading(page));
     });
 
     // Deletes with the answer held, holds the close event, and goes Back: the dialog is closed, though
@@ -520,10 +548,11 @@ test.describe('comment delete dialog', () => {
       del.release();
       await expect(toast(page, DELETED)).toBeVisible();
       await expect(deletedBody(page)).toBeVisible();
-      await expect(heading(page)).toBeFocused();
       await letGo();
       await closed(page);
       expect(await offset(page), 'the delete landed where the reader was').toBe(ENTRY_OFFSET);
+      expect(await focusOnPage(page), 'focus on the page, not on Comments out of sight').toBe(true);
+      await tabStartsHere(page, heading(page));
     });
 
     test('a failure that lands before the closed dialog sends its close event says so', async ({ page }) => {
