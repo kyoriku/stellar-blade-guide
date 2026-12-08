@@ -108,3 +108,39 @@ export function replaceRoute(
     }
   }
 }
+
+// The entry the browser is on: React Router's key for it and the page's path.
+export interface EntryMark {
+  key: string
+  path: string
+}
+
+export function entryNow(): EntryMark {
+  return { key: browserEntryKey(), path: window.location.pathname }
+}
+
+// Whether the browser still shows the page `entry` was on, in whichever entry: a link to the page
+// itself replaces the entry, and Back and Forward come back to it.
+export function stillOn(entry: EntryMark): boolean {
+  return window.location.pathname === entry.path
+}
+
+// Landings skipped while the reader was elsewhere, by entry, for the page load.
+const skipped = new Map<string, { to: To; state?: unknown }>()
+const entryName = (entry: EntryMark) => `${entry.key} ${entry.path}`
+
+/**
+ * A landing that waits on an answer (a sign-in, a sign-out, an account deleted): made only while
+ * the browser still shows the page it was asked from, so a reader who has moved on stays where
+ * they are. Skipped, it is noted against that entry, so a return to it goes on there
+ * (skippedLanding) rather than showing the sign-in page again.
+ */
+export function landFrom(entry: EntryMark, navigate: NavigateFunction, to: To, state?: unknown): void {
+  if (stillOn(entry)) replaceRoute(navigate, to, { state })
+  else skipped.set(entryName(entry), { to, state })
+}
+
+// The landing skipped from `entry`, if one was.
+export function skippedLanding(entry: EntryMark): { to: To; state?: unknown } | undefined {
+  return skipped.get(entryName(entry))
+}

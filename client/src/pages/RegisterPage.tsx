@@ -4,7 +4,8 @@ import { Eye, EyeOff, UserPlus } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth'
 import { API_BASE_URL, errorMessage } from '../services/api'
 import { returnPath } from '../utils/returnPath'
-import { replaceRoute } from '../utils/historyEntry'
+import { entryNow, landFrom } from '../utils/historyEntry'
+import { useSkippedLanding } from '../hooks/useSkippedLanding'
 import { removeItem, storageProblem, writeItem } from '../utils/storage'
 import { NEW_PASSWORD_MAX_LENGTH, NEW_PASSWORD_TOO_LONG, passwordTooLong } from '../utils/validatePassword'
 import SEO from '../components/SEO'
@@ -13,7 +14,7 @@ import StorageNotice from '../components/StorageNotice'
 import seo from '../constants/seo.json'
 
 export default function RegisterPage() {
-  const { register } = useAuth()
+  const { register, user } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -31,6 +32,8 @@ export default function RegisterPage() {
   // Same return path as the login page: the comment prompt and the login page's
   // footer say where the visitor was, so the new account lands back there.
   const from = returnPath((location.state as { from?: string })?.from)
+  // Signed in while the reader was elsewhere: Back or Forward to this page goes on to its landing.
+  useSkippedLanding(!!user)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -42,10 +45,12 @@ export default function RegisterPage() {
       setError(NEW_PASSWORD_TOO_LONG)
       return
     }
+    // A reader who moves on while it signs them in stays where they went.
+    const entry = entryNow()
     setIsSubmitting(true)
     try {
       await register(email, username, password)
-      replaceRoute(navigate, from)
+      landFrom(entry, navigate, from)
     } catch (err) {
       setError(errorMessage(err, 'Registration failed'))
     } finally {

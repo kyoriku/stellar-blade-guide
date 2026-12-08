@@ -1,6 +1,6 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import type { NavigateFunction } from 'react-router-dom'
-import { startEntry, replaceRoute, writeEntryState, ENTRY_ID, type HistoryLike } from './historyEntry'
+import { startEntry, replaceRoute, writeEntryState, entryNow, stillOn, landFrom, skippedLanding, ENTRY_ID, type HistoryLike } from './historyEntry'
 
 // A stand-in for the browser's history: each write is recorded with its arguments.
 function fakeHistory(state: unknown, { throws = false } = {}) {
@@ -215,5 +215,59 @@ describe("the router's replace", () => {
     const clone = new DOMException('could not be cloned', 'DataCloneError')
     expect(() => replaceRoute(fakeNavigate(clone).navigate, '/')).toThrow(clone)
     expect(loads).toEqual([])
+  })
+})
+
+// The browser on `path`, in an entry React Router keyed `key` (none for 'default').
+function stubEntry(path: string, key?: string) {
+  const url = new URL(path, 'https://example.com')
+  vi.stubGlobal('window', {
+    history: { state: key === undefined ? { idx: 0 } : { key, idx: 1 } },
+    location: { href: url.href, origin: url.origin, pathname: url.pathname, replace() {} },
+  })
+}
+
+describe('a landing that waits on an answer', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('names the entry the browser is on by its key and path', () => {
+    stubEntry('/login?x=1#top', 'k1')
+    expect(entryNow()).toEqual({ key: 'k1', path: '/login' })
+    stubEntry('/login')
+    expect(entryNow()).toEqual({ key: 'default', path: '/login' })
+  })
+
+  it('counts the page as still open in any entry of it, a replaced one or a typed fragment', () => {
+    stubEntry('/login', 'k1')
+    const entry = entryNow()
+    stubEntry('/login', 'k2')
+    expect(stillOn(entry)).toBe(true)
+    stubEntry('/login#form')
+    expect(stillOn(entry)).toBe(true)
+    stubEntry('/levels', 'k3')
+    expect(stillOn(entry)).toBe(false)
+  })
+
+  it('lands while the browser still shows the page, and notes nothing', () => {
+    stubEntry('/login', 'land1')
+    const entry = entryNow()
+    const { navigate, calls } = fakeNavigate(false)
+    landFrom(entry, navigate, '/levels/eidos-7', { sbArrival: true })
+    expect(calls).toEqual([['/levels/eidos-7', { state: { sbArrival: true }, replace: true }]])
+    expect(skippedLanding(entry)).toBeUndefined()
+  })
+
+  it('stays put once the reader has moved on, and notes the landing against that entry alone', () => {
+    stubEntry('/login', 'skip1')
+    const entry = entryNow()
+    stubEntry('/levels', 'skip2')
+    const { navigate, calls } = fakeNavigate(false)
+    landFrom(entry, navigate, '/levels/eidos-7#comments', { sbArrival: true })
+    expect(calls).toEqual([])
+    expect(skippedLanding(entry)).toEqual({ to: '/levels/eidos-7#comments', state: { sbArrival: true } })
+    expect(skippedLanding({ key: 'skip3', path: '/login' })).toBeUndefined()
+    expect(skippedLanding({ key: 'skip1', path: '/register' })).toBeUndefined()
   })
 })
