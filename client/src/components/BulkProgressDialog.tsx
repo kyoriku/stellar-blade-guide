@@ -54,7 +54,8 @@ export default function BulkProgressDialog({
   const cancelRef = useRef<HTMLButtonElement>(null)
   const confirmRef = useRef<HTMLButtonElement>(null)
   const pressedOutside = useRef(false)
-  // Whether Cancel or ✕ was pressed by a key or a screen reader: focus then goes back with the ring.
+  // Whether Cancel, ✕ or the confirm whose write closed the dialog was pressed by a key or a screen
+  // reader: focus then goes back with the ring.
   const ringOnClose = useRef(false)
   const [word, setWord] = useState('')
   const titleId = useId()
@@ -208,6 +209,8 @@ export default function BulkProgressDialog({
             <button
               ref={confirmRef}
               type="submit"
+              // Its click comes before the submit, which carries no sign of what pressed it.
+              onClick={e => { if (!pending) ringOnClose.current = !pressedByPointer(e) }}
               // aria-disabled, not disabled: a disabled button drops focus to <body>.
               // While saving it is busy rather than disabled, so it does not dim.
               aria-disabled={!pending && !canConfirm}

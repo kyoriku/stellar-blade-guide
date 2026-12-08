@@ -154,7 +154,7 @@ export default function Comment({
   const hasReplies = comment.replies && comment.replies.length > 0
   const saveRefused = !editBody.trim() || editBody.trim() === comment.body || !!editError
 
-  // ring: Cancel was pressed by a key or a screen reader.
+  // ring: Cancel, or the Post or Save that landed, was pressed by a key or a screen reader.
   const closeReply = (ring = false) => {
     const form = replyFormRef.current
     replyRing.current = ring
@@ -162,9 +162,9 @@ export default function Comment({
     replyClosed.current = true
     setShowReplyForm(false)
   }
-  const handleReply = async (body: string) => {
+  const handleReply = async (body: string, ring: boolean) => {
     await onReply(comment.id, body)
-    closeReply()
+    closeReply(ring)
   }
 
   const closeEdit = (ring = false) => {
@@ -175,14 +175,14 @@ export default function Comment({
     setIsEditing(false)
     setEditError(null)
   }
-  const handleEdit = async () => {
+  const handleEdit = async (ring: boolean) => {
     const trimmed = editBody.trim()
-    if (!trimmed || trimmed === comment.body) { closeEdit(); return }
+    if (!trimmed || trimmed === comment.body) { closeEdit(ring); return }
     setEditError(null)
     setIsSaving(true)
     try {
       await onEdit(comment.id, trimmed)
-      closeEdit()
+      closeEdit(ring)
     } catch (err) {
       // Collapsing the replies above, or leaving the page, can take the editor away while
       // its save is out. The error then has nowhere to show but a toast, as a delete's
@@ -316,7 +316,7 @@ export default function Comment({
                   // doesn't dim, as the delete dialog's Delete does. Refused, and dimmed
                   // (grey in forced colours, through index.css), while there's nothing
                   // new to save or an error stands.
-                  onClick={() => { if (!isSaving && !saveRefused) void handleEdit() }}
+                  onClick={e => { if (!isSaving && !saveRefused) void handleEdit(!pressedByPointer(e)) }}
                   aria-busy={isSaving}
                   aria-disabled={!isSaving && saveRefused}
                   className="px-4 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 aria-disabled:bg-cyan-500/30 aria-disabled:hover:bg-cyan-500/30 aria-disabled:cursor-not-allowed aria-busy:cursor-progress text-black font-semibold text-sm transition-all cursor-pointer"

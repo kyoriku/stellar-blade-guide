@@ -252,6 +252,25 @@ test.describe('bulk progress, signed in', () => {
     expect(await ringOn(mark), 'no ring').toBe(false);
   });
 
+  // The confirm carries the ring through its write, which is answered here without writing.
+  for (const by of ['Chromium', 'Firefox', 'click'] as const) {
+    test(`the confirm, ${by === 'click' ? 'by a real click, gives focus back with no ring' : `by a screen reader's press as ${by} sends it, gives focus back with the ring`} once its write lands`, async ({ page }) => {
+      await page.route('**/api/progress/bulk', route => route.fulfill({ json: { entries: 1, quantity: 1 } }));
+      await gotoProgress(page);
+      await openManage(page);
+      await page.getByLabel(BULK_COPY.scopeLabel).selectOption('level:Eidos 7');
+      const mark = page.getByRole('button', { name: BULK_COPY.markButton });
+      await mark.click();
+      const dialog = page.getByRole('alertdialog');
+      const confirm = dialog.locator('button[type="submit"]');
+      if (by === 'click') await confirm.click();
+      else await confirm.evaluate(ACTIVATIONS[by]);
+      await expect(dialog).toHaveCount(0);
+      await expect(mark).toBeFocused();
+      expect(await ringOn(mark), 'the ring after a screen reader only').toBe(by !== 'click');
+    });
+  }
+
   test('everything needs the word, counts by quantity, and moves the ring both ways', async ({ page }) => {
     const token = await apiLoginToken(page, user, ip);
     const total = await statsTotal(page, token, ip);

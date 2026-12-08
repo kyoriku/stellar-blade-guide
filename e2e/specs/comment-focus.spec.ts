@@ -376,6 +376,43 @@ test.describe('comment edit and reply focus', () => {
     expect(await ringOn(button(page, 'Reply')), 'no ring on Reply').toBe(false);
   });
 
+  // The same for the save or reply that lands: Save and the form's own Reply carry the ring through
+  // their request.
+  for (const [engine, activate] of Object.entries(ACTIVATIONS)) {
+    test(`a screen reader's press on Save or Post, as ${engine} sends it, gives focus back to Edit or Reply with the ring once it lands`, async ({ page }) => {
+      await stubSave(page);
+      await stubPost(page);
+      await button(page, 'Edit').click();
+      await editBox(page).fill(edited());
+      await button(page, 'Save').evaluate(activate);
+      await expect(editBox(page)).toHaveCount(0);
+      await expect(button(page, 'Edit')).toBeFocused();
+      expect(await ringOn(button(page, 'Edit')), 'the ring shows on Edit').toBe(true);
+
+      await button(page, 'Reply').click();
+      await replyBox(page).fill(replyText());
+      // The form's own button is named Reply too; the comment's is hidden while it's open.
+      await button(page, 'Reply').evaluate(activate);
+      await expect(replyBox(page)).toHaveCount(0);
+      await expect(button(page, 'Reply')).toBeFocused();
+      expect(await ringOn(button(page, 'Reply')), 'the ring shows on Reply').toBe(true);
+    });
+  }
+
+  test('a real click on Save or Post gives focus back to Edit or Reply with no ring once it lands', async ({ page }) => {
+    await stubSave(page);
+    await stubPost(page);
+    await startSave(page);
+    await expect(editBox(page)).toHaveCount(0);
+    await expect(button(page, 'Edit')).toBeFocused();
+    expect(await ringOn(button(page, 'Edit')), 'no ring on Edit').toBe(false);
+
+    await startReply(page);
+    await expect(replyBox(page)).toHaveCount(0);
+    await expect(button(page, 'Reply')).toBeFocused();
+    expect(await ringOn(button(page, 'Reply')), 'no ring on Reply').toBe(false);
+  });
+
   test('a reply that lands gives focus back to Reply', async ({ page }) => {
     await stubPost(page);
     await startReply(page);

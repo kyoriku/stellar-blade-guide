@@ -10,7 +10,8 @@ import { COMMENTS_ID } from '../../utils/pageAnchors'
 import { pressedByPointer } from '../../utils/pointerPress'
 
 interface CommentFormProps {
-  onSubmit: (body: string) => Promise<void>
+  // ring: the post button was pressed by a key or a screen reader.
+  onSubmit: (body: string, ring: boolean) => Promise<void>
   placeholder?: string
   buttonLabel?: string
   autoFocus?: boolean
@@ -32,6 +33,8 @@ export default function CommentForm({
   const location = useLocation()
   const { showToast } = useToast()
   const formRef = useRef<HTMLFormElement>(null)
+  // Whether the post button's last press came from a key or a screen reader.
+  const submitRing = useRef(false)
 
   if (!isAuthenticated) {
     // Signing in comes back to the comments, not the top of the page.
@@ -58,13 +61,15 @@ export default function CommentForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    const ring = submitRing.current
+    submitRing.current = false
     const trimmed = body.trim()
     // The button is busy or refused rather than disabled, so its presses come here.
     if (isSubmitting || !trimmed || error) return
     setError(null)
     setIsSubmitting(true)
     try {
-      await onSubmit(trimmed)
+      await onSubmit(trimmed, ring)
       setBody('')
     } catch (err) {
       // Leaving the page, or a sign-out that swaps the form for its sign-in links, can
@@ -117,6 +122,8 @@ export default function CommentForm({
             // stands; handleSubmit ignores those presses.
             aria-busy={isSubmitting}
             aria-disabled={!isSubmitting && (!body.trim() || !!error)}
+            // Its click comes before the submit, which carries no sign of what pressed it.
+            onClick={e => { submitRing.current = !pressedByPointer(e) }}
             className="flex items-center px-4 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 aria-disabled:bg-cyan-500/50 aria-disabled:hover:bg-cyan-500/50 aria-disabled:cursor-not-allowed aria-busy:cursor-progress text-black font-semibold text-sm transition-all duration-200 cursor-pointer"
           >
             <BusyLabel label={buttonLabel} busy={isSubmitting} icon={<Send className="w-3.5 h-3.5" />} gap="gap-1.5" />
