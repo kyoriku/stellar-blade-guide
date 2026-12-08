@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
 import { defaultFontSize, navbarBottom } from '../helpers/font';
+import { chromeTree } from '../helpers/accessibility';
 
 // The Contents list lights the section in the active band (useActiveSection), on level,
 // type and walkthrough pages. Above the first section nothing is lit, after a load, a
@@ -205,22 +206,39 @@ test.describe('scroll-spy', () => {
     await expect.poll(() => lit(page)).toEqual([above]);
   });
 
-  // A landmark's heading level, whichever Contents shows: not an h4 ahead of the page's h1.
-  test('every Contents panel heads its list with an h2, the loading one included', async ({ page }) => {
+  // The Contents navigations in Chrome's own tree, which leaves out what is inert.
+  const contentsLandmarks = async (page: Page) =>
+    (await chromeTree(page)).filter((node) => node.role === 'navigation' && node.name === 'Contents').length;
+
+  // A landmark's heading level, whichever Contents shows: not an h4 ahead of the page's h1. And the
+  // landmark takes its name from that heading: "Contents, navigation".
+  test('every Contents panel heads its list with an h2 and is named by it, the loading one included', async ({ page }) => {
     const heading = page.getByRole('heading', { name: 'Contents', exact: true });
+    const panel = page.getByRole('navigation', { name: 'Contents', exact: true });
     const level = await holdRoute(page, '**/api/levels/eidos-7');
     await page.goto(LEVEL);
     await level.seen;
     // The sidebar's skeleton: nothing else can show while the level is held.
     await expect(heading).toBeVisible();
     await expect(heading).toHaveJSProperty('tagName', 'H2');
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole('heading')).toHaveText('Contents');
+    await expect.poll(() => contentsLandmarks(page)).toBe(1);
     level.release();
     await expect(sections(page).first()).toBeVisible();
     await expect(heading).toHaveJSProperty('tagName', 'H2');
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole('link').first()).toBeVisible();
+    await expect.poll(() => contentsLandmarks(page)).toBe(1);
     await page.setViewportSize({ width: 390, height: 844 });
+    // The closed drawer is inert, which takes it out of Chrome's tree: no Contents landmark until it opens.
+    await expect.poll(() => contentsLandmarks(page)).toBe(0);
     await page.getByRole('button', { name: 'Open table of contents' }).click();
     await expect(heading).toBeVisible();
     await expect(heading).toHaveJSProperty('tagName', 'H2');
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Close table of contents' })).toBeVisible();
+    await expect.poll(() => contentsLandmarks(page)).toBe(1);
   });
 
   test("the phone's floating Contents marks the lit section too", async ({ page }) => {

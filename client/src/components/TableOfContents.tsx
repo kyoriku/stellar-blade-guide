@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { List, ChevronRight } from 'lucide-react'
 import { scrollToSection, type TocLink } from '../utils/toc'
 import { noteJump } from '../hooks/useScrollMemory'
@@ -10,6 +11,8 @@ interface TableOfContentsProps {
 }
 
 function TableOfContents({ links, currentLevel, activeSection, onNavigate }: TableOfContentsProps) {
+  // The landmark takes its name from its heading: "Contents, navigation".
+  const headingId = useId();
   const handleSubLinkClick = (href: string) => {
     onNavigate?.(href);
     scrollToSection(href);
@@ -101,6 +104,7 @@ function TableOfContents({ links, currentLevel, activeSection, onNavigate }: Tab
 
   return (
     <nav
+      aria-labelledby={headingId}
       // The page wrapper pins this below the navbar at nav + 2rem, so the budget
       // gives back the same amount: 1rem of the 7rem, plus --nav-height. The
       // remaining 6rem covers the Back to top button and the wrapper's pb-4
@@ -111,7 +115,7 @@ function TableOfContents({ links, currentLevel, activeSection, onNavigate }: Tab
         <div className="p-2 bg-cyan-500/10 rounded-lg">
           <List className="w-5 h-5 text-cyan-400" />
         </div>
-        <h2 className="text-xl font-bold text-white">Contents</h2>
+        <h2 id={headingId} className="text-xl font-bold text-white">Contents</h2>
       </div>
 
       {linksContent}

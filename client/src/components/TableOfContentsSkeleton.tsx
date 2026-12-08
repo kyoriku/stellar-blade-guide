@@ -1,8 +1,12 @@
+import { useId } from 'react';
 import { List } from 'lucide-react';
 
 function TableOfContentsSkeleton() {
+  // Named from its heading, as the loaded panel is.
+  const headingId = useId();
   return (
     <nav
+      aria-labelledby={headingId}
       // The sticky lives here, not on a page wrapper as it does for the loaded
       // TOC — the three loading asides render this component bare. So the
       // offset is repeated here, or the sidebar jumps when content lands. It
@@ -17,7 +21,7 @@ function TableOfContentsSkeleton() {
         <div className="p-2 bg-cyan-500/10 rounded-lg">
           <List className="w-5 h-5 text-cyan-400" />
         </div>
-        <h2 className="text-xl font-bold text-white">Contents</h2>
+        <h2 id={headingId} className="text-xl font-bold text-white">Contents</h2>
       </div>
 
       <div className="overflow-y-auto max-h-[calc(100vh-11rem-var(--nav-height))] custom-scrollbar pr-2">
