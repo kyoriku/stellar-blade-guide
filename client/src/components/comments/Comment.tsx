@@ -9,6 +9,7 @@ import { useToast } from '../../context/ToastContext'
 import { canDeleteComment, roleRank } from '../../utils/roles'
 import { focusBelowNavbar, focusLeftNowhere, giveUpFocus, showsBelowNavbar, startTabHere } from '../../utils/focus'
 import { pressedByPointer } from '../../utils/pointerPress'
+import { showIfDialogClosed, showIfGone } from '../../utils/unseenResult'
 import CommentForm from './CommentForm'
 import ConfirmModal from '../ConfirmModal'
 import BusyLabel from '../BusyLabel'
@@ -25,6 +26,8 @@ interface CommentProps {
   headingRef: RefObject<HTMLHeadingElement | null>
   depth?: number
   highlightId?: number | null
+  // A reply to this comment, half-written before a sign-in: its form opens again with it.
+  draftReply?: string
 }
 
 function timeAgo(dateStr: string): string {
@@ -49,10 +52,19 @@ export default function Comment({
   headingRef,
   depth = 0,
   highlightId = null,
+  draftReply,
 }: CommentProps) {
   const { user } = useAuth()
   const { showToast } = useToast()
   const [showReplyForm, setShowReplyForm] = useState(false)
+  // The draft the reply form opens with, until it closes. It takes no focus, which a sign-in's
+  // return has given the Comments heading.
+  const [replyDraft, setReplyDraft] = useState<string | undefined>(undefined)
+  useEffect(() => {
+    if (draftReply === undefined) return
+    setReplyDraft(draftReply)
+    setShowReplyForm(true)
+  }, [draftReply])
   const [isEditing, setIsEditing] = useState(false)
   const [editBody, setEditBody] = useState(comment.body)
   const [editError, setEditError] = useState<string | null>(null)
@@ -161,6 +173,7 @@ export default function Comment({
     replyFormOnScreen.current = !form || showsBelowNavbar(form)
     replyClosed.current = true
     setShowReplyForm(false)
+    setReplyDraft(undefined)
   }
   const handleReply = async (body: string, ring: boolean) => {
     await onReply(comment.id, body)
@@ -234,13 +247,19 @@ export default function Comment({
       const unseen = !deleteDialogRef.current?.open
       deleted.current = true
       closeDeleteModal()
-      if (unseen) showToast('The comment was deleted.', { variant: 'info' })
+      const toast = () => showToast('The comment was deleted.', { variant: 'info' })
+      if (unseen) toast()
+      // Landed just before Back to another page, the change never paints there.
+      else showIfGone(() => headingRef.current, toast)
     } catch (err) {
       refused.current ||= err instanceof ApiError && err.status === 403 && err.fromServer
       const message = errorMessage(err, 'Failed to delete comment')
-      // A dialog the browser closed mid-delete has nowhere to show the error.
-      if (deleteDialogRef.current?.open) setDeleteError(message)
-      else {
+      // A dialog the browser closed mid-delete has nowhere to show the error, and nor has one that
+      // Back closes before any frame paints it.
+      if (deleteDialogRef.current?.open) {
+        setDeleteError(message)
+        showIfDialogClosed(() => deleteDialogRef.current, () => showToast(message))
+      } else {
         showToast(message)
         // That close gave focus back to the Delete button, which the refusal shows is
         // out of date: its refresh or reload normally takes it away.
@@ -394,9 +413,12 @@ export default function Comment({
           <div ref={replyFormRef} className="mt-3">
             <CommentForm
               onSubmit={handleReply}
+              thread={`${contentType}:${contentId}`}
+              replyTo={comment.id}
+              initialBody={replyDraft}
               placeholder={`Reply to ${comment.user?.username ?? 'comment'}...`}
               buttonLabel="Reply"
-              autoFocus
+              autoFocus={replyDraft === undefined}
               onCancel={byPointer => closeReply(!byPointer)}
             />
           </div>

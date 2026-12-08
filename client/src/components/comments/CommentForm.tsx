@@ -8,10 +8,17 @@ import { COMMENT_CHALLENGE_MESSAGE } from '../../constants/errorCopy'
 import { useToast } from '../../context/ToastContext'
 import { COMMENTS_ID } from '../../utils/pageAnchors'
 import { pressedByPointer } from '../../utils/pointerPress'
+import { saveDraft } from '../../utils/commentDraft'
 
 interface CommentFormProps {
   // ring: the post button was pressed by a key or a screen reader.
   onSubmit: (body: string, ring: boolean) => Promise<void>
+  // The thread, as `${contentType}:${contentId}`, and the comment a reply is to: what a draft
+  // kept through Sign in is filed under.
+  thread: string
+  replyTo?: number
+  // A draft kept through Sign in, back in the box.
+  initialBody?: string
   placeholder?: string
   buttonLabel?: string
   autoFocus?: boolean
@@ -21,13 +28,16 @@ interface CommentFormProps {
 
 export default function CommentForm({
   onSubmit,
+  thread,
+  replyTo,
+  initialBody = '',
   placeholder = 'Share your thoughts, tips, or questions…',
   buttonLabel = 'Post comment',
   autoFocus = false,
   onCancel,
 }: CommentFormProps) {
   const { isAuthenticated } = useAuth()
-  const [body, setBody] = useState('')
+  const [body, setBody] = useState(initialBody)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const location = useLocation()
@@ -39,11 +49,18 @@ export default function CommentForm({
   if (!isAuthenticated) {
     // Signing in comes back to the comments, not the top of the page.
     const from = `${location.pathname}#${COMMENTS_ID}`
+    // Text typed before the session ended goes with a plain click, which leaves this tab, and is
+    // back in its box on return (utils/commentDraft.ts). A click the browser takes leaves it here.
+    const keepDraft = (e: React.MouseEvent) => {
+      if (e.button !== 0 || e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return
+      saveDraft({ path: location.pathname, thread, reply: replyTo ?? null, body }, Date.now())
+    }
     return (
       <div className="flex items-center justify-center gap-2 py-5 px-4 rounded-xl border border-gray-800 text-gray-300 text-sm">
         <Link
           to="/login"
           state={{ from }}
+          onClick={keepDraft}
           className="text-cyan-400 hover:text-cyan-300 transition-colors font-medium">
           Sign in
         </Link>
@@ -51,6 +68,7 @@ export default function CommentForm({
         <Link
           to="/register"
           state={{ from }}
+          onClick={keepDraft}
           className="text-cyan-400 hover:text-cyan-300 transition-colors font-medium">
           create an account
         </Link>

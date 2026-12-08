@@ -9,6 +9,21 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 // only utils/storage.ts, which never throws, may reach it.
 const STORAGE = ['localStorage', 'sessionStorage']
 const STORAGE_MESSAGE = 'Use utils/storage.ts: a browser that refuses site storage throws here.'
+const storageGlobals = STORAGE.map(name => ({ name, message: STORAGE_MESSAGE }))
+const storageProperties = STORAGE.map(property => ({ property, message: STORAGE_MESSAGE }))
+
+// Past its limit a browser refuses a history call (Safari's is 100 in 10 s) by throwing, and React
+// Router's replace lets that through where its push catches it, so only utils/historyEntry.ts,
+// which catches it, writes history or asks the router to replace. A `replace` that is literally
+// false stays allowed.
+const HISTORY_MESSAGE = 'Write history through utils/historyEntry.ts: a browser past its history-call limit throws here.'
+const REPLACE_MESSAGE = 'Replace through replaceRoute (utils/historyEntry.ts) or <ReplaceRoute>: React Router lets a refused replace throw.'
+const HISTORY_FILES = ['src/utils/historyEntry.ts', 'src/utils/historyEntry.test.ts']
+const historyProperties = ['pushState', 'replaceState'].map(property => ({ property, message: HISTORY_MESSAGE }))
+const routerReplace = [
+  { selector: "ObjectExpression > Property:matches([key.name='replace'], [key.value='replace']):not([value.raw='false'])", message: REPLACE_MESSAGE },
+  { selector: "JSXAttribute[name.name='replace']:not([value.expression.raw='false'])", message: REPLACE_MESSAGE },
+]
 
 export default defineConfig([
   globalIgnores(['dist']),
@@ -31,10 +46,26 @@ export default defineConfig([
   },
   {
     files: ['**/*.{ts,tsx}'],
-    ignores: ['src/utils/storage.ts'],
+    ignores: ['src/utils/storage.ts', ...HISTORY_FILES],
     rules: {
-      'no-restricted-globals': ['error', ...STORAGE.map(name => ({ name, message: STORAGE_MESSAGE }))],
-      'no-restricted-properties': ['error', ...STORAGE.map(property => ({ property, message: STORAGE_MESSAGE }))],
+      'no-restricted-globals': ['error', ...storageGlobals],
+      'no-restricted-properties': ['error', ...storageProperties, ...historyProperties],
+      'no-restricted-syntax': ['error', ...routerReplace],
+    },
+  },
+  // A later block's rule replaces an earlier one's, so each of these keeps the other's list.
+  {
+    files: HISTORY_FILES,
+    rules: {
+      'no-restricted-globals': ['error', ...storageGlobals],
+      'no-restricted-properties': ['error', ...storageProperties],
+    },
+  },
+  {
+    files: ['src/utils/storage.ts'],
+    rules: {
+      'no-restricted-properties': ['error', ...historyProperties],
+      'no-restricted-syntax': ['error', ...routerReplace],
     },
   },
 ])

@@ -8,6 +8,8 @@ import seo from '../constants/seo.json'
 import { API_BASE_URL, readError, errorMessage } from '../services/api'
 import { NEW_PASSWORD_MAX_LENGTH, NEW_PASSWORD_TOO_LONG, passwordTooLong } from '../utils/validatePassword'
 import { focusIfLeftNowhere } from '../utils/focus'
+import { entryNow, landFrom } from '../utils/historyEntry'
+import { useSkippedLanding } from '../hooks/useSkippedLanding'
 
 export default function ResetPasswordPage() {
   const [searchParams] = useSearchParams()
@@ -21,6 +23,8 @@ export default function ResetPasswordPage() {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
   const successTextId = useId()
+  // Reset while the reader was elsewhere: Back or Forward to this spent link goes on to sign in.
+  useSkippedLanding(true)
 
   if (!token) {
     return (
@@ -45,6 +49,8 @@ export default function ResetPasswordPage() {
       setError(NEW_PASSWORD_TOO_LONG)
       return
     }
+    // A reader who moves on while it resets stays where they went.
+    const entry = entryNow()
     setIsSubmitting(true)
     try {
       const res = await fetch(`${API_BASE_URL}/auth/reset-password`, {
@@ -61,7 +67,7 @@ export default function ResetPasswordPage() {
       // reads signed out at once and the next rotation cannot surface the
       // revocation minutes later as an unexplained "session expired".
       if (user) void logout()
-      setTimeout(() => navigate('/login', { replace: true }), 3000)
+      setTimeout(() => landFrom(entry, navigate, '/login'), 3000)
     } catch (err) {
       setError(errorMessage(err, 'Failed to reset password'))
     } finally {

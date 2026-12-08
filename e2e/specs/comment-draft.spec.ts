@@ -195,3 +195,212 @@ test.describe('comment drafts', () => {
     });
   }
 });
+
+// A comment half-written when the session ends goes with the form's Sign in or "create an account"
+// (utils/commentDraft.ts): the tab keeps it in session storage, with a copy in memory, for up to an
+// hour, and it is back in its box, once, when the reader returns signed in. Nothing here posts.
+test.describe('a draft kept through Sign in', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+  const KEY = 'sb_comment_draft';
+  const TEXT = 'E2E half-written comment\nwith a second line';
+  // An id no row holds: the thread is answered here when a reply needs a comment.
+  const PARENT = 2_000_000_001;
+  let ip: string;
+  const users: TestUser[] = [];
+  let user: TestUser;
+  const path = () => `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
+  const thread = () => `walkthrough:${fx.walkthroughId}`;
+  const comments = (page: Page) => page.locator('section').filter({ has: page.locator('[data-comments-heading]') });
+  const formSignIn = (page: Page) => comments(page).getByRole('link', { name: 'Sign in', exact: true }).first();
+  const stored = (page: Page) => page.evaluate((key) => sessionStorage.getItem(key), KEY);
+
+  test.beforeAll(() => {
+    fx = readFixtures();
+  });
+
+  test.beforeEach(async ({ page, context }) => {
+    ip = nextTestIp();
+    await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: ip });
+    user = makeUser(fx.token, 'kept');
+    await apiRegister(page, user, ip);
+    users.push(user);
+    await page.addInitScript(() => localStorage.setItem('sb_has_session', '1'));
+  });
+
+  test.afterEach(async ({ page }) => {
+    for (const u of users.splice(0)) await apiDeleteUser(page, u, ip);
+  });
+
+  // The thread, answered here with one comment to reply to, or none.
+  async function stubThread(page: Page, withParent: boolean) {
+    const at = new Date().toISOString();
+    await page.unroute('**/api/comments/walkthrough/*');
+    await page.route('**/api/comments/walkthrough/*', route => route.request().method() !== 'GET' ? route.fallback() : route.fulfill({
+      json: withParent ? [{ id: PARENT, content_type: 'walkthrough', content_id: fx.walkthroughId, parent_id: null, body: `E2E ${fx.token} parent`, is_deleted: false, created_at: at, updated_at: at, user: { id: 1, username: `e2e_${fx.token}_someone`, avatar_url: null, role: 'user' }, replies: [] }] : [],
+    }));
+  }
+
+  // Another tab signs out, which ends this tab's session too: the form becomes its sign-in links,
+  // holding what was typed.
+  async function endSession(page: Page) {
+    const other = await page.context().newPage();
+    await other.goto('/privacy');
+    await other.evaluate(() => localStorage.removeItem('sb_has_session'));
+    await other.close();
+    await expect(formSignIn(page)).toBeVisible();
+  }
+
+  async function signInWithPassword(page: Page, u: TestUser) {
+    await expect(page).toHaveURL(/\/login$/);
+    await page.getByLabel('Email').fill(u.email);
+    await page.getByLabel('Password', { exact: true }).fill(u.password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${escapeRegExp(path())}#comments$`));
+  }
+
+  test('a draft is back in the box after a password sign-in from the form, once', async ({ page }) => {
+    await page.goto(path());
+    await box(page).fill(TEXT);
+    await endSession(page);
+    await formSignIn(page).click();
+    expect(JSON.parse((await stored(page))!)).toEqual({ v: 1, path: path(), thread: thread(), reply: null, body: TEXT, t: expect.any(Number) });
+
+    await signInWithPassword(page, user);
+    await expect(box(page)).toHaveValue(TEXT);
+    expect(await stored(page), 'removed once it is back').toBeNull();
+    await page.reload();
+    await expect(box(page)).toHaveValue('');
+  });
+
+  test('a draft is back in the box after creating an account from the form', async ({ page }) => {
+    await page.goto(path());
+    await box(page).fill(TEXT);
+    await endSession(page);
+    await comments(page).getByRole('link', { name: 'create an account', exact: true }).click();
+    await expect(page).toHaveURL(/\/register$/);
+    const fresh = makeUser(fx.token, 'kept_new');
+    users.push(fresh);
+    await page.getByLabel('Email').fill(fresh.email);
+    await page.getByLabel('Username').fill(fresh.username);
+    await page.getByLabel('Password', { exact: true }).fill(fresh.password);
+    await page.getByRole('button', { name: 'Create account', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${escapeRegExp(path())}#comments$`));
+    await expect(box(page)).toHaveValue(TEXT);
+    expect(await stored(page)).toBeNull();
+  });
+
+  test('a draft is back in the box after a Google or Discord sign-in, which loads the page again', async ({ page }) => {
+    await page.route('**/api/auth/discord', route => route.fulfill({ status: 200, contentType: 'text/html', body: '' }));
+    await page.goto(path());
+    await box(page).fill(TEXT);
+    await endSession(page);
+    await formSignIn(page).click();
+    await page.getByText('Continue with Discord', { exact: true }).click();
+    await page.waitForURL(/\/api\/auth\/discord$/);
+    // The provider's way back: the refresh cookie register set, and the callback's address.
+    await page.goto('/oauth/callback?token=x');
+    await expect(page).toHaveURL(new RegExp(`${escapeRegExp(path())}#comments$`));
+    await expect(box(page)).toHaveValue(TEXT);
+    expect(await stored(page)).toBeNull();
+  });
+
+  test('a draft saved more than an hour before the return is gone', async ({ page }) => {
+    await page.route('**/api/auth/discord', route => route.fulfill({ status: 200, contentType: 'text/html', body: '' }));
+    await page.goto(path());
+    await box(page).fill(TEXT);
+    await endSession(page);
+    await formSignIn(page).click();
+    await page.getByText('Continue with Discord', { exact: true }).click();
+    await page.waitForURL(/\/api\/auth\/discord$/);
+    await page.goto('/privacy');
+    await page.evaluate((key) => {
+      const draft = JSON.parse(sessionStorage.getItem(key)!) as { t: number };
+      sessionStorage.setItem(key, JSON.stringify({ ...draft, t: draft.t - 60 * 60 * 1000 - 1 }));
+    }, KEY);
+    await page.goto('/oauth/callback?token=x');
+    await expect(page).toHaveURL(new RegExp(`${escapeRegExp(path())}#comments$`));
+    await expect(box(page)).toBeVisible();
+    await expect(box(page)).toHaveValue('');
+    expect(await stored(page)).toBeNull();
+  });
+
+  test('a reply draft opens again under its comment, leaving focus on the Comments heading', async ({ page }) => {
+    await stubThread(page, true);
+    await page.goto(path());
+    const parent = page.locator(`#comment-${PARENT}`);
+    await parent.getByRole('button', { name: 'Reply', exact: true }).click();
+    const replyBox = parent.getByPlaceholder(/^Reply to /);
+    await replyBox.fill(TEXT);
+    await endSession(page);
+    await parent.getByRole('link', { name: 'Sign in', exact: true }).click();
+    expect(JSON.parse((await stored(page))!)).toMatchObject({ reply: PARENT, body: TEXT });
+
+    await signInWithPassword(page, user);
+    await expect(replyBox).toHaveValue(TEXT);
+    await expect(box(page)).toHaveValue('');
+    await expect(page.locator('[data-comments-heading]')).toBeFocused();
+  });
+
+  test("a reply draft whose comment has gone is back in the thread's own box", async ({ page }) => {
+    await page.route('**/api/auth/discord', route => route.fulfill({ status: 200, contentType: 'text/html', body: '' }));
+    await stubThread(page, true);
+    await page.goto(path());
+    const parent = page.locator(`#comment-${PARENT}`);
+    await parent.getByRole('button', { name: 'Reply', exact: true }).click();
+    await parent.getByPlaceholder(/^Reply to /).fill(TEXT);
+    await endSession(page);
+    await parent.getByRole('link', { name: 'Sign in', exact: true }).click();
+    await page.getByText('Continue with Discord', { exact: true }).click();
+    await page.waitForURL(/\/api\/auth\/discord$/);
+    // The page loads again, and asks for the thread afresh, which no longer holds the comment.
+    await stubThread(page, false);
+    await page.goto('/oauth/callback?token=x');
+    await expect(page).toHaveURL(new RegExp(`${escapeRegExp(path())}#comments$`));
+    await expect(box(page)).toHaveValue(TEXT);
+    await expect(page.locator(`#comment-${PARENT}`)).toHaveCount(0);
+  });
+
+  test('a reply draft waits for a stale thread to be fetched again, which shows its comment has gone', async ({ page }) => {
+    await page.clock.install();
+    await stubThread(page, true);
+    await page.goto(path());
+    const parent = page.locator(`#comment-${PARENT}`);
+    await parent.getByRole('button', { name: 'Reply', exact: true }).click();
+    await parent.getByPlaceholder(/^Reply to /).fill(TEXT);
+    await endSession(page);
+    await parent.getByRole('link', { name: 'Sign in', exact: true }).click();
+    // Past the thread's five minutes, so the page shows its cached thread while fetching it again.
+    // That fetch, held here, no longer holds the comment.
+    await page.clock.fastForward('06:00');
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.unroute('**/api/comments/walkthrough/*');
+    await page.route('**/api/comments/walkthrough/*', async route => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      await gate;
+      await route.fulfill({ json: [] });
+    });
+    await signInWithPassword(page, user);
+    await expect(parent, 'the cached thread shows meanwhile').toBeVisible();
+    release();
+    await expect(parent).toHaveCount(0);
+    await expect(box(page)).toHaveValue(TEXT);
+  });
+
+  test('a draft is back for a password sign-in where storage refuses the write', async ({ page }) => {
+    await page.addInitScript((key) => {
+      const real = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k: string, v: string) {
+        if (this === window.sessionStorage && k === key) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+        return real.call(this, k, v);
+      };
+    }, KEY);
+    await page.goto(path());
+    await box(page).fill(TEXT);
+    await endSession(page);
+    await formSignIn(page).click();
+    expect(await stored(page)).toBeNull();
+    await signInWithPassword(page, user);
+    await expect(box(page)).toHaveValue(TEXT);
+  });
+});

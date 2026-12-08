@@ -3,6 +3,7 @@ import { readFixtures, createCommentThread, deleteFixtureComments, type Fixtures
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
 import { holdCloseEvent } from '../helpers/dialog';
+import { answerOnBack, dialogFramesWith, holdNext, isHeld, settleInBack } from '../helpers/settle';
 import { expectBusyNow, expectBusyPattern, idleBox } from '../helpers/busy';
 import { entryKeyHere, savedY, settle, tabStartsHere } from '../helpers/scroll';
 import { SERVER_ERROR_MESSAGE } from '../../client/src/constants/errorCopy';
@@ -597,6 +598,32 @@ test.describe('comment delete dialog', () => {
       });
       await deleteThenBack(page, { seen, release: () => release() });
       await expect(toast(page, REFUSED)).toBeVisible();
+    });
+
+    // An answer that lands inside Back's own task, before the home page renders: the dialog goes
+    // with the thread before any frame paints the result.
+    async function deleteAnsweredInBack(page: Page, status: number) {
+      await settleInBack(page);
+      await openFromTheBell(page);
+      await deleteAction(page).click();
+      await holdNext(page, 'DELETE', `/api/comments/${parentId}`);
+      await dialog(page).getByRole('button', { name: 'Delete', exact: true }).click();
+      await expect.poll(() => isHeld(page)).toBe(true);
+      await answerOnBack(page, status);
+      await page.goBack();
+      await expect.poll(() => isHeld(page), 'answered in Back').toBe(false);
+      await expect.poll(() => page.evaluate(() => location.pathname)).toBe('/');
+    }
+
+    test('a toast says a delete that went through just before Back went through', async ({ page }) => {
+      await deleteAnsweredInBack(page, 204);
+      await expect(toast(page, DELETED)).toBeVisible();
+    });
+
+    test('a toast says a delete that failed just before Back failed, which the dialog never showed', async ({ page }) => {
+      await deleteAnsweredInBack(page, 500);
+      await expect(toast(page, SERVER_ERROR_MESSAGE)).toBeVisible();
+      expect(await dialogFramesWith(page, SERVER_ERROR_MESSAGE), 'no frame painted it in the dialog').toBe(0);
     });
   });
 });

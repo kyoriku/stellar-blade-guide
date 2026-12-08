@@ -6,6 +6,7 @@ import { useAuth } from '../hooks/useAuth'
 import { API_BASE_URL, readError, errorMessage } from '../services/api'
 import { isValidUsername, USERNAME_RULE } from '../utils/validateUsername'
 import { focusInPlace } from '../utils/focus'
+import { entryNow, landFrom } from '../utils/historyEntry'
 import {
   CURRENT_PASSWORD_MAX_LENGTH,
   CURRENT_PASSWORD_TOO_LONG,
@@ -170,6 +171,8 @@ export default function SettingsPage() {
       setPasswordError(NEW_PASSWORD_TOO_LONG)
       return
     }
+    // A reader who moves on meanwhile is signed out where they went.
+    const entry = entryNow()
     setPasswordLoading(true)
     try {
       const res = await authFetch(`${API_BASE_URL}/auth/change-password`, {
@@ -185,9 +188,9 @@ export default function SettingsPage() {
       setCurrentPassword('')
       setNewPassword('')
       setTimeout(() => {
-        // change-password revokes all sessions, redirect to login
+        // change-password revokes all sessions, so to sign in, in Settings' place.
         void logout()
-        void navigate('/login')
+        landFrom(entry, navigate, '/login')
       }, 2000)
     } catch (err) {
       setPasswordError(errorMessage(err, 'Failed to change password'))
@@ -199,12 +202,14 @@ export default function SettingsPage() {
   const handleLogoutAll = async () => {
     if (logoutAllLoading) return
     setLogoutAllError(null)
+    // A reader who moves on meanwhile is signed out where they went.
+    const entry = entryNow()
     setLogoutAllLoading(true)
     try {
       const res = await authFetch(`${API_BASE_URL}/auth/logout-all`, { method: 'POST' })
       if (!res.ok) throw new Error(await readError(res, 'Failed to sign out of all devices'))
       void logout()
-      void navigate('/login')
+      landFrom(entry, navigate, '/login')
     } catch (err) {
       setLogoutAllError(errorMessage(err, 'Failed to sign out of all devices'))
     } finally {
@@ -215,6 +220,8 @@ export default function SettingsPage() {
   const handleDeleteAccount = async () => {
     if (deleteLoading || deleteConfirm !== user.username) return
     setDeleteError(null)
+    // A reader who moves on meanwhile stays where they went.
+    const entry = entryNow()
     setDeleteLoading(true)
     try {
       const res = await authFetch(`${API_BASE_URL}/users/me`, { method: 'DELETE' })
@@ -225,7 +232,7 @@ export default function SettingsPage() {
       // Leave Settings before signing out: once the user is gone, its protected route
       // redirects to /login, which raced a navigation made after the sign-out. Replacing
       // the entry also keeps Back from returning to it.
-      void navigate('/', { replace: true })
+      landFrom(entry, navigate, '/')
       await logout()
     } catch (err) {
       setDeleteError(errorMessage(err, 'Failed to delete account'))

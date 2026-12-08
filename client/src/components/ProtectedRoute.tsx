@@ -1,7 +1,9 @@
-import { Navigate, useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { usePageReady } from '../hooks/useScrollMemory'
 import ErrorPage from '../pages/ErrorPage'
+import ReplaceRoute from './ReplaceRoute'
+import { skippedLanding } from '../utils/historyEntry'
 
 export default function ProtectedRoute({
   children,
@@ -36,7 +38,11 @@ export default function ProtectedRoute({
   }
 
   if (!user) {
-    return <Navigate to="/login" state={{ from: location.pathname }} replace />
+    // Settings signed out or deleted the account while the reader was elsewhere: back on its
+    // entry, the page goes on to where it would have landed.
+    const landing = skippedLanding({ key: location.key, path: location.pathname })
+    if (landing) return <ReplaceRoute to={landing.to} state={landing.state} />
+    return <ReplaceRoute to="/login" state={{ from: location.pathname }} />
   }
 
   if (adminOnly && user.role !== 'admin') return <ErrorPage />

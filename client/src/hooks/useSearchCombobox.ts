@@ -4,6 +4,7 @@ import { parsePath, useLocation, useNavigate } from 'react-router-dom'
 import type { SearchResponse } from '../services/api'
 import { errorMessage } from '../services/api'
 import { inPlace, isOpenAddress } from '../utils/openAddress'
+import { replaceRoute } from '../utils/historyEntry'
 import { scrollIntoBox } from '../utils/scrollIntoBox'
 import { setTo } from '../utils/setTo'
 
@@ -115,7 +116,8 @@ export function useSearchCombobox({ query, search, open, scrollerRef, warmFirst,
     const url = row.navigation_url
     // The address already open replaces its entry, so Back still leaves the page.
     const open = isOpenAddress(url, location)
-    void navigate(open ? inPlace(url) : url, { replace: open })
+    if (open) replaceRoute(navigate, inPlace(url))
+    else void navigate(url)
     onPick(open && !parsePath(url).hash)
   }
 

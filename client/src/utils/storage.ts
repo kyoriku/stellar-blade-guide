@@ -48,9 +48,10 @@ export function removeItem(key: string, store: StorageGetter<'removeItem'> = get
   }
 }
 
-/** readItem and writeItem for the tab's own storage. */
+/** readItem, writeItem and removeItem for the tab's own storage. */
 export const readSessionItem = (key: string): string | null => readItem(key, getSessionStorage)
 export const writeSessionItem = (key: string, value: string): boolean => writeItem(key, value, getSessionStorage)
+export const removeSessionItem = (key: string): void => removeItem(key, getSessionStorage)
 
 /**
  * Why the site can't use storage: 'blocked' when the browser refuses it (a cookie

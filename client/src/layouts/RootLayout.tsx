@@ -1,10 +1,11 @@
 import { useEffect, type ReactNode } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import Navbar from '../components/Navbar'
 import ScrollToTop from '../components/ScrollToTop'
 import Footer from '../components/Footer'
 import ErrorBoundary from '../components/ErrorBoundary'
+import ReplaceRoute from '../components/ReplaceRoute'
 import { useAuth } from '../hooks/useAuth'
 import { useNotifications, NOTIFICATIONS_KEY } from '../hooks/useNotifications'
 import { markCrashed, useScrollMemory } from '../hooks/useScrollMemory'
@@ -58,7 +59,7 @@ function RootLayout({ children }: { children: ReactNode }) {
         {/* A page that crashes keeps the navbar and footer; the next navigation clears it. */}
         <ErrorBoundary resetKey={location} onCatch={() => markCrashed(location)}>
           {lowercase
-            ? <Navigate replace to={{ pathname: lowercase, search: location.search, hash: location.hash }} state={location.state as unknown} />
+            ? <ReplaceRoute to={{ pathname: lowercase, search: location.search, hash: location.hash }} state={location.state as unknown} />
             : children}
         </ErrorBoundary>
       </main>

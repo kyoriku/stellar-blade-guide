@@ -6,6 +6,7 @@ import {
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
 import { holdCloseEvent } from '../helpers/dialog';
+import { answerHoldingRenders, answerOnBack, dialogFramesWith, holdNext, isHeld, settleInBack } from '../helpers/settle';
 import { expectBusyNow, expectBusyPattern, idleBox } from '../helpers/busy';
 import { EDGE } from '../helpers/edge';
 import { ADMIN_COPY } from '../../client/src/constants/adminCopy';
@@ -1015,6 +1016,48 @@ test.describe('the actions', () => {
     held.release();
     await expect(toast(page, ADMIN_COPY.deleted(target.username))).toBeVisible();
     expect(await userRow(target.username)).toBeNull();
+  });
+
+  // From the home page through the account menu, so Back stays in the app, with the delete held
+  // (helpers/settle.ts).
+  async function holdDeleteFromHome(page: Page, target: Account) {
+    await settleInBack(page);
+    await page.goto('/');
+    await openAdminFromMenu(page);
+    await actionsButton(page, target).click();
+    await menuItem(page, target, ADMIN_COPY.delete).click();
+    const dialog = page.getByRole('alertdialog', { name: ADMIN_COPY.deleteTitle, exact: true });
+    await dialog.getByLabel(ADMIN_COPY.deleteConfirmLabel(target.username), { exact: true }).fill(target.username);
+    await holdNext(page, 'DELETE', `/api/admin/users/${target.id}`);
+    await dialog.getByRole('button', { name: ADMIN_COPY.delete, exact: true }).click();
+    await expect.poll(() => isHeld(page)).toBe(true);
+  }
+
+  async function goBackHome(page: Page) {
+    await page.goBack();
+    await expect.poll(() => page.evaluate(() => location.pathname)).toBe('/');
+  }
+
+  test('a delete that fails just before Back leaves the page says so in a toast, which the dialog never showed', async ({ page }) => {
+    const target = await register(page, 'failback');
+    await registerAdmin(page);
+    await holdDeleteFromHome(page, target);
+    // Inside Back's own task, before the home page renders.
+    await answerOnBack(page, 500);
+    await goBackHome(page);
+    expect(await isHeld(page), 'answered in Back').toBe(false);
+    await expect(toast(page, ADMIN_COPY.deleteError)).toBeVisible();
+    expect(await dialogFramesWith(page, ADMIN_COPY.deleteError), 'no frame painted it in the dialog').toBe(0);
+    expect(await userRow(target.username)).not.toBeNull();
+  });
+
+  test('a delete that goes through just before Back leaves the page, with its render still to come, says so in a toast', async ({ page }) => {
+    const target = await register(page, 'okback');
+    await registerAdmin(page);
+    await holdDeleteFromHome(page, target);
+    await answerHoldingRenders(page, 204);
+    await goBackHome(page);
+    await expect(toast(page, ADMIN_COPY.deleted(target.username))).toBeVisible();
   });
 
   test('a delete that fails shows its error in the dialog, or in a toast as the browser closes it', async ({ page }) => {

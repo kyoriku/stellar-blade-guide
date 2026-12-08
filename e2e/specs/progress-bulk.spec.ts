@@ -3,6 +3,7 @@ import { readFixtures, type Fixtures } from '../helpers/db';
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
 import { holdCloseEvent } from '../helpers/dialog';
+import { answerHoldingRenders, answerOnBack, dialogFramesWith, holdNext, isHeld, settleInBack } from '../helpers/settle';
 import { expectBusyNow, expectBusyPattern, idleBox } from '../helpers/busy';
 import { EDGE } from '../helpers/edge';
 import { ACTIVATIONS, ringOn } from '../helpers/activation';
@@ -620,6 +621,68 @@ test.describe('bulk progress, signed in', () => {
     await letGo();
     await expect.poll(() => page.evaluate(() => document.body.style.overflow), 'the dialog has gone').not.toBe('hidden');
     await expect(mark).toHaveAttribute('aria-busy', 'false');
+  });
+
+  // Back to the home page takes the card, and its dialog, with the Progress page.
+  test.describe('a write that lands as Back leaves the page', () => {
+    const XION = { label: 'Xion', everything: false };
+
+    // From the home page through the account menu, so Back stays in the app: the dialog's confirm.
+    async function confirmFromHome(page: Page) {
+      await page.goto('/');
+      const statsLoaded = page.waitForResponse(r => r.url().endsWith('/api/users/me/stats') && r.status() === 200);
+      await page.getByRole('button', { name: 'Account menu' }).click();
+      await page.getByRole('menuitem', { name: /^Progress/ }).click();
+      await statsLoaded;
+      await openManage(page);
+      await page.getByLabel(BULK_COPY.scopeLabel).selectOption('level:Xion');
+      await page.getByRole('button', { name: BULK_COPY.markButton }).click();
+      return page.getByRole('alertdialog').getByRole('button', { name: /^Mark .* found$/ });
+    }
+
+    // With the write held (helpers/settle.ts).
+    async function holdWrite(page: Page) {
+      await settleInBack(page);
+      const confirm = await confirmFromHome(page);
+      await holdNext(page, 'POST', '/api/progress/bulk');
+      await confirm.click();
+      await expect.poll(() => isHeld(page)).toBe(true);
+    }
+
+    async function goBackHome(page: Page) {
+      await page.goBack();
+      await expect.poll(() => page.evaluate(() => location.pathname)).toBe('/');
+    }
+
+    test('one that fails just before says so in a toast, which the dialog never showed', async ({ page }) => {
+      await holdWrite(page);
+      // Inside Back's own task, before the home page renders.
+      await answerOnBack(page, 500);
+      await goBackHome(page);
+      expect(await isHeld(page), 'answered in Back').toBe(false);
+      await expect(toast(page, SERVER_ERROR_MESSAGE)).toBeVisible();
+      expect(await dialogFramesWith(page, SERVER_ERROR_MESSAGE), 'no frame painted it in the dialog').toBe(0);
+    });
+
+    test('one that goes through just before, with its render still to come, says so in a toast', async ({ page }) => {
+      await holdWrite(page);
+      await answerHoldingRenders(page, 200, { entries: 3, quantity: 3 });
+      await goBackHome(page);
+      await expect(toast(page, BULK_COPY.successMarkFound(3, fmt(3), XION))).toBeVisible();
+    });
+
+    test('one that goes through after says so in a toast', async ({ page }) => {
+      const xion = await levelItems(page, 'xion');
+      const quantity = xion.reduce((sum, c) => sum + c.quantity, 0);
+      const confirm = await confirmFromHome(page);
+      const held = await holdRoute(page, '**/api/progress/bulk');
+      await confirm.click();
+      await held.seen;
+      await goBackHome(page);
+      await expect(page.getByRole('button', { name: BULK_COPY.heading }), 'the card has gone').toHaveCount(0);
+      held.release();
+      await expect(toast(page, BULK_COPY.successMarkFound(quantity, fmt(quantity), XION))).toBeVisible();
+    });
   });
 
   test("the everything dialog's word takes no typing while the write is out", async ({ page }) => {

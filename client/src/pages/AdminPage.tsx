@@ -15,6 +15,7 @@ import seo from '../constants/seo.json'
 import { adminErrorMessage, listStatus } from '../utils/adminUsers'
 import type { RowAction } from '../utils/adminUsers'
 import { focusLeftNowhere } from '../utils/focus'
+import { showIfDialogClosed } from '../utils/unseenResult'
 
 type DialogKind = 'delete' | 'deactivate'
 
@@ -97,8 +98,14 @@ export default function AdminPage() {
   // The dialog open now, read when its action settles: the browser may have closed it.
   const openDialogRef = useRef<DialogState | null>(null)
   // Back to another page takes the dialog with the page before its own close runs: an action
-  // still out then lands as it does after a close the browser forced.
-  useEffect(() => () => { openDialogRef.current = null }, [])
+  // still out then lands as it does after a close the browser forced, and a delete that landed
+  // just before, whose toast waited for the close, shows it now.
+  useEffect(() => () => {
+    openDialogRef.current = null
+    const pending = afterClose.current?.toast
+    afterClose.current = null
+    if (pending) showToast(pending, { variant: 'info' })
+  }, [showToast])
   // The open dialog itself, read when an action fails. The browser closes it at once, a task or a
   // frame before its close event clears openDialogRef.
   const dialogElRef = useRef<HTMLDialogElement>(null)
@@ -241,9 +248,11 @@ export default function AdminPage() {
       }
     } catch (err) {
       const text = adminErrorMessage(err, kind === 'delete' ? 'delete' : 'status')
-      // An open dialog keeps its own error; one the browser closed mid-action cannot.
+      // An open dialog keeps its own error; one the browser closed mid-action cannot, and nor can
+      // one Back closes before any frame paints it.
       if (stillOpen() && dialogElRef.current?.open) {
         setDialogError(text)
+        showIfDialogClosed(() => dialogElRef.current, () => showToast(text))
       } else {
         setAnnouncement('')
         showToast(text)

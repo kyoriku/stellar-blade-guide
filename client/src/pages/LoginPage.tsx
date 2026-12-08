@@ -5,6 +5,8 @@ import { useAuth } from '../hooks/useAuth'
 import { API_BASE_URL, errorMessage } from '../services/api'
 import { oauthErrorNotice, type OAuthNotice } from '../utils/oauthError'
 import { returnPath } from '../utils/returnPath'
+import { entryNow, landFrom, replaceRoute } from '../utils/historyEntry'
+import { useSkippedLanding } from '../hooks/useSkippedLanding'
 import { readItem, removeItem, storageProblem, writeItem } from '../utils/storage'
 import { CURRENT_PASSWORD_MAX_LENGTH, CURRENT_PASSWORD_TOO_LONG, passwordTooLong } from '../utils/validatePassword'
 import SEO from '../components/SEO'
@@ -19,10 +21,10 @@ const NOTICE_CLASSES: Record<OAuthNotice['tone'], string> = {
 }
 
 export default function LoginPage() {
-  const { login } = useAuth()
+  const { login, user } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -49,14 +51,17 @@ export default function LoginPage() {
   useEffect(() => {
     // Without this a refresh, the back button or a bookmark shows the message again.
     if (searchParams.has('oauth_error') || searchParams.has('provider')) {
-      // location.state is typed `any`; it is only passed through, never read here.
-      setSearchParams({}, { replace: true, state: location.state as unknown })
+      // location.state is typed `any`; it is only passed through, never read here. Refused,
+      // the parameters stay in the address, and a reload shows the notice again.
+      replaceRoute(navigate, { pathname: location.pathname }, { state: location.state as unknown }, 'stay')
     }
-  }, [searchParams, setSearchParams, location.state])
+  }, [searchParams, navigate, location.pathname, location.state])
 
   // Redirect back to where the user came from, or home. The navbar's Sign in
   // renders on the auth pages too, so the stored path can be one of them.
   const from = returnPath((location.state as { from?: string })?.from || returnAfterRefusal)
+  // Signed in while the reader was elsewhere: Back or Forward to this page goes on to its landing.
+  useSkippedLanding(!!user)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -69,11 +74,13 @@ export default function LoginPage() {
       setError(CURRENT_PASSWORD_TOO_LONG)
       return
     }
+    // A reader who moves on while it signs them in stays where they went.
+    const entry = entryNow()
     setIsSubmitting(true)
     try {
       await login(email, password)
       removeItem('oauth_redirect')
-      void navigate(from, { replace: true })
+      landFrom(entry, navigate, from)
     } catch (err) {
       setError(errorMessage(err, 'Login failed'))
     } finally {

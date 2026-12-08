@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useToast } from '../context/ToastContext'
 import { BULK_COPY } from '../constants/bulkProgressCopy'
 import { claimTip, createUntickWindow, noteToggle } from '../utils/handClearTip'
+import { replaceRoute } from '../utils/historyEntry'
 
 // Module scope, like useProgress's driftPending: the count belongs to the tab, not
 // to one page's instance. A level page stays mounted from one level to the next,
@@ -35,10 +36,11 @@ export function useHandClearTip(scope: string | null, label: string) {
         // the path is read at the press, since this closure belongs to the page that
         // showed the tip. `ring`: pressed by a key or a screen reader, so the card's toggle
         // takes focus with the ring.
-        onClick: byPointer => void navigate('/progress', {
-          state: { manageProgress: scope, ring: !byPointer },
-          replace: window.location.pathname === '/progress',
-        }),
+        onClick: byPointer => {
+          const state = { manageProgress: scope, ring: !byPointer }
+          if (window.location.pathname === '/progress') replaceRoute(navigate, '/progress', { state })
+          else void navigate('/progress', { state })
+        },
       },
     })
   }, [scope, label, showToast, navigate])
