@@ -489,6 +489,8 @@ test.describe('saving', () => {
     await nextLink(page).click();
     await seen;
     await expect(page).toHaveURL(/\/levels\/xion$/);
+    // The address changes before Xion renders: until its skeleton shows, a scroll lands on Eidos 7.
+    await expect(page.locator('#skeleton-1')).toBeVisible();
     const key = await entryKeyHere(page);
     expect(await scrollAndWait(page, 700), 'the skeleton scrolls').toBeGreaterThan(0);
     await page.waitForTimeout(400);
