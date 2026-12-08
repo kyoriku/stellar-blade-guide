@@ -264,7 +264,7 @@ test.describe('search history, desktop', () => {
       const before = await entry(page);
       await pick[how](page, title);
       await expectReplaced(page, before);
-      await expect(page.locator(`div.walkthrough-content[id="${id}"] h3`), `focus after ${how}`).toBeFocused();
+      await expect(page.locator(`div.walkthrough-content[id="${id}"] h2`), `focus after ${how}`).toBeFocused();
     }
     await expectBackTo(page, '/');
   });

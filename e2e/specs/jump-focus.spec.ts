@@ -134,15 +134,15 @@ test.describe('focus after a jump, desktop', () => {
 
   test("a search result for a walkthrough section hands focus to the section's heading", async ({ page }) => {
     await page.goto(WALKTHROUGH);
-    await page.locator('div.walkthrough-content[id] h3').first().waitFor();
+    await page.locator('div.walkthrough-content[id] h2').first().waitFor();
     const id = await page.evaluate(() => {
-      const titled = [...document.querySelectorAll('div.walkthrough-content[id]')].filter(el => el.querySelector('h3'));
+      const titled = [...document.querySelectorAll('div.walkthrough-content[id]')].filter(el => el.querySelector('h2'));
       return titled[Math.floor(titled.length / 2)].id;
     });
     await stubSearch(page, `${WALKTHROUGH}#${id}`, 'walkthrough');
     await page.goto('/privacy');
     await chooseResult(page);
-    await expect(page.locator(`div.walkthrough-content[id="${id}"] h3`)).toBeFocused();
+    await expect(page.locator(`div.walkthrough-content[id="${id}"] h2`)).toBeFocused();
   });
 
   test("Enter on a link to a level page's section hands focus to its heading, and Tab carries on into it", async ({ page }) => {
