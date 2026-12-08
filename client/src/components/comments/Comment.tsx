@@ -9,6 +9,7 @@ import { useToast } from '../../context/ToastContext'
 import { canDeleteComment, roleRank } from '../../utils/roles'
 import { focusBelowNavbar, focusLeftNowhere, giveUpFocus, showsBelowNavbar, startTabHere } from '../../utils/focus'
 import { pressedByPointer } from '../../utils/pointerPress'
+import { showIfDialogClosed, showIfGone } from '../../utils/unseenResult'
 import CommentForm from './CommentForm'
 import ConfirmModal from '../ConfirmModal'
 import BusyLabel from '../BusyLabel'
@@ -246,13 +247,19 @@ export default function Comment({
       const unseen = !deleteDialogRef.current?.open
       deleted.current = true
       closeDeleteModal()
-      if (unseen) showToast('The comment was deleted.', { variant: 'info' })
+      const toast = () => showToast('The comment was deleted.', { variant: 'info' })
+      if (unseen) toast()
+      // Landed just before Back to another page, the change never paints there.
+      else showIfGone(() => headingRef.current, toast)
     } catch (err) {
       refused.current ||= err instanceof ApiError && err.status === 403 && err.fromServer
       const message = errorMessage(err, 'Failed to delete comment')
-      // A dialog the browser closed mid-delete has nowhere to show the error.
-      if (deleteDialogRef.current?.open) setDeleteError(message)
-      else {
+      // A dialog the browser closed mid-delete has nowhere to show the error, and nor has one that
+      // Back closes before any frame paints it.
+      if (deleteDialogRef.current?.open) {
+        setDeleteError(message)
+        showIfDialogClosed(() => deleteDialogRef.current, () => showToast(message))
+      } else {
         showToast(message)
         // That close gave focus back to the Delete button, which the refusal shows is
         // out of date: its refresh or reload normally takes it away.

@@ -15,6 +15,7 @@ import { CYCLE_NAMES } from '../utils/progressRows'
 import { scrollToElement } from '../utils/scrollToElement'
 import { replaceRoute } from '../utils/historyEntry'
 import { setTo } from '../utils/setTo'
+import { showIfDialogClosed } from '../utils/unseenResult'
 import type { BulkAction, BulkCycle, BulkPreviewResponse, BulkProgressRequest, UserStatsResponse } from '../services/api'
 
 // What the dialog shows is frozen at the press, and Confirm sends exactly this
@@ -142,6 +143,14 @@ export default function BulkProgressSection({ stats }: { stats?: UserStatsRespon
     showToast(afterClose.current, { variant: 'info' })
     afterClose.current = null
   }, [dialog, showToast])
+  // Back to another page takes the dialog with the card: a write still out then lands as it does
+  // after a close the browser forced, and one that landed just before shows its waiting toast now.
+  useEffect(() => () => {
+    openSnapshot.current = null
+    const pending = afterClose.current
+    afterClose.current = null
+    if (pending !== null) showToast(pending, { variant: 'info' })
+  }, [showToast])
 
   const reset = () => {
     seq.current++ // a count still in flight now answers a question nobody asks
@@ -210,9 +219,12 @@ export default function BulkProgressSection({ stats }: { stats?: UserStatsRespon
       }
     } catch (err) {
       const text = bulkErrorMessage(err, 'apply')
-      // An open dialog keeps its own error; one the browser closed mid-write cannot.
-      if (openSnapshot.current === snapshot && dialogElRef.current?.open) setWriteError(text)
-      else showToast(text)
+      // An open dialog keeps its own error; one the browser closed mid-write cannot, and nor can one
+      // Back closes before any frame paints it.
+      if (openSnapshot.current === snapshot && dialogElRef.current?.open) {
+        setWriteError(text)
+        showIfDialogClosed(() => dialogElRef.current, () => showToast(text))
+      } else showToast(text)
     } finally {
       submitting.current = false
     }
