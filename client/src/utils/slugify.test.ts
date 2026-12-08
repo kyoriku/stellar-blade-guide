@@ -93,6 +93,17 @@ describe('buildSlugMap', () => {
     expect(m.get(2)).toBe('gear-2')
     expect(m.get(3)).toBe('gear-3')
   })
+
+  it('numbers a built-in name like any other title', () => {
+    const m = buildSlugMap([
+      { id: 1, title: 'Constructor' },
+      { id: 2, title: 'Constructor' },
+      { id: 3, title: 'toString' },
+    ])
+    expect(m.get(1)).toBe('constructor-1')
+    expect(m.get(2)).toBe('constructor-2')
+    expect(m.get(3)).toBe('tostring')
+  })
 })
 
 // Walkthrough section ids. Search links straight to a section, so _section_anchor in

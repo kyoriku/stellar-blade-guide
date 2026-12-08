@@ -75,6 +75,11 @@ def test_build_slug_map_star_variants_stay_distinct_and_bare():
     }
 
 
+def test_build_slug_map_numbers_a_built_in_name_like_any_other_title():
+    m = _build_slug_map([(1, "Constructor"), (2, "Constructor"), (3, "toString")])
+    assert m == {1: "constructor-1", 2: "constructor-2", 3: "tostring"}
+
+
 # Walkthrough section ids. Search links straight to a section, so _section_anchor
 # mirrors sectionAnchor and slugifySection in client/src/utils/slugify.ts, and
 # slugify.test.ts pins the same cases from the client side.
