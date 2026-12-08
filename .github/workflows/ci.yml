@@ -50,10 +50,19 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: client/package-lock.json
+          cache-dependency-path: |
+            client/package-lock.json
+            e2e/package-lock.json
       # npm 11, exact: Node 22's npm 10 ignores min-release-age. Same in the Dockerfile and devcontainer.json
       - run: npm install -g npm@11.21.1 && npm --version
       - run: npm ci
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      # The e2e suite needs the dev container, but its types don't: its specs import client
+      # code, so they're checked with the client's TypeScript. No Playwright package has an
+      # install script, so npm ci downloads no browsers.
+      - run: npm ci
+        working-directory: e2e
+      - run: npm run typecheck
+        working-directory: e2e

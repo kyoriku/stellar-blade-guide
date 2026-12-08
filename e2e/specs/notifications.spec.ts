@@ -461,7 +461,7 @@ test.describe('notifications', () => {
     // All in one task: the press, React's commit (a microtask), then the reads, before any
     // frame runs. With visibility in its fade the panel stayed hidden until the fade's
     // first step, so a Tab straight after opening skipped Mark all read and the links.
-    const seen = await bell.evaluate(async el => {
+    const seen = await bell.evaluate(async (el: HTMLElement) => {
       el.click();
       await Promise.resolve();
       await Promise.resolve();

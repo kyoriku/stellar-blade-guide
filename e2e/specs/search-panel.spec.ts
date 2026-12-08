@@ -729,7 +729,7 @@ test.describe('keys an input method is using', () => {
       const cdp = await page.context().newCDPSession(page);
       await cdp.send('Input.imeSetComposition', { text: 'e2e', selectionStart: 3, selectionEnd: 3 });
       await expect(firstRow(page)).toHaveClass(HIGHLIGHT);
-      await input(page).evaluate(el => {
+      await input(page).evaluate((el: HTMLInputElement) => {
         const w = window as unknown as { goKeys: string[] };
         w.goKeys = [];
         el.addEventListener('keydown', e => w.goKeys.push(`${e.key} ${e.keyCode} composing=${e.isComposing}`));

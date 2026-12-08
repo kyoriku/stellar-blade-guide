@@ -216,7 +216,7 @@ test.describe('desktop nav menus', () => {
     // hidden until the fade's first step, so a Tab straight after Enter skipped the items
     // (and closed the menu as focus left).
     const { arrow } = await levelsMenu(page);
-    const seen = await arrow.evaluate(async el => {
+    const seen = await arrow.evaluate(async (el: HTMLElement) => {
       el.click();
       await Promise.resolve();
       await Promise.resolve();

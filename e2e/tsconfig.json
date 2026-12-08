@@ -1,0 +1,27 @@
+{
+  // Type-checks the suite and the client files its specs import, with the client's
+  // TypeScript and lint flags (npm run typecheck). Playwright itself compiles without checking.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "erasableSyntaxOnly": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedSideEffectImports": true
+  },
+  // The client's vite-env.d.ts declares import.meta.env for the client files the specs import.
+  "include": ["**/*.ts", "../client/src/vite-env.d.ts"],
+  "exclude": ["node_modules", "test-results"]
+}
