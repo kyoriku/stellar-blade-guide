@@ -35,6 +35,7 @@ from app.core.cache import get_cache, set_cache, walkthrough_cache_keys
 from app.core.http_cache import etag_matches
 from app.core.logging import LOG_PATH_MAX, exc_frames, exc_text, sanitize_log_field
 from app.core.navigation import canonical_url_type
+from app.core.page_paths import lowercase_page_path
 from app.core.root_icons import root_icon_file
 from app.core.segments import is_text_segment
 from app.db.database import AsyncSessionLocal
@@ -46,9 +47,6 @@ SEO_JSON_PATH = os.path.join(os.path.dirname(__file__), '../../client/src/consta
 MARKER = '<!--seo-->'
 R2_BASE = 'https://img.stellarbladeguide.com/'
 MISS_TTL = 60  # seconds; negative cache for successful lookups that find no row
-# A page path: ASCII letters, digits and hyphens between single slashes.
-_PAGE_PATH = re.compile(r'(?:/[A-Za-z0-9-]+)+')
-_CAPITAL = re.compile(r'[A-Z]')
 # Vite's entry script and stylesheet: index-<8-character hash>.js and .css.
 _ENTRY_FILE = re.compile(r'index-[A-Za-z0-9_-]{8}\.(js|css)')
 _SHELL_ENTRY = {
@@ -260,19 +258,6 @@ def render_head(head: dict) -> str:
         f'<meta data-seo="server" name="twitter:image" content="{esc(og_image)}" />',
     ]
     return '\n  '.join(lines)
-
-
-def lowercase_page_path(path: str) -> str | None:
-    """The lowercase spelling of a decoded page path holding a capital, without a trailing
-    slash; None for one already lowercase, for the API's, and for anything that isn't a page
-    path. Twin of client/src/utils/lowercasePath.ts; their test tables match row for row."""
-    trimmed = path.rstrip('/')
-    if not _PAGE_PATH.fullmatch(trimmed) or not _CAPITAL.search(trimmed):
-        return None
-    lowered = trimmed.lower()
-    if lowered == '/api' or lowered.startswith('/api/'):
-        return None
-    return lowered
 
 
 def canonical_page_path(full_path: str, query: str = '') -> str | None:

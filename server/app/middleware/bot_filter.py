@@ -6,6 +6,7 @@ from fastapi.responses import Response
 from app.config.settings import settings
 from app.core.colours import RED, RESET
 from app.core.logging import LOG_HOST_MAX, LOG_PATH_MAX, sanitize_log_field
+from app.core.page_paths import is_probe, normalize_path, page_shaped, too_long
 from app.core.root_icons import root_icon_file
 from app.middleware.not_found import refusal, under_api
 
@@ -41,91 +42,6 @@ ALLOWED_EXACT = {
     '/ads.txt',
 }
 
-# Pure bot-signature path prefixes that pass the regex but are never legitimate
-BOT_SIGNATURES = (
-    # WordPress
-    '/wp-admin',
-    '/wp-content',
-    '/wp-includes',
-    '/wp-login',
-    '/wp-json',
-    '/wp-config',
-    '/wordpress',
-
-    # Other CMS admin panels
-    '/phpmyadmin',
-    '/administrator',    # Joomla
-    '/typo3',            # TYPO3
-    '/ghost',            # Ghost CMS
-    '/drupal',
-    '/joomla',
-    '/magento',
-    '/admin/controller',
-
-    # Framework / stack probes
-    '/laravel',
-    '/symfony',
-    '/codeigniter',
-    '/kubernetes',
-    '/terraform',
-    '/jenkins',
-
-    # System/config probes (lowercase versions that regex misses)
-    '/etc/',
-    '/proc/',
-    '/var/',
-    '/tmp/',
-    '/actuator',         # Spring Boot actuator
-    '/server-status',
-    '/server-info',
-    '/xmlrpc',
-    '/kubeconfig',
-
-    # API docs / dev tools probes
-    '/swagger',
-    '/scalar',
-    '/v3/api-docs',
-    '/api-docs',
-    '/docs',           # FastAPI Swagger UI
-    '/redoc',          # FastAPI ReDoc UI
-    '/graphql',
-    '/graphiql',
-    '/playground',
-    '/graphql-playground',
-    '/voyager',
-    '/mini-profiler-resources',
-    '/debug',
-
-    # Spring Boot / k8s management
-    '/manage',
-    '/management',
-    '/healthz',
-    '/livez',
-    '/readyz',
-
-    # Common attack endpoints
-    '/shell',
-    '/cmd',
-    '/webshell',
-    '/backdoor',
-    '/phpinfo',
-
-    # Directory listing probes
-    '/static',
-    '/content',
-    '/files',
-    '/uploads',
-)
-
-
-# Paths that look like normal URL segments (letters, digits, hyphens, slashes — no empty segments).
-# Each '/' is a mandatory delimiter between segments so a slash-free run has exactly one
-# decomposition — this keeps matching LINEAR. Do NOT rewrite as `(?:[a-z0-9\-]+/?)*`: that
-# nested-quantifier form backtracks catastrophically (ReDoS) on inputs like a long alnum run
-# followed by a '.' (e.g. a hashed `*.webp`), which pins the GIL and gets the worker SIGKILLed
-# by uvicorn's health-check.
-SPA_SAFE_PATH = re.compile(r'^/([a-z0-9\-]+(?:/[a-z0-9\-]+)*/?)?$')
-
 # Punctuation a link picks up from the sentence around it, as in "(see .../levels/eidos-7.)".
 TRAILING_MARKS = '.,)!'
 # A . or .. segment: path syntax a browser resolves before sending, so no browser sends one.
@@ -139,7 +55,7 @@ def _ends_in_punctuation(path: str) -> bool:
     if not trimmed.endswith(tuple(TRAILING_MARKS)) or not trimmed.isascii() or DOT_SEGMENT.search(trimmed):
         return False
     core = trimmed.rstrip('/' + TRAILING_MARKS).lower() or '/'
-    return not under_api(core) and bool(SPA_SAFE_PATH.match(core))
+    return not under_api(core) and page_shaped(core)
 
 
 async def _reject(request: Request, reason: str) -> Response:
@@ -154,7 +70,7 @@ async def _reject(request: Request, reason: str) -> Response:
 
 async def bot_filter_middleware(request: Request, call_next):
     original_path = request.url.path
-    normalized = original_path.lower().rstrip('/') or '/'
+    normalized = normalize_path(original_path)
 
     # Skip in local dev (same pattern as origin_check)
     if settings.DEBUG:
@@ -191,20 +107,16 @@ async def bot_filter_middleware(request: Request, call_next):
     if root_icon_file(request.scope["path"]):
         return await call_next(request)
 
-    # Block known bot-signature paths (checked before regex since they'd otherwise pass)
-    if any(normalized.startswith(sig) for sig in BOT_SIGNATURES):
+    # Block known bot-signature paths (checked before the shape since they'd otherwise pass)
+    if is_probe(normalized):
         return await _reject(request, "bot-signature")
 
-    # Length-guard backstop before the regex (the linear pattern above already prevents
-    # ReDoS). The deepest SPA route is `walkthroughs/:type/:slug`; the longest real path
-    # in the sitemap is 66 chars, and the type and slug columns (50 and 150 characters)
-    # keep such a path to about 215, so 512 only ever rejects absurd probe paths and
-    # never clips a legitimate route.
-    if len(normalized) > 512:
+    # The length guard (app/core/page_paths.py), before the shape test.
+    if too_long(normalized):
         return await _reject(request, "path-length")
 
     # Allow normal-shaped URLs through to React Router
-    if SPA_SAFE_PATH.match(normalized):
+    if page_shaped(normalized):
         return await call_next(request)
 
     # A GET or HEAD of a page path a pasted link left punctuation on gets its own reason, which
