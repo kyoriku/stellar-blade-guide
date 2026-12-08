@@ -1,6 +1,6 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import type { NavigateFunction } from 'react-router-dom'
-import { startEntry, replaceRoute, ENTRY_ID, type HistoryLike } from './historyEntry'
+import { startEntry, replaceRoute, writeEntryState, ENTRY_ID, type HistoryLike } from './historyEntry'
 
 // A stand-in for the browser's history: each write is recorded with its arguments.
 function fakeHistory(state: unknown, { throws = false } = {}) {
@@ -108,6 +108,21 @@ describe('the start-up write', () => {
     const { history, writes } = fakeHistory(null, { throws: true })
     expect(() => startEntry('/levels/eidos-7', history)).not.toThrow()
     expect(writes).toHaveLength(1)
+  })
+})
+
+describe("a write to the entry's state", () => {
+  it('writes the state and keeps the address', () => {
+    const { history, writes } = fakeHistory({ key: 'k1', idx: 3, usr: null })
+    writeEntryState(history, { key: 'k1', idx: 3, usr: { sbFilters: { v: 1 } } })
+    expect(writes).toEqual([[{ key: 'k1', idx: 3, usr: { sbFilters: { v: 1 } } }, '']])
+  })
+
+  it('never throws when the browser refuses the write', () => {
+    const { history, writes } = fakeHistory({ key: 'k1', idx: 3, usr: null }, { throws: true })
+    expect(() => writeEntryState(history, { key: 'k1' })).not.toThrow()
+    expect(writes).toHaveLength(1)
+    expect(history.state).toEqual({ key: 'k1', idx: 3, usr: null })
   })
 })
 

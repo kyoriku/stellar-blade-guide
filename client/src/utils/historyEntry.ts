@@ -18,6 +18,16 @@ export function replaceAddress(url: string): void {
   }
 }
 
+// Writes `state` into the browser's current entry, keeping its address. Never throws: past its
+// history-call limit a browser refuses the call, and the entry stays as it was.
+export function writeEntryState(history: { replaceState(data: unknown, unused: string): void }, state: unknown): void {
+  try {
+    history.replaceState(state, '')
+  } catch {
+    // Refused: the entry keeps what it held.
+  }
+}
+
 // The id startEntry gives an entry React Router leaves without a key: a visit's first entry, or a
 // typed #fragment at its next load.
 export const ENTRY_ID = 'sbEntry'

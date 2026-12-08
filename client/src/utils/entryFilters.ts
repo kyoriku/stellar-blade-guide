@@ -2,6 +2,8 @@
 // under React Router's `usr` (what useLocation().state reads), so Back, Forward and a reload
 // put them back. An entry with no record shows the default view, which is never written.
 
+import { writeEntryState } from './historyEntry'
+
 export type SortMode = 'default' | 'alphabetical'
 
 export interface PageFilters {
@@ -55,9 +57,9 @@ export function rememberFilters(
     if (sameFilters(readFilters(usr, entry.pathname), view)) return
     const rest = Object.fromEntries(Object.entries(usr).filter(([k]) => k !== KEY))
     const next = sameFilters(view, DEFAULT_FILTERS) ? rest : { ...rest, [KEY]: { v: 1, path: entry.pathname, ...view } }
-    history.replaceState({ ...state, usr: Object.keys(next).length > 0 ? next : null }, '')
+    writeEntryState(history, { ...state, usr: Object.keys(next).length > 0 ? next : null })
   } catch {
-    // A refused history call leaves the entry as it was.
+    // An entry that can't be read is left as it was.
   }
 }
 
