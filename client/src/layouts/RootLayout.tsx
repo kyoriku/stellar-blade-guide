@@ -53,14 +53,15 @@ function RootLayout({ children }: { children: ReactNode }) {
           behaviour, where a short page simply ends and shows its footer. The
           navbar spacer and the footer gap are both inside this border box, so
           100svh needs no arithmetic. */}
-      <div className="flex flex-1 flex-col max-lg:min-h-svh print:min-h-0 pt-(--nav-height) pb-16">
+      {/* The page's landmark, with the navbar's navigation and the footer outside it. */}
+      <main className="flex flex-1 flex-col max-lg:min-h-svh print:min-h-0 pt-(--nav-height) pb-16">
         {/* A page that crashes keeps the navbar and footer; the next navigation clears it. */}
         <ErrorBoundary resetKey={location} onCatch={() => markCrashed(location)}>
           {lowercase
             ? <Navigate replace to={{ pathname: lowercase, search: location.search, hash: location.hash }} state={location.state as unknown} />
             : children}
         </ErrorBoundary>
-      </div>
+      </main>
       <Footer />
     </div>
   )

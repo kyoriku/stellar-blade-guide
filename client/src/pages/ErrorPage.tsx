@@ -78,8 +78,11 @@ function ErrorPage({
     return () => window.removeEventListener('popstate', reload);
   }, [inRouter]);
 
+  // Inside the layout, the page sits in its <main>; the root error page has none, so it is its own.
+  const Page = inRouter ? 'div' : 'main';
+
   return (
-    <div className={`${inRouter ? 'flex-1' : 'min-h-dvh'} bg-primary flex items-center justify-center px-4`}>
+    <Page className={`${inRouter ? 'flex-1' : 'min-h-dvh'} bg-primary flex items-center justify-center px-4`}>
       <SEO
         title={offline || code === null ? (title || defaults.title) : `${code} ${title || defaults.title}`}
         description={message || defaults.message}
@@ -129,7 +132,7 @@ function ErrorPage({
           )}
         </div>
       </div>
-    </div>
+    </Page>
   );
 }
 
