@@ -113,6 +113,30 @@ test.describe('comment delete dialog', () => {
     expect(await ringOn(deleteAction(page)), 'no ring').toBe(false);
   });
 
+  // Pressed by its lower part with its top behind the navbar, Delete takes focus back from under
+  // the bar: the browser's own scroll to a focused control ignores a fixed bar.
+  test('Delete partly behind the navbar comes out from under it as it takes focus back', async ({ page }) => {
+    await page.addStyleTag({ content: 'body { padding-bottom: 100vh }' });
+    const navBottom = () => page.evaluate(() => document.querySelector('nav')!.getBoundingClientRect().bottom);
+    for (const exit of ['Cancel', 'Escape'] as const) {
+      const nav = await navBottom();
+      const { top, height } = await deleteAction(page).evaluate((el, nav) => {
+        window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - (nav - 8));
+        const { top, height } = el.getBoundingClientRect();
+        return { top, height };
+      }, nav);
+      expect(top, `${exit}: Delete's top behind the navbar`).toBeLessThan(nav);
+      await deleteAction(page).click({ position: { x: 8, y: height - 3 } });
+      await expect(dialog(page)).toBeVisible();
+      if (exit === 'Cancel') await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+      else await page.keyboard.press('Escape');
+      await expect(dialog(page), exit).toHaveCount(0);
+      await expect(deleteAction(page), exit).toBeFocused();
+      const after = await deleteAction(page).evaluate(el => el.getBoundingClientRect().top);
+      expect(after, `${exit}: Delete below the navbar`).toBeGreaterThanOrEqual(await navBottom());
+    }
+  });
+
   test('refuses every way out while the delete is out, and a forced close lets it finish', async ({ page }) => {
     const del = await holdRoute(page, `**/api/comments/${parentId}`);
     const actionIdle = await idleBox(deleteAction(page));

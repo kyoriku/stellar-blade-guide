@@ -212,8 +212,9 @@ export default function Comment({
       const button = deleteButtonRef.current
       // Back, Forward or a typed fragment can leave it off screen or behind the navbar, where it
       // would take the reader's next Space: focus stays on the page then, even where the dialog's
-      // close gave it, and the next Tab starts where the reader is.
-      if (showsBelowNavbar(button)) button.focus(ring ? { focusVisible: true } : undefined)
+      // close gave it, and the next Tab starts where the reader is. Partly behind the bar, it comes
+      // out from under it first.
+      if (showsBelowNavbar(button)) focusBelowNavbar(button, ring ? { focusVisible: true } : undefined)
       else if (focusLeftNowhere(button)) giveUpFocus(button)
     }
     // Gone for good already: the session ended, or a refresh landed after a reopen.
