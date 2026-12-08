@@ -4,6 +4,7 @@ import { isValidGalleryImage } from '../utils/image'
 import { setTo } from '../utils/setTo'
 import { giveUpFocus, showsBelowNavbar } from '../utils/focus'
 import { notePlace } from './useScrollMemory'
+import { pressedByPointer } from '../utils/pointerPress'
 
 // The image lightbox on the level, type and walkthrough pages: one slide per
 // thumbnail the page shows, in page order, opened on the thumbnail clicked. A
@@ -181,7 +182,31 @@ export function usePageLightbox<T>(rendered: T, galleriesOf: (rendered: T) => re
     };
   }, [open]);
 
+  // Whether the last press in the viewer came from a key or a screen reader. Its close button gives
+  // focus back with no ring after a screen reader's press, which browsers count as a mouse's.
+  const ringOnClose = useRef(false);
+  useEffect(() => {
+    if (!open) return;
+    ringOnClose.current = false;
+    const onClick = (e: MouseEvent) => {
+      ringOnClose.current = !pressedByPointer({ detail: e.detail, buttons: e.buttons, nativeEvent: e });
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [open]);
+
+  // As the viewer's own close starts, once it has given focus back: with the ring after a key or a
+  // screen reader's press, which only a move of focus takes. Then where the page is, as the reader's place.
+  const onClosing = useCallback(() => {
+    const el = opener.current;
+    if (ringOnClose.current && el && document.activeElement === el) {
+      el.blur();
+      el.focus({ preventScroll: true, focusVisible: true });
+    }
+    notePlace();
+  }, []);
+
   const close = useCallback(() => setOpen(false), []);
 
-  return { onImageClick, lightbox: { open, close, onClosing: notePlace, slides: page.slides, index } };
+  return { onImageClick, lightbox: { open, close, onClosing, slides: page.slides, index } };
 }

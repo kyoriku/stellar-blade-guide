@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFixtures, type Fixtures } from '../helpers/db';
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
+import { holdRoute } from '../helpers/route';
+import { ringOn } from '../helpers/activation';
 
 let fx: Fixtures;
 
@@ -77,6 +79,44 @@ test.describe('authenticated progress toggling', () => {
     await expect(toggleBtn(page)).toHaveAccessibleName('Mark as found');
   });
 
+  test('the box keeps focus while its save is out and after it lands, refusing a press meanwhile', async ({ page }) => {
+    await gotoLevelAuthed(page);
+    const box = toggleBtn(page);
+    const writes: string[] = [];
+    page.on('request', r => {
+      if (r.url().includes(`/api/progress/${fx.collectibleId}`) && r.method() !== 'GET') writes.push(r.method());
+    });
+
+    // A click: focus stays on the box, with no ring, through the save and after it.
+    let save = await holdRoute(page, `**/api/progress/${fx.collectibleId}`);
+    await box.click();
+    await save.seen;
+    await expect(box).toBeFocused();
+    await expect(box).toHaveAttribute('aria-disabled', 'true');
+    expect(await ringOn(box), 'no ring after a click').toBe(false);
+    save.release();
+    await expect(box).toHaveAccessibleName('Mark as not found');
+    await expect(box).not.toHaveAttribute('aria-disabled');
+    await expect(box).toBeFocused();
+    expect(await ringOn(box), 'no ring once it lands').toBe(false);
+
+    // A key: the press while the save is out sends nothing, and focus stays with the ring.
+    await page.unroute(`**/api/progress/${fx.collectibleId}`);
+    save = await holdRoute(page, `**/api/progress/${fx.collectibleId}`);
+    await page.keyboard.press('Space');
+    await save.seen;
+    await expect(box).toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Space');
+    await expect(box).toBeFocused();
+    save.release();
+    await expect(box).toHaveAccessibleName('Mark as found');
+    await expect(box).not.toHaveAttribute('aria-disabled');
+    await expect(box).toBeFocused();
+    expect(await ringOn(box), 'the ring after a key').toBe(true);
+    expect(writes).toEqual(['PUT', 'DELETE']);
+  });
+
   test('rapid repeated toggling settles on the correct final state', async ({ page }) => {
     await gotoLevelAuthed(page);
 
@@ -91,8 +131,8 @@ test.describe('authenticated progress toggling', () => {
       }
     });
 
-    // As fast as the real UI permits: the button disables while its own write
-    // is in flight and Playwright's actionability check waits for enabled.
+    // As fast as the real UI permits: the button is aria-disabled while its own
+    // write is in flight and Playwright's actionability check waits for enabled.
     for (let i = 0; i < 5; i++) {
       await toggleBtn(page).click();
     }

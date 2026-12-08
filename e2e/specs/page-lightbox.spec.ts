@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { pressAsSafari } from '../helpers/safari';
 import { landsAt, leaveAt, savedY, settle, tabStartsHere } from '../helpers/scroll';
+import { ACTIVATIONS, ringOn } from '../helpers/activation';
 
 // The image viewer (PageLightbox, run by usePageLightbox) closes at once, without its fade, on
 // any navigation, which can bring other slides: Back and Forward keep the page mounted when the
@@ -367,6 +368,31 @@ test.describe('focus after Back or Forward closes the viewer', () => {
       expect(await hasFocus(thumbnail), 'the thumbnail has focus').toBe(true);
     });
   }
+
+  // Browsers count a screen reader's press as a mouse's, so the thumbnail used to take focus back
+  // with no ring. The viewer is opened by a real click, after which the browser shows none itself.
+  for (const [engine, activate] of Object.entries(ACTIVATIONS)) {
+    test(`a screen reader's press on the close button, as ${engine} sends it, gives focus back to the thumbnail with the ring`, async ({ page }) => {
+      const thumbnail = page.locator(THUMBNAILS).first();
+      await thumbnail.scrollIntoViewIfNeeded();
+      await openByClick(page, thumbnail);
+      await viewer(page).getByRole('button', { name: 'Close' }).evaluate(activate);
+      await expect(viewer(page)).toHaveCount(0);
+      await frames(page, 4);
+      expect(await ringOn(thumbnail), 'the thumbnail has focus with the ring').toBe(true);
+    });
+  }
+
+  test('a real click on the close button gives focus back to the thumbnail with no ring', async ({ page }) => {
+    const thumbnail = page.locator(THUMBNAILS).first();
+    await thumbnail.scrollIntoViewIfNeeded();
+    await openByClick(page, thumbnail);
+    await viewer(page).getByRole('button', { name: 'Close' }).click();
+    await expect(viewer(page)).toHaveCount(0);
+    await frames(page, 4);
+    expect(await hasFocus(thumbnail), 'the thumbnail has focus').toBe(true);
+    expect(await ringOn(thumbnail), 'no ring').toBe(false);
+  });
 });
 
 // The viewer's own close (Escape, the close button, the backdrop) gives focus back to the thumbnail,

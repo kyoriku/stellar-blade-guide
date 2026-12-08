@@ -5,6 +5,7 @@ import { holdRoute } from '../helpers/route';
 import { holdCloseEvent } from '../helpers/dialog';
 import { expectBusyNow, expectBusyPattern, idleBox } from '../helpers/busy';
 import { EDGE } from '../helpers/edge';
+import { ACTIVATIONS, ringOn } from '../helpers/activation';
 import { BULK_COPY } from '../../client/src/constants/bulkProgressCopy';
 import { cycleLabel } from '../../client/src/constants/cycleLabels';
 import { CHALLENGE_MESSAGE, SERVER_ERROR_MESSAGE } from '../../client/src/constants/errorCopy';
@@ -217,6 +218,58 @@ test.describe('bulk progress, signed in', () => {
     expect(await stillNoReload(page)).toBe(true);
     expect(await serverIds(page, token, ip)).toEqual([base.id, xion.id].sort((a, b) => a - b));
   });
+
+  // Browsers count a screen reader's press as a mouse's, so the card's button used to come back
+  // with no ring. The dialog is opened by a real click, after which the browser shows none itself.
+  for (const [engine, activate] of Object.entries(ACTIVATIONS)) {
+    test(`a screen reader's press on Cancel or Close, as ${engine} sends it, gives focus back with the ring`, async ({ page }) => {
+      await gotoProgress(page);
+      await openManage(page);
+      await page.getByLabel(BULK_COPY.scopeLabel).selectOption('level:Eidos 7');
+      const mark = page.getByRole('button', { name: BULK_COPY.markButton });
+      const dialog = page.getByRole('alertdialog');
+      for (const name of [BULK_COPY.cancel, BULK_COPY.close]) {
+        await mark.click();
+        await expect(dialog).toBeVisible();
+        await dialog.getByRole('button', { name, exact: true }).evaluate(activate);
+        await expect(dialog, name).toHaveCount(0);
+        await expect(mark, name).toBeFocused();
+        expect(await ringOn(mark), `the ring shows after ${name}`).toBe(true);
+      }
+    });
+  }
+
+  test('a real click on Cancel gives focus back with no ring', async ({ page }) => {
+    await gotoProgress(page);
+    await openManage(page);
+    await page.getByLabel(BULK_COPY.scopeLabel).selectOption('level:Eidos 7');
+    const mark = page.getByRole('button', { name: BULK_COPY.markButton });
+    await mark.click();
+    const dialog = page.getByRole('alertdialog');
+    await dialog.getByRole('button', { name: BULK_COPY.cancel, exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(mark).toBeFocused();
+    expect(await ringOn(mark), 'no ring').toBe(false);
+  });
+
+  // The confirm carries the ring through its write, which is answered here without writing.
+  for (const by of ['Chromium', 'Firefox', 'click'] as const) {
+    test(`the confirm, ${by === 'click' ? 'by a real click, gives focus back with no ring' : `by a screen reader's press as ${by} sends it, gives focus back with the ring`} once its write lands`, async ({ page }) => {
+      await page.route('**/api/progress/bulk', route => route.fulfill({ json: { entries: 1, quantity: 1 } }));
+      await gotoProgress(page);
+      await openManage(page);
+      await page.getByLabel(BULK_COPY.scopeLabel).selectOption('level:Eidos 7');
+      const mark = page.getByRole('button', { name: BULK_COPY.markButton });
+      await mark.click();
+      const dialog = page.getByRole('alertdialog');
+      const confirm = dialog.locator('button[type="submit"]');
+      if (by === 'click') await confirm.click();
+      else await confirm.evaluate(ACTIVATIONS[by]);
+      await expect(dialog).toHaveCount(0);
+      await expect(mark).toBeFocused();
+      expect(await ringOn(mark), 'the ring after a screen reader only').toBe(by !== 'click');
+    });
+  }
 
   test('everything needs the word, counts by quantity, and moves the ring both ways', async ({ page }) => {
     const token = await apiLoginToken(page, user, ip);

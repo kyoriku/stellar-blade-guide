@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFixtures, type Fixtures } from '../helpers/db';
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { BULK_COPY } from '../../client/src/constants/bulkProgressCopy';
+import { ACTIVATIONS, ringOn } from '../helpers/activation';
 import { BULK_DONE_KEY, TIP_SHOWN_KEY } from '../../client/src/utils/handClearTip';
 
 /**
@@ -210,6 +211,7 @@ test.describe('the hand-clear tip, signed in', () => {
     await expect(region).toBeInViewport({ ratio: 1 });
     expect(Math.abs((await region.boundingBox())!.y - 97)).toBeLessThanOrEqual(1);
     await expect(manageToggle(page)).toBeFocused();
+    expect(await ringOn(manageToggle(page)), 'no ring after a click').toBe(false);
     await expect(tipAction(page)).toHaveCount(0);
     // It only opens the card: clearing is still the reader's press and confirm.
     expect(bulkRequests).toEqual([]);
@@ -218,6 +220,22 @@ test.describe('the hand-clear tip, signed in', () => {
     await page.reload();
     await expect(manageToggle(page)).toHaveAttribute('aria-expanded', 'false');
   });
+
+  // Browsers count a screen reader's press as a mouse's, so the toggle used to take focus with no
+  // ring. The unticks are real clicks, after which the browser shows none itself.
+  for (const [engine, activate] of Object.entries(ACTIVATIONS)) {
+    test(`a screen reader's press on its action, as ${engine} sends it, focuses the card's toggle with the ring`, async ({ page }) => {
+      const ids = await pick(page, 10);
+      await tick(page, token, ip, ids);
+      await gotoSignedIn(page, '/levels/eidos-7');
+      await untick(page, ids);
+
+      await tipAction(page).evaluate(activate);
+      await expect(page).toHaveURL(/\/progress$/);
+      await expect(manageToggle(page)).toBeFocused();
+      expect(await ringOn(manageToggle(page)), 'the ring shows').toBe(true);
+    });
+  }
 
   test('its action still lands when the Progress page is already open', async ({ page }) => {
     const ids = await pick(page, 10);

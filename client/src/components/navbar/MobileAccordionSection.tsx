@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import MobileNavLink from './MobileNavLink';
@@ -7,7 +8,7 @@ interface MobileAccordionSectionProps {
   section: NavSection;
   isOpen: boolean;
   onToggle: () => void;
-  onNavigate: () => void;
+  onNavigate: (e: MouseEvent<HTMLAnchorElement>, to: string) => void;
   prefetchItem: (slug: string) => void;
   prefetchIndex: () => void;
 }
@@ -44,7 +45,7 @@ function MobileAccordionSection({
         <div className="space-y-0.5 pb-2 px-2">
           <Link
             to={basePath}
-            onClick={onNavigate}
+            onClick={e => onNavigate(e, basePath)}
             onMouseEnter={prefetchIndex}
             onTouchStart={prefetchIndex}
             className="block py-3.5 px-8 rounded-lg font-semibold text-[15px] transition-all duration-200 min-h-[52px] flex items-center text-cyan-400 hover:bg-gray-800/40 hover:text-cyan-300 border-l-4 border-cyan-400/30 hover:border-cyan-400 bg-gray-800/20"
@@ -56,7 +57,7 @@ function MobileAccordionSection({
               key={item.slug}
               to={`${basePath}/${item.slug}`}
               matchMode={itemActiveMatch}
-              onClick={onNavigate}
+              onClick={e => onNavigate(e, `${basePath}/${item.slug}`)}
               onMouseEnter={() => prefetchItem(item.slug)}
               onTouchStart={() => prefetchItem(item.slug)}
               indent

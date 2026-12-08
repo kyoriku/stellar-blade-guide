@@ -5,6 +5,8 @@ import Comment from './Comment'
 import CommentForm from './CommentForm'
 import { useComments } from '../../hooks/useComments'
 import { useLateContent, LATE_WAIT_MS, noteJump, restoredFor } from '../../hooks/useScrollMemory'
+import { landingTakesFocus } from '../../hooks/useHashJump'
+import { focusInPlace, focusLeftNowhere, startTabHere } from '../../utils/focus'
 import { COMMENTS_ID } from '../../utils/pageAnchors'
 
 interface CommentSectionProps {
@@ -37,6 +39,8 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
   // The navigation handled: its location object, since a key can repeat ('default'). Comment
   // mutations change `comments` and re-run the effect; only a new navigation lands again.
   const landedFor = useRef<Location | null>(null)
+  // The navigation whose comment the thread lacked when it first loaded.
+  const missedFor = useRef<Location | null>(null)
   // Focus lands here after a delete, which takes its own Delete button with it, and after a password
   // sign-in or a sign-up from the comment form, which returns to the header row's id.
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -60,12 +64,21 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
       return
     }
     const el = document.getElementById(`comment-${m[1]}`)
-    if (!el) return // not rendered yet; re-runs when `comments` updates
+    if (!el) {
+      // Not rendered yet (re-runs when `comments` updates), or gone, as a deleted reply is: the next
+      // Tab starts where the reader is rather than after the link left in the bell's panel.
+      if (missedFor.current !== location && landingTakesFocus(location, navigationType) && focusLeftNowhere()) startTabHere()
+      missedFor.current = location
+      return
+    }
     landedFor.current = location
     el.scrollIntoView({ behavior: 'instant', block: 'center' })
     // Its landing is the reader's place, even where its scroll doesn't count.
     noteJump(location)
     setHighlightId(Number(m[1]))
+    // A link, the bell's included, hands focus to the comment, as a section link does to its
+    // heading. It wears no ring, as those headings don't: the highlight shows where it is.
+    if (landingTakesFocus(location, navigationType)) focusInPlace(el, { preventScroll: true, focusVisible: false })
   }, [isLoading, comments, location, navigationType])
 
   // Clear the highlight a moment later — decoupled from the nav effect so a

@@ -9,6 +9,7 @@ import { usePrefetch } from '../hooks/usePrefetch'
 import { useToast } from '../context/ToastContext'
 import { errorMessage } from '../services/api'
 import { focusLeftNowhere } from '../utils/focus'
+import { historyButton, holdFocusForHistoryButton } from '../utils/pointerPress'
 
 function timeAgo(dateStr: string): string {
   const diff = Date.now() - new Date(dateStr).getTime()
@@ -72,10 +73,12 @@ export default function NotificationBell({ open, onOpenChange }: NotificationBel
     }
   }, [])
 
-  // Close on a mousedown anywhere outside the bell and its panel.
+  // Close on a mousedown anywhere outside the bell and its panel. The mouse's Back or Forward
+  // button leaves it to the popstate that follows, with focus held where it is.
   useEffect(() => {
     if (!open) return
     const onClick = (e: MouseEvent) => {
+      if (historyButton(e)) return holdFocusForHistoryButton(e)
       if (ref.current && !ref.current.contains(e.target as Node)) closePanel()
     }
     document.addEventListener('mousedown', onClick)
@@ -176,11 +179,13 @@ export default function NotificationBell({ open, onOpenChange }: NotificationBel
                 to={n.url}
                 // With the page, so it opens on the comment at once.
                 onWarm={() => prefetchComments(n.content_type, n.content_id)}
-                onClick={() => {
+                onClick={e => {
                   // Refetch the thread so the linked reply is present (cache may be stale).
                   const { queryKey } = commentsQuery(n.content_type, n.content_id)
                   void queryClient.invalidateQueries({ queryKey })
                   markRead(n.id)
+                  // Focus leaves the fading panel at once, for the comment, which takes it as it lands.
+                  if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) e.currentTarget.blur()
                   closePanel()
                 }}
                 className={`block px-4 py-3 text-sm rounded-none border-l-2 transition-[color,background-color] duration-150 ${n.is_read

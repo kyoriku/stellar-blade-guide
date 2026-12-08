@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { NavigationType, useLocation, useNavigationType, type Location } from 'react-router-dom'
 import { hashTarget } from '../utils/hashTarget'
-import { focusLeftNowhere } from '../utils/focus'
+import { focusInPlace, focusLeftNowhere } from '../utils/focus'
 import { isCommentId } from '../utils/pageAnchors'
 import { noteJump, restoredFor } from './useScrollMemory'
 
@@ -30,13 +30,22 @@ function isLinkTo(el: Element | null, location: Location): boolean {
     && hashTarget(el.hash) === hashTarget(location.hash)
 }
 
+// Whether a landing may hand focus to what it landed on, as a fragment link does: after a link or
+// search result, when focus is on that link or nowhere. Back, Forward, a typed address and an
+// arrival from another site leave focus alone.
+export function landingTakesFocus(location: Location, navigationType: NavigationType): boolean {
+  return navigationType !== NavigationType.Pop && !isArrival(location.state)
+    && (focusLeftNowhere() || isLinkTo(document.activeElement, location))
+}
+
 /**
  * Scrolls to what the address's hash names, once per navigation (a link, the same link
  * again, Back or Forward, the first load), in the first commit where `ready` says the page's
  * content is on screen; never again for that navigation, so a refetch or a filter change
  * leaves the reader where they are. `jump` must keep its identity (a module function).
+ * `heading`, the page's h1, takes focus after a link to the bare page from further down it.
  */
-export function useHashJump(ready: boolean, jump: (el: HTMLElement) => void) {
+export function useHashJump(ready: boolean, jump: (el: HTMLElement) => void, heading?: RefObject<HTMLElement | null>) {
   const location = useLocation()
   const navigationType = useNavigationType()
   // The navigation handled: its location object, since a key can repeat ('default').
@@ -44,11 +53,20 @@ export function useHashJump(ready: boolean, jump: (el: HTMLElement) => void) {
 
   useLayoutEffect(() => {
     if (!ready || jumpedFor.current === location) return
+    const from = jumpedFor.current
     jumpedFor.current = location
     // A Back, Forward or reload to an entry with a saved place goes back there instead.
     if (restoredFor(location, navigationType)) return
     const id = hashTarget(location.hash)
-    if (id === null) return
+    if (id === null) {
+      // A link to the bare page from a card on it goes to the top, where the heading takes focus
+      // as a card's title does after a link to the card. One to the address already open moves
+      // nothing and replaces its entry (useOpenPageClick), so only a push counts.
+      const h1 = heading?.current
+      if (h1 && navigationType === NavigationType.Push && from?.pathname === location.pathname
+        && landingTakesFocus(location, navigationType)) focusInPlace(h1, { preventScroll: true })
+      return
+    }
     const el = document.getElementById(id)
     if (!el) return
     // A comment lands centred, where its thread centres it, so the thread's own scroll moves nothing.
@@ -59,12 +77,6 @@ export function useHashJump(ready: boolean, jump: (el: HTMLElement) => void) {
     }
     jump(el)
     noteJump()
-    // A link or search result hands focus to what it landed on, as a fragment link does, when
-    // focus is on that link or nowhere. Back, Forward, a typed address and an arrival from another
-    // site leave focus alone.
-    if (navigationType !== NavigationType.Pop && !isArrival(location.state)
-      && (focusLeftNowhere() || isLinkTo(document.activeElement, location))) {
-      landedHeading(el)?.focus({ preventScroll: true })
-    }
-  }, [ready, location, navigationType, jump])
+    if (landingTakesFocus(location, navigationType)) landedHeading(el)?.focus({ preventScroll: true })
+  }, [ready, location, navigationType, jump, heading])
 }

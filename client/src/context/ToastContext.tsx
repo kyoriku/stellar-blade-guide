@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
+import { focusLeftNowhere, giveUpFocus, showsBelowNavbar } from '../utils/focus'
+import { pressedByPointer } from '../utils/pointerPress'
 
 // Lightweight, app-wide toast for feedback that has no inline home: background and
 // optimistic failures (progress toggle and load, a guest checkmark the browser won't
@@ -19,7 +21,8 @@ import { X } from 'lucide-react'
 
 interface ToastAction {
   label: string
-  onClick: () => void
+  // byPointer: a mouse, pen or finger pressed it, not a key or a screen reader.
+  onClick: (byPointer: boolean) => void
 }
 
 interface Toast {
@@ -53,6 +56,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([])
   const nextId = useRef(0)
   const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>())
+  // What had focus before it came into the toasts, for a Dismiss to give it back to.
+  const cameFrom = useRef<HTMLElement | null>(null)
 
   const dismiss = useCallback((id: number) => {
     const timer = timers.current.get(id)
@@ -64,10 +69,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   // would run an Infinity delay at once.
   const scheduleDismiss = useCallback((id: number, duration: number) => {
     if (duration === Infinity) return
+    clearTimeout(timers.current.get(id))
     timers.current.set(id, setTimeout(() => dismiss(id), duration))
   }, [dismiss])
 
-  // Pause auto-dismiss (while hovered) without removing the toast.
+  // Pause auto-dismiss (while hovered or focused) without removing the toast.
   const pauseDismiss = useCallback((id: number) => {
     const timer = timers.current.get(id)
     if (timer) { clearTimeout(timer); timers.current.delete(id) }
@@ -84,6 +90,29 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     scheduleDismiss(id, duration)
   }, [scheduleDismiss])
 
+  // Dismiss takes its toast away with focus on it, or with focus on nothing after Safari's press,
+  // so focus goes on: to the next toast's Dismiss or the one before, else back to where it came
+  // from if that still shows below the navbar, else nowhere, with the next Tab starting where the
+  // reader is. The ring shows after a key or a screen reader's press.
+  const dismissByButton = useCallback((id: number, e: MouseEvent<HTMLButtonElement>) => {
+    const button = e.currentTarget
+    const toast = button.parentElement!
+    const moveFocus = focusLeftNowhere(toast)
+    const focusVisible = !pressedByPointer(e)
+    const takes = (el: HTMLElement | null | undefined) => {
+      if (!el?.isConnected) return false
+      el.focus({ preventScroll: true, focusVisible })
+      return document.activeElement === el
+    }
+    if (moveFocus) {
+      const neighbour = (toast.nextElementSibling ?? toast.previousElementSibling)
+        ?.querySelector<HTMLElement>('button[aria-label="Dismiss"]')
+      const from = cameFrom.current
+      if (!takes(neighbour) && !(from && showsBelowNavbar(from) && takes(from))) giveUpFocus(button)
+    }
+    dismiss(id)
+  }, [dismiss])
+
   // Stable value so useToast consumers don't re-render on toast state changes;
   // children bail out via referential equality (the app doesn't re-render).
   const value = useMemo(() => ({ showToast }), [showToast])
@@ -99,12 +128,23 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           // A status region is atomic by default, so each new toast would be read
           // after every toast still up, and the tip stays up until dismissed.
           aria-atomic="false"
+          onFocus={e => {
+            const from = e.relatedTarget
+            if (!e.currentTarget.contains(from)) cameFrom.current = from instanceof HTMLElement ? from : null
+          }}
         >
           {toasts.map(t => (
             <div
               key={t.id}
+              // Paused while the pointer is over it or focus is in it, so it can't go from under
+              // the reader; its full time starts again once it has neither.
               onMouseEnter={() => pauseDismiss(t.id)}
-              onMouseLeave={() => scheduleDismiss(t.id, t.duration)}
+              onMouseLeave={e => { if (!e.currentTarget.contains(document.activeElement)) scheduleDismiss(t.id, t.duration) }}
+              onFocus={() => pauseDismiss(t.id)}
+              onBlur={e => {
+                const toast = e.currentTarget
+                if (!toast.contains(e.relatedTarget) && !toast.matches(':hover')) scheduleDismiss(t.id, t.duration)
+              }}
               className={`pointer-events-auto flex items-start gap-3 px-4 py-3 rounded-lg bg-secondary border text-sm shadow-xl animate-in ${t.variant === 'info' ? 'border-cyan-500/30 text-gray-200' : 'border-red-500/30 text-red-400'}`}
             >
               {t.onClick ? (
@@ -124,7 +164,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                       {' '}
                       <button
                         type="button"
-                        onClick={() => { t.action!.onClick(); dismiss(t.id) }}
+                        onClick={e => { t.action!.onClick(pressedByPointer(e)); dismiss(t.id) }}
                         className="text-cyan-400 underline decoration-cyan-400/50 underline-offset-2 hover:decoration-cyan-400 cursor-pointer"
                       >
                         {t.action.label}
@@ -134,7 +174,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 </span>
               )}
               <button
-                onClick={() => dismiss(t.id)}
+                onClick={e => dismissByButton(t.id, e)}
                 className="text-gray-500 hover:text-gray-300 transition-colors cursor-pointer shrink-0"
                 aria-label="Dismiss"
               >

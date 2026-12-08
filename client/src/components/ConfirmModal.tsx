@@ -4,6 +4,7 @@ import { Trash2, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import BusyLabel from './BusyLabel'
 import { confirmTextMatches } from '../utils/confirmText'
+import { pressedByPointer } from '../utils/pointerPress'
 
 interface ConfirmModalProps {
   title: string
@@ -17,7 +18,8 @@ interface ConfirmModalProps {
   onForcedClose: () => void
   // Runs once the dialog has closed and left the top layer, whatever closed it, so
   // focus can move. Where it goes depends on the outcome, which only the caller knows.
-  onClosed: () => void
+  // `ring`: Cancel or ✕ closed it by a key or a screen reader, so focus goes back with the ring.
+  onClosed: (ring: boolean) => void
   // The dialog element, for a caller that reads whether it still shows when its action settles.
   dialogRef?: RefObject<HTMLDialogElement | null>
   isLoading?: boolean
@@ -59,6 +61,8 @@ export default function ConfirmModal({
   const inputRef = useRef<HTMLInputElement>(null)
   const confirmRef = useRef<HTMLButtonElement>(null)
   const pressedOutside = useRef(false)
+  // Whether Cancel or ✕ was pressed by a key or a screen reader, for onClosed.
+  const ringOnClose = useRef(false)
   const [typed, setTyped] = useState('')
   // The close below calls the latest onClosed, not the one it was opened with.
   const onClosedRef = useRef(onClosed)
@@ -82,7 +86,7 @@ export default function ConfirmModal({
       document.body.style.overflow = 'unset'
       if (dialog.open) dialog.close()
       // After close(): nothing behind the modal can take focus while it is open.
-      onClosedRef.current()
+      onClosedRef.current(ringOnClose.current)
     }
   }, [])
 
@@ -96,10 +100,13 @@ export default function ConfirmModal({
 
   const canConfirm = !isLoading && (!confirmText || confirmTextMatches(typed, confirmText.expected))
 
-  const requestClose = () => {
+  // e: the press on Cancel or ✕. Escape, a back gesture and the backdrop leave the ring to the browser.
+  const requestClose = (e?: MouseEvent) => {
     // Not mid-action: a closed dialog would hide a change still landing. Only a forced
     // close, the browser's or a navigation's, gets past this, and the caller then shows it.
-    if (!isLoading) onCancel()
+    if (isLoading) return
+    ringOnClose.current = !!e && !pressedByPointer(e)
+    onCancel()
   }
 
   // Outside the dialog's own box is the backdrop. The target alone is not enough:
@@ -201,7 +208,7 @@ export default function ConfirmModal({
           <button
             ref={cancelRef}
             type="button"
-            onClick={requestClose}
+            onClick={e => requestClose(e)}
             // aria-disabled, not disabled: a disabled button drops focus to <body>.
             aria-disabled={isLoading}
             className="px-4 py-2 rounded-lg text-sm text-gray-300 hover:text-white border border-gray-700 hover:border-gray-600 hover:bg-gray-800/50 transition-all duration-200 cursor-pointer aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
@@ -225,7 +232,7 @@ export default function ConfirmModal({
         {/* Last in the markup so focus order ends on it; positioned top right. */}
         <button
           type="button"
-          onClick={requestClose}
+          onClick={e => requestClose(e)}
           aria-label="Close"
           aria-disabled={isLoading}
           className="absolute top-4 right-4 text-gray-500 hover:text-gray-300 transition-colors cursor-pointer aria-disabled:cursor-not-allowed"

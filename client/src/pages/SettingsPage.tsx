@@ -1,10 +1,11 @@
-import { useId, useState } from 'react'
+import { useCallback, useId, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { User, KeyRound, Trash2, Save, Eye, EyeOff } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth'
 import { API_BASE_URL, readError, errorMessage } from '../services/api'
 import { isValidUsername, USERNAME_RULE } from '../utils/validateUsername'
+import { focusInPlace } from '../utils/focus'
 import {
   CURRENT_PASSWORD_MAX_LENGTH,
   CURRENT_PASSWORD_TOO_LONG,
@@ -34,6 +35,16 @@ export default function SettingsPage() {
   const [avatarRemoving, setAvatarRemoving] = useState(false)
   const [profileError, setProfileError] = useState<string | null>(null)
   const [profileSuccess, setProfileSuccess] = useState(false)
+  // Remove leaves with its row once the avatar has gone, so the Profile heading takes the focus it
+  // held. React detaches the ref before removing the button, so focus can still be read off it.
+  const profileHeadingRef = useRef<HTMLHeadingElement>(null)
+  const removeRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return
+    return () => {
+      const heading = profileHeadingRef.current
+      if (heading && document.activeElement === button) focusInPlace(heading)
+    }
+  }, [])
   const usernameId = useId()
   const avatarUrlId = useId()
 
@@ -238,7 +249,7 @@ export default function SettingsPage() {
         <section className="bg-secondary border border-gray-800 rounded-xl p-6">
           <div className="flex items-center gap-2 mb-6">
             <User className="w-5 h-5 text-cyan-400" />
-            <h2 className="text-lg font-semibold text-gray-100">Profile</h2>
+            <h2 ref={profileHeadingRef} className="text-lg font-semibold text-gray-100">Profile</h2>
           </div>
 
           <form onSubmit={(e) => void handleProfileSave(e)} className="space-y-4">
@@ -300,6 +311,7 @@ export default function SettingsPage() {
                 />
                 <span className="text-xs text-gray-400">Current avatar</span>
                 <button
+                  ref={removeRef}
                   type="button"
                   onClick={() => void handleRemoveAvatar()}
                   // Busy while its own request is out; refused, and dimmed, while a save is.

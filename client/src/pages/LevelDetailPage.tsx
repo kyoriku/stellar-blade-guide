@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState, useMemo, useCallback } from 'react'
+import { useEffect, useReducer, useRef, useState, useMemo, useCallback } from 'react'
 import { useParams, Link, NavigationType, useLocation, useNavigationType } from 'react-router-dom'
 import { useLevelCollectibles } from '../hooks/useCollectibles'
 import QueryError from '../components/QueryError'
@@ -65,9 +65,11 @@ function LevelDetailPage() {
     if (found !== undefined) noteToggle(id, found)
   }, [toggle, noteToggle])
 
+  // The h1 Back to top, and a link to the bare page from a card, give focus to.
+  const headingRef = useRef<HTMLHeadingElement>(null);
   // Once per navigation, when the cards are on screen.
   const ready = locationData.length > 0 && !isError;
-  useHashJump(ready, scrollToCard);
+  useHashJump(ready, scrollToCard, headingRef);
   usePageReady(ready);
   // A signed-in reader's progress can wrap the found line, so a restore waits for it, a little.
   useLateContent(null, !progressLoading, PROGRESS_WAIT_MS);
@@ -332,7 +334,7 @@ function LevelDetailPage() {
                 activeSection={activeSection}
               />
               <div className="mt-3">
-                <BackToTop onScrollToTop={resetActiveSection} />
+                <BackToTop onScrollToTop={resetActiveSection} headingRef={headingRef} />
               </div>
             </div>
           </aside>
@@ -342,7 +344,7 @@ function LevelDetailPage() {
             <div className="mb-8">
               <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start sm:justify-between gap-4">
                 <div>
-                  <h1 className="text-3xl md:text-4xl font-bold text-gray-100 mb-2">{displayLevelName}</h1>
+                  <h1 ref={headingRef} className="text-3xl md:text-4xl font-bold text-gray-100 mb-2">{displayLevelName}</h1>
                   <p className="text-gray-300">
                     {cycleFilter !== 'All'
                       ? `${filteredTotal} of ${totalCollectibles} collectibles (${cycleLabel(cycleFilter)})`
@@ -393,7 +395,7 @@ function LevelDetailPage() {
                 currentLevel={levelName} 
                 activeSection={activeSection} 
               />
-              <MobileBackToTop onScrollToTop={resetActiveSection} />
+              <MobileBackToTop onScrollToTop={resetActiveSection} headingRef={headingRef} />
             </div>
 
             {/* Collectible sections, in the order usePageLightbox walks them (levelPageGalleries)

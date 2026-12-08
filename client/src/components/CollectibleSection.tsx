@@ -140,9 +140,10 @@ function CollectibleSection({
                   </div>
                   {onToggleProgress && (
                     <button
-                      onClick={() => onToggleProgress(collectible.id)}
-                      disabled={isToggling?.(collectible.id)}
-                      className="flex-shrink-0 cursor-pointer disabled:cursor-default disabled:opacity-60"
+                      // Refused, never disabled, while its save is out, so it keeps focus.
+                      onClick={() => { if (!isToggling?.(collectible.id)) onToggleProgress(collectible.id) }}
+                      aria-disabled={isToggling?.(collectible.id) ? true : undefined}
+                      className="flex-shrink-0 cursor-pointer aria-disabled:cursor-default aria-disabled:opacity-60"
                       title={isCompleted?.(collectible.id) ? 'Mark as not found' : 'Mark as found'}
                       aria-label={isCompleted?.(collectible.id) ? 'Mark as not found' : 'Mark as found'}
                     >

@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { ChevronDown } from 'lucide-react';
 import type { NavSection } from './navSections';
 import { focusLeftNowhere } from '../../utils/focus';
+import { historyButton, holdFocusForHistoryButton, pressedByPointer } from '../../utils/pointerPress';
+import { useOpenPageClick } from '../../hooks/useOpenPageClick';
 
 interface DesktopDropdownProps {
   section: NavSection;
@@ -27,17 +29,36 @@ function DesktopDropdown({ section, isOpen, isActiveCategory, pathname, onOpen, 
   useEffect(() => { onCloseRef.current = onClose; });
   // Whether the open menu came from its arrow (a tap, a click or a key) rather than hover.
   const openedByArrow = useRef(false);
+  // A press inside the menu, from its pointerdown until its click: Safari's press on an item, or a
+  // tap's, blurs the focused arrow or item to nothing, and that blur must not close the menu
+  // before the click lands. A tap's mousedown, which blurs, comes after its pointerup.
+  const pressInside = useRef(false);
+  useEffect(() => {
+    const done = () => { pressInside.current = false; };
+    document.addEventListener('click', done, true);
+    document.addEventListener('pointercancel', done, true);
+    return () => {
+      document.removeEventListener('click', done, true);
+      document.removeEventListener('pointercancel', done, true);
+    };
+  }, []);
+  const openPageClick = useOpenPageClick();
 
   // An open menu closes on a press anywhere outside it, whatever the pointer. A tap doesn't
   // focus the arrow in every browser (iOS Safari), so focus leaving can't close it there,
-  // and a tap no longer counts as hover leaving.
+  // and a tap no longer counts as hover leaving. The mouse's Back or Forward button leaves it to
+  // the popstate that follows.
   useEffect(() => {
     if (!isOpen) return;
     const onPress = (e: PointerEvent) => {
-      if (!wrapperRef.current?.contains(e.target as Node)) onClose();
+      if (!historyButton(e) && !wrapperRef.current?.contains(e.target as Node)) onClose();
     };
     document.addEventListener('pointerdown', onPress);
-    return () => document.removeEventListener('pointerdown', onPress);
+    document.addEventListener('mousedown', holdFocusForHistoryButton);
+    return () => {
+      document.removeEventListener('pointerdown', onPress);
+      document.removeEventListener('mousedown', holdFocusForHistoryButton);
+    };
   }, [isOpen, onClose]);
 
   // Back, Forward and a typed fragment close an open menu, as they close the account menu, and
@@ -93,16 +114,22 @@ function DesktopDropdown({ section, isOpen, isActiveCategory, pathname, onOpen, 
       onPointerLeave={e => {
         if (e.pointerType === 'mouse') onClose();
       }}
+      onPointerDown={e => { if (e.button === 0) pressInside.current = true; }}
       onClick={onClose}
-      // Focus leaving the menu closes it, so it doesn't stay open over the page. isOpen, since
-      // another menu may have opened by hover meanwhile.
+      // Focus leaving the menu closes it, so it doesn't stay open over the page, unless a press
+      // inside it took focus to nothing. isOpen, since another menu may have opened by hover meanwhile.
       onBlur={e => {
-        if (isOpen && !e.currentTarget.contains(e.relatedTarget)) onClose();
+        if (!isOpen || e.currentTarget.contains(e.relatedTarget)) return;
+        if (!e.relatedTarget && pressInside.current) {
+          pressInside.current = false;
+          return;
+        }
+        onClose();
       }}
     >
       <div className={`flex items-center gap-1 px-4 py-2 rounded-lg hover:text-cyan-400 hover:bg-gray-800/50 ${isActiveCategory ? 'text-cyan-400' : 'text-gray-300'
         }`}>
-        <Link to={basePath} className="hover:text-cyan-400 transition-colors">
+        <Link to={basePath} onClick={e => openPageClick(e, basePath)} className="hover:text-cyan-400 transition-colors">
           {label}
         </Link>
         <button
@@ -136,7 +163,14 @@ function DesktopDropdown({ section, isOpen, isActiveCategory, pathname, onOpen, 
               <Link
                 key={item.slug}
                 to={`${basePath}/${item.slug}`}
-                onClick={onClose}
+                onClick={e => {
+                  // The page already open moves nothing, so focus goes to the arrow rather than
+                  // staying in the fading menu.
+                  if (openPageClick(e, `${basePath}/${item.slug}`)) {
+                    toggleRef.current?.focus(pressedByPointer(e) ? undefined : { focusVisible: true });
+                  }
+                  onClose();
+                }}
                 onMouseEnter={() => prefetchItem(item.slug)}
                 // Keyboard focus lights an item as hover does, and rings the current page's
                 // item inside its bar: the panel's overflow-hidden clips an outline drawn

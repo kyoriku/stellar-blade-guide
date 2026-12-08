@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { useOpenPageClick } from '../hooks/useOpenPageClick'
 
 type FooterLink = { label: string; to: string } | { label: string; href: string }
 
@@ -18,9 +19,10 @@ const FOOTER_LINKS: FooterLink[] = [
 const linkClass = 'hover:text-cyan-400 transition-colors'
 
 function FooterLinkItem({ link }: { link: FooterLink }) {
+  const openPageClick = useOpenPageClick()
   if ('to' in link) {
     return (
-      <Link to={link.to} className={linkClass}>
+      <Link to={link.to} onClick={e => openPageClick(e, link.to)} className={linkClass}>
         {link.label}
       </Link>
     )

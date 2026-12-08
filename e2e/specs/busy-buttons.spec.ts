@@ -194,6 +194,23 @@ test.describe('busy Settings', () => {
     for (const field of fields) await expect(field).toBeEditable();
   });
 
+  test('Remove, once the avatar has gone with its row, gives focus to the Profile heading', async ({ page }) => {
+    expect(await setUserAvatar(user.username, AVATAR)).toBe(true);
+    await page.goto('/settings');
+    // Answered as the server would, the avatar cleared behind it, without calling Cloudinary.
+    await page.route('**/api/users/me', async route => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      expect(await setUserAvatar(user.username, null)).toBe(true);
+      await route.fulfill({ json: {} });
+    });
+    const remove = main(page).getByRole('button', { name: 'Remove', exact: true });
+    await remove.focus();
+    await page.keyboard.press('Enter');
+    await expect(remove).toHaveCount(0);
+    await expect(main(page).getByRole('heading', { name: 'Profile', level: 2 })).toBeFocused();
+    await expect(liveAfter(saveChanges(page))).toHaveText('Profile updated successfully.');
+  });
+
   test('Update password', async ({ page }) => {
     await page.goto('/settings');
     const currentPassword = main(page).getByLabel('Current password', { exact: true });

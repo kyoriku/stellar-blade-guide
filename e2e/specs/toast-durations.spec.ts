@@ -5,8 +5,8 @@ import { BULK_COPY } from '../../client/src/constants/bulkProgressCopy';
 
 /**
  * How long a toast stays: an info toast 6 s and an error toast 10 s
- * (TOAST_DURATIONS in ToastContext.tsx). The hand-clear tip has no timer at all;
- * hand-clear-tip.spec.ts pins that.
+ * (TOAST_DURATIONS in ToastContext.tsx), held while the pointer is over it or focus
+ * is in it. The hand-clear tip has no timer at all; hand-clear-tip.spec.ts pins that.
  */
 
 let fx: Fixtures;
@@ -65,5 +65,39 @@ test.describe('toast durations', () => {
     await expect(error).toBeVisible();
     await page.clock.runFor(1);
     await expect(error).toHaveCount(0);
+  });
+
+  // Hover already held a toast; focus didn't, so a toast ran out under a keyboard or screen
+  // reader user reading it or about to press Dismiss.
+  test('a toast stays while focus is in it, the pointer leaving included, and gets its full time once focus leaves', async ({ page }) => {
+    await page.clock.install();
+    const statsLoaded = page.waitForResponse(r => r.url().endsWith('/api/users/me/stats') && r.status() === 200);
+    await page.goto('/progress');
+    await statsLoaded;
+    const clear = page.getByRole('button', { name: BULK_COPY.clearButton });
+    await page.getByRole('button', { name: BULK_COPY.heading, exact: true }).click();
+    await page.clock.pauseAt(Date.now() + 1000);
+
+    await clear.click();
+    const info = toast(page, BULK_COPY.hintChooseScope);
+    await expect(info).toBeVisible();
+    await page.mouse.move(5, 5);
+    await page.clock.runFor(3_000);
+    const dismiss = page.getByRole('status').getByRole('button', { name: 'Dismiss' });
+    await dismiss.focus();
+    await page.clock.runFor(20_000);
+    await expect(info, 'held while focused').toBeVisible();
+
+    // The pointer passing over it and leaving starts nothing while focus is still in it.
+    await info.hover();
+    await page.mouse.move(5, 5);
+    await page.clock.runFor(20_000);
+    await expect(info, 'held after the pointer left').toBeVisible();
+
+    await clear.focus();
+    await page.clock.runFor(5_999);
+    await expect(info, 'its full time again').toBeVisible();
+    await page.clock.runFor(1);
+    await expect(info).toHaveCount(0);
   });
 });
