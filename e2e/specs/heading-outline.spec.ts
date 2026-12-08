@@ -121,3 +121,30 @@ test('on every walkthrough page the sections are h2s, a boss\'s name an h3, with
   expect(bosses, 'some walkthrough names a boss').toBeGreaterThan(0);
 });
 
+test("a walkthrough list's cards are h2s under its h1, on a phone and on a desktop", async ({ page }) => {
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const list of WALKTHROUGH_LISTS) {
+      await page.goto(list);
+      const cards = page.locator(`a[href^="${list}/"]`).filter({ visible: true });
+      await expect(cards.first()).toBeVisible();
+      const o = await page.evaluate((prefix) => {
+        const shown = [...document.querySelectorAll(`a[href^="${prefix}/"]`)].filter((a) => a.getClientRects().length > 0);
+        const listed = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter((el) => el.getClientRects().length > 0);
+        return {
+          cards: shown.length,
+          titleTags: [...new Set(shown.map((a) => a.querySelector('h1, h2, h3, h4, h5, h6')?.tagName ?? 'none'))],
+          outline: listed.map((el) => el.tagName),
+        };
+      }, list);
+      expect(o.titleTags, `${list} at ${width}`).toEqual(['H2']);
+      expect(o.outline, `${list} at ${width}`).toEqual(['H1', ...Array(o.cards).fill('H2')]);
+      // Each card's title is named as it reads.
+      const titles = cards.locator('h2');
+      for (const [i, text] of (await titles.allInnerTexts()).entries()) {
+        await expect(titles.nth(i), `${list} at ${width}`).toHaveAccessibleName(text.trim());
+      }
+    }
+  }
+});
+
