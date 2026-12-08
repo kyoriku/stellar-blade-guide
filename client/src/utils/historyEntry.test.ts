@@ -1,5 +1,6 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { startEntry, ENTRY_ID, type HistoryLike } from './historyEntry'
+import type { NavigateFunction } from 'react-router-dom'
+import { startEntry, replaceRoute, ENTRY_ID, type HistoryLike } from './historyEntry'
 
 // A stand-in for the browser's history: each write is recorded with its arguments.
 function fakeHistory(state: unknown, { throws = false } = {}) {
@@ -107,5 +108,97 @@ describe('the start-up write', () => {
     const { history, writes } = fakeHistory(null, { throws: true })
     expect(() => startEntry('/levels/eidos-7', history)).not.toThrow()
     expect(writes).toHaveLength(1)
+  })
+})
+
+// A router whose replace throws as Safari's does past its limit, or one that works.
+function fakeNavigate(refuse: boolean | DOMException) {
+  const calls: unknown[][] = []
+  const navigate = ((...args: unknown[]) => {
+    calls.push(args)
+    if (refuse instanceof DOMException) throw refuse
+    if (refuse) throw new DOMException('Attempt to use history.replaceState() more than 100 times per 10 seconds', 'SecurityError')
+  }) as unknown as NavigateFunction
+  return { navigate, calls }
+}
+
+// The browser's address, with each load it is asked for recorded.
+function stubAddress(href: string, { throws = false } = {}) {
+  const loads: string[] = []
+  const url = new URL(href)
+  vi.stubGlobal('window', {
+    location: {
+      href: url.href, origin: url.origin, pathname: url.pathname,
+      replace(next: string) {
+        loads.push(next)
+        if (throws) throw new Error('refused')
+      },
+    },
+  })
+  return loads
+}
+
+describe("the router's replace", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('replaces through the router with the options given, and loads nothing when it works', () => {
+    const loads = stubAddress('https://example.com/login')
+    const { navigate, calls } = fakeNavigate(false)
+    replaceRoute(navigate, '/levels/eidos-7', { state: { sbArrival: true } })
+    expect(calls).toEqual([['/levels/eidos-7', { state: { sbArrival: true }, replace: true }]])
+    expect(loads).toEqual([])
+  })
+
+  it('loads the address in place of a refused replace', () => {
+    const loads = stubAddress('https://example.com/login')
+    replaceRoute(fakeNavigate(true).navigate, '/walkthroughs/main-story/eve-protocol#comments')
+    expect(loads).toEqual(['https://example.com/walkthroughs/main-story/eve-protocol#comments'])
+  })
+
+  it('takes an address given as parts', () => {
+    const loads = stubAddress('https://example.com/Levels/Eidos-7?x=1')
+    replaceRoute(fakeNavigate(true).navigate, { pathname: '/levels/eidos-7', search: '?x=1', hash: '#parking-tower' })
+    expect(loads).toEqual(['https://example.com/levels/eidos-7?x=1#parking-tower'])
+  })
+
+  it('keeps a refused load on this site, whatever the address says', () => {
+    for (const to of ['//example.org/x', '/\\example.org/x', 'https://example.org/x', '\\example.org']) {
+      const loads = stubAddress('https://example.com/login')
+      replaceRoute(fakeNavigate(true).navigate, to)
+      expect(loads).toHaveLength(1)
+      expect(new URL(loads[0]).origin).toBe('https://example.com')
+    }
+  })
+
+  it("doesn't reload the page already open, though it may land on its fragment", () => {
+    const same = stubAddress('https://example.com/levels/eidos-7#parking-tower')
+    replaceRoute(fakeNavigate(true).navigate, '/levels/eidos-7')
+    expect(same).toEqual([])
+    const fragment = stubAddress('https://example.com/levels/eidos-7')
+    replaceRoute(fakeNavigate(true).navigate, '/levels/eidos-7#parking-tower')
+    expect(fragment).toEqual(['https://example.com/levels/eidos-7#parking-tower'])
+    const query = stubAddress('https://example.com/levels/eidos-7?fbclid=1')
+    replaceRoute(fakeNavigate(true).navigate, '/levels/eidos-7')
+    expect(query).toEqual(['https://example.com/levels/eidos-7'])
+  })
+
+  it("leaves the page as it is for a refusal it's told to stay through", () => {
+    const loads = stubAddress('https://example.com/login?oauth_error=failed')
+    replaceRoute(fakeNavigate(true).navigate, { pathname: '/login' }, {}, 'stay')
+    expect(loads).toEqual([])
+  })
+
+  it('never throws, even when the load is refused too', () => {
+    stubAddress('https://example.com/login', { throws: true })
+    expect(() => replaceRoute(fakeNavigate(true).navigate, '/')).not.toThrow()
+  })
+
+  it("lets through state the browser can't copy, as the router's push does", () => {
+    const loads = stubAddress('https://example.com/login')
+    const clone = new DOMException('could not be cloned', 'DataCloneError')
+    expect(() => replaceRoute(fakeNavigate(clone).navigate, '/')).toThrow(clone)
+    expect(loads).toEqual([])
   })
 })

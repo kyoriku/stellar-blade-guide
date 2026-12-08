@@ -4,6 +4,7 @@ import { Eye, EyeOff, UserPlus } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth'
 import { API_BASE_URL, errorMessage } from '../services/api'
 import { returnPath } from '../utils/returnPath'
+import { replaceRoute } from '../utils/historyEntry'
 import { removeItem, storageProblem, writeItem } from '../utils/storage'
 import { NEW_PASSWORD_MAX_LENGTH, NEW_PASSWORD_TOO_LONG, passwordTooLong } from '../utils/validatePassword'
 import SEO from '../components/SEO'
@@ -44,7 +45,7 @@ export default function RegisterPage() {
     setIsSubmitting(true)
     try {
       await register(email, username, password)
-      void navigate(from, { replace: true })
+      replaceRoute(navigate, from)
     } catch (err) {
       setError(errorMessage(err, 'Registration failed'))
     } finally {

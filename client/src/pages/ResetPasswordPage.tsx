@@ -8,6 +8,7 @@ import seo from '../constants/seo.json'
 import { API_BASE_URL, readError, errorMessage } from '../services/api'
 import { NEW_PASSWORD_MAX_LENGTH, NEW_PASSWORD_TOO_LONG, passwordTooLong } from '../utils/validatePassword'
 import { focusIfLeftNowhere } from '../utils/focus'
+import { replaceRoute } from '../utils/historyEntry'
 
 export default function ResetPasswordPage() {
   const [searchParams] = useSearchParams()
@@ -61,7 +62,7 @@ export default function ResetPasswordPage() {
       // reads signed out at once and the next rotation cannot surface the
       // revocation minutes later as an unexplained "session expired".
       if (user) void logout()
-      setTimeout(() => navigate('/login', { replace: true }), 3000)
+      setTimeout(() => replaceRoute(navigate, '/login'), 3000)
     } catch (err) {
       setError(errorMessage(err, 'Failed to reset password'))
     } finally {

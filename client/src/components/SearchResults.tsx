@@ -7,6 +7,7 @@ import { usePrefetch } from '../hooks/usePrefetch'
 import { optionId, SEARCH_UNAVAILABLE } from '../hooks/useSearchCombobox'
 import { inPlace, isOpenAddress } from '../utils/openAddress'
 import { pressedByPointer } from '../utils/pointerPress'
+import { replaceRoute } from '../utils/historyEntry'
 
 type Result = SearchResponse['results'][number]
 
@@ -92,7 +93,7 @@ export function SearchResults({
     onResultClick(open && !parsePath(url).hash, pressedByPointer(e))
     if (!open) return
     e.preventDefault()
-    void navigate(inPlace(url), { replace: true })
+    replaceRoute(navigate, inPlace(url))
   }
 
   const warm = (result: Result) => {

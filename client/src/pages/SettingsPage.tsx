@@ -6,6 +6,7 @@ import { useAuth } from '../hooks/useAuth'
 import { API_BASE_URL, readError, errorMessage } from '../services/api'
 import { isValidUsername, USERNAME_RULE } from '../utils/validateUsername'
 import { focusInPlace } from '../utils/focus'
+import { replaceRoute } from '../utils/historyEntry'
 import {
   CURRENT_PASSWORD_MAX_LENGTH,
   CURRENT_PASSWORD_TOO_LONG,
@@ -225,7 +226,7 @@ export default function SettingsPage() {
       // Leave Settings before signing out: once the user is gone, its protected route
       // redirects to /login, which raced a navigation made after the sign-out. Replacing
       // the entry also keeps Back from returning to it.
-      void navigate('/', { replace: true })
+      replaceRoute(navigate, '/')
       await logout()
     } catch (err) {
       setDeleteError(errorMessage(err, 'Failed to delete account'))

@@ -5,6 +5,7 @@ import { useAuth } from '../hooks/useAuth'
 import { API_BASE_URL, errorMessage } from '../services/api'
 import { oauthErrorNotice, type OAuthNotice } from '../utils/oauthError'
 import { returnPath } from '../utils/returnPath'
+import { replaceRoute } from '../utils/historyEntry'
 import { readItem, removeItem, storageProblem, writeItem } from '../utils/storage'
 import { CURRENT_PASSWORD_MAX_LENGTH, CURRENT_PASSWORD_TOO_LONG, passwordTooLong } from '../utils/validatePassword'
 import SEO from '../components/SEO'
@@ -22,7 +23,7 @@ export default function LoginPage() {
   const { login } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -49,10 +50,11 @@ export default function LoginPage() {
   useEffect(() => {
     // Without this a refresh, the back button or a bookmark shows the message again.
     if (searchParams.has('oauth_error') || searchParams.has('provider')) {
-      // location.state is typed `any`; it is only passed through, never read here.
-      setSearchParams({}, { replace: true, state: location.state as unknown })
+      // location.state is typed `any`; it is only passed through, never read here. Refused,
+      // the parameters stay in the address, and a reload shows the notice again.
+      replaceRoute(navigate, { pathname: location.pathname }, { state: location.state as unknown }, 'stay')
     }
-  }, [searchParams, setSearchParams, location.state])
+  }, [searchParams, navigate, location.pathname, location.state])
 
   // Redirect back to where the user came from, or home. The navbar's Sign in
   // renders on the auth pages too, so the stored path can be one of them.
@@ -73,7 +75,7 @@ export default function LoginPage() {
     try {
       await login(email, password)
       removeItem('oauth_redirect')
-      void navigate(from, { replace: true })
+      replaceRoute(navigate, from)
     } catch (err) {
       setError(errorMessage(err, 'Login failed'))
     } finally {

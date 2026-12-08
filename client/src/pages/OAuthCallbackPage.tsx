@@ -4,6 +4,7 @@ import { useAuthContext } from '../hooks/useAuthContext'
 import { SESSION_FLAG } from '../context/AuthContext'
 import { readItem, removeItem, writeItem } from '../utils/storage'
 import { ARRIVAL_STATE } from '../hooks/useHashJump'
+import { replaceRoute } from '../utils/historyEntry'
 import SEO from '../components/SEO';
 import seo from '../constants/seo.json';
 
@@ -22,7 +23,7 @@ export default function OAuthCallbackPage() {
 
   useEffect(() => {
     if (!searchParams.get('token')) {
-      void navigate('/login', { replace: true })
+      replaceRoute(navigate, '/login')
       return
     }
 
@@ -38,14 +39,14 @@ export default function OAuthCallbackPage() {
       if (accessToken) {
         removeItem('oauth_redirect')
         // Back from the provider's site, so the page lands as a fresh load does.
-        void navigate(redirect, { replace: true, state: ARRIVAL_STATE })
+        replaceRoute(navigate, redirect, { state: ARRIVAL_STATE })
         return
       }
       // A 401 has already cleared the hint and shown its toast; anything else was
       // transient with a live cookie, so say so in the login form's notice slot and
       // leave oauth_redirect for the retry to return the user.
       const transient = !!readItem(SESSION_FLAG)
-      void navigate(transient ? '/login?oauth_error=failed' : '/login', { replace: true })
+      replaceRoute(navigate, transient ? '/login?oauth_error=failed' : '/login')
     })
   }, [navigate, refreshToken, searchParams])
 

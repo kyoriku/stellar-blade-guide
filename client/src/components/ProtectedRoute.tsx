@@ -1,7 +1,8 @@
-import { Navigate, useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { usePageReady } from '../hooks/useScrollMemory'
 import ErrorPage from '../pages/ErrorPage'
+import ReplaceRoute from './ReplaceRoute'
 
 export default function ProtectedRoute({
   children,
@@ -36,7 +37,7 @@ export default function ProtectedRoute({
   }
 
   if (!user) {
-    return <Navigate to="/login" state={{ from: location.pathname }} replace />
+    return <ReplaceRoute to="/login" state={{ from: location.pathname }} />
   }
 
   if (adminOnly && user.role !== 'admin') return <ErrorPage />

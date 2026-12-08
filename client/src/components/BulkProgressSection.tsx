@@ -13,6 +13,7 @@ import { cycleLabel } from '../constants/cycleLabels'
 import { buildRequest, bulkErrorMessage, pickableCycles, scopeForCopy, scopeGroups, scopeOffered, soleCycle } from '../utils/bulkProgress'
 import { CYCLE_NAMES } from '../utils/progressRows'
 import { scrollToElement } from '../utils/scrollToElement'
+import { replaceRoute } from '../utils/historyEntry'
 import { setTo } from '../utils/setTo'
 import type { BulkAction, BulkCycle, BulkPreviewResponse, BulkProgressRequest, UserStatsResponse } from '../services/api'
 
@@ -109,7 +110,8 @@ export default function BulkProgressSection({ stats }: { stats?: UserStatsRespon
       setCycle('')
     }
     setArrivals(n => n + 1)
-    void navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null })
+    // Refused, the arrival stays in the entry, and only a reload would arrive again.
+    replaceRoute(navigate, `${location.pathname}${location.search}${location.hash}`, { state: null }, 'stay')
   }, [arrival, arrivalRing, counting, navigate, location.pathname, location.search, location.hash])
 
   // After the opened card has rendered, so the scroll allows for its full height.
