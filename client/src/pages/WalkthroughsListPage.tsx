@@ -149,6 +149,8 @@ export default function WalkthroughsListPage() {
                       srcSet={buildSrcSet(walkthrough.thumbnail_url)}
                       sizes="(min-width: 1024px) calc(33vw - 2rem), calc(50vw - 2rem)"
                       alt={walkthrough.title}
+                      // The link's own text names it, so screen readers skip the image; the alt stays for image search.
+                      aria-hidden="true"
                       className="w-full h-full object-cover"
                       loading="lazy"
                     />
@@ -199,6 +201,8 @@ export default function WalkthroughsListPage() {
                       srcSet={buildSrcSet(walkthrough.thumbnail_url)}
                       sizes="40vw"
                       alt={walkthrough.title}
+                      // The link's own text names it, so screen readers skip the image; the alt stays for image search.
+                      aria-hidden="true"
                       className="w-full h-full object-cover"
                       loading="lazy"
                     />

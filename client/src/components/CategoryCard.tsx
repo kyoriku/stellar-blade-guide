@@ -24,6 +24,8 @@ export default function CategoryCard({ to, imageUrl, name, FallbackIcon, onMouse
             srcSet={buildSrcSet(imageUrl)}
             sizes={INDEX_CARD_SIZES}
             alt={name}
+            // The link's own text names it, so screen readers skip the image; the alt stays for image search.
+            aria-hidden="true"
             className="w-full h-full object-cover"
             loading='lazy'
           />

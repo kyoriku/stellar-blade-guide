@@ -498,12 +498,15 @@ function Navbar() {
               onClick={e => openPageClick(e, '/')}
               className="group flex items-center gap-2 text-xl font-bold text-white hover:text-cyan-400 transition-all duration-300"
             >
+              {/* The text names the link at every width, screen-reader-only where it doesn't
+                  fit (lg to xl), so the logo is skipped; its alt stays for image search. */}
               <img
                 src="/assets/favicon/favicon.svg"
                 alt="Stellar Blade Guide Logo"
+                aria-hidden="true"
                 className="w-8 h-8"
               />
-              <span className="lg:hidden xl:inline bg-gradient-to-r from-white to-gray-300 bg-clip-text text-transparent group-hover:from-cyan-400 group-hover:to-cyan-300 transition-all duration-300">
+              <span className="lg:sr-only xl:not-sr-only bg-gradient-to-r from-white to-gray-300 bg-clip-text text-transparent group-hover:from-cyan-400 group-hover:to-cyan-300 transition-all duration-300">
                 Stellar Blade Guide
               </span>
             </Link>
