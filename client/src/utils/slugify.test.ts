@@ -39,6 +39,16 @@ describe('slugifyTitle', () => {
   it('strips apostrophes', () => {
     expect(slugifyTitle("Legionnaire 451's Resolution")).toBe('legionnaire-451s-resolution')
   })
+
+  it('turns a curly apostrophe into a hyphen, as any other mark', () => {
+    expect(slugifyTitle('Aaron\u2019s Journal')).toBe('aaron-s-journal')
+    expect(slugifyTitle('Aaron\u2018s Journal')).toBe('aaron-s-journal')
+  })
+
+  it('drops an accented letter, composed or not', () => {
+    expect(slugifyTitle('Cryo Caf\u00e9')).toBe('cryo-caf')
+    expect(slugifyTitle('Cryo Cafe\u0301')).toBe('cryo-cafe')
+  })
 })
 
 describe('buildSlugMap', () => {

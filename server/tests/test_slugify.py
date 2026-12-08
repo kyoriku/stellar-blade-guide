@@ -33,6 +33,16 @@ def test_apostrophe_stripped():
     assert _slugify_title("Legionnaire 451's Resolution") == "legionnaire-451s-resolution"
 
 
+def test_curly_apostrophe_becomes_a_hyphen_as_any_other_mark():
+    assert _slugify_title("Aaron\u2019s Journal") == "aaron-s-journal"
+    assert _slugify_title("Aaron\u2018s Journal") == "aaron-s-journal"
+
+
+def test_accented_letter_dropped_composed_or_not():
+    assert _slugify_title("Cryo Caf\u00e9") == "cryo-caf"
+    assert _slugify_title("Cryo Cafe\u0301") == "cryo-cafe"
+
+
 def test_build_slug_map_suffixes_duplicates_in_order():
     m = _build_slug_map([(5, "Body Core"), (9, "Body Core"), (12, "Body Core")])
     assert m == {5: "body-core-1", 9: "body-core-2", 12: "body-core-3"}
