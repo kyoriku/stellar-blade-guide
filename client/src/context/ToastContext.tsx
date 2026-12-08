@@ -69,10 +69,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   // would run an Infinity delay at once.
   const scheduleDismiss = useCallback((id: number, duration: number) => {
     if (duration === Infinity) return
+    clearTimeout(timers.current.get(id))
     timers.current.set(id, setTimeout(() => dismiss(id), duration))
   }, [dismiss])
 
-  // Pause auto-dismiss (while hovered) without removing the toast.
+  // Pause auto-dismiss (while hovered or focused) without removing the toast.
   const pauseDismiss = useCallback((id: number) => {
     const timer = timers.current.get(id)
     if (timer) { clearTimeout(timer); timers.current.delete(id) }
@@ -135,8 +136,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           {toasts.map(t => (
             <div
               key={t.id}
+              // Paused while the pointer is over it or focus is in it, so it can't go from under
+              // the reader; its full time starts again once it has neither.
               onMouseEnter={() => pauseDismiss(t.id)}
-              onMouseLeave={() => scheduleDismiss(t.id, t.duration)}
+              onMouseLeave={e => { if (!e.currentTarget.contains(document.activeElement)) scheduleDismiss(t.id, t.duration) }}
+              onFocus={() => pauseDismiss(t.id)}
+              onBlur={e => {
+                const toast = e.currentTarget
+                if (!toast.contains(e.relatedTarget) && !toast.matches(':hover')) scheduleDismiss(t.id, t.duration)
+              }}
               className={`pointer-events-auto flex items-start gap-3 px-4 py-3 rounded-lg bg-secondary border text-sm shadow-xl animate-in ${t.variant === 'info' ? 'border-cyan-500/30 text-gray-200' : 'border-red-500/30 text-red-400'}`}
             >
               {t.onClick ? (
