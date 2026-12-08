@@ -2,10 +2,12 @@ import { test, expect } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
 import { chromeNames, chromeTree } from '../helpers/accessibility';
-import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
+import { apiDeleteUser, apiRegister, makeUser, nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
+import { readFixtures, setUserAvatar } from '../helpers/db';
 
 // A link reads its own text once. A card's image, whose alt repeats the text beside it, is hidden
-// from screen readers and keeps its alt for image search. The names here are Chrome's own.
+// from screen readers and keeps its alt for image search, as is an avatar beside its username. The
+// names here are Chrome's own.
 
 // e2e cannot import the client's JSON constants, so the file is read directly.
 const SEO = JSON.parse(fs.readFileSync(
@@ -57,3 +59,47 @@ test('the logo link reads "Stellar Blade Guide" at every width, where its text s
     await expect(page.locator(`${logo} img`)).toHaveAttribute('alt', 'Stellar Blade Guide Logo');
   }
 });
+
+const AVATAR = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'/%3E";
+
+// The avatars beside a username: no image named by it, and the name said once.
+const imagesNamed = async (page: Parameters<typeof chromeTree>[0], name: string) =>
+  (await chromeTree(page)).filter((node) => node.role === 'image' && node.name === name).length;
+
+test("a commenter's avatar leaves their name to be read once", async ({ page }) => {
+  const url = '/walkthroughs/side-quests/urgent-information';
+  const { id } = (await (await page.request.get(`/api${url}`)).json()) as { id: number };
+  const created = new Date().toISOString();
+  await page.route(`**/api/comments/walkthrough/${id}`, (route) => route.fulfill({ json: [{
+    id: 990001, content_type: 'walkthrough', content_id: id, parent_id: null, body: 'E2E comment', is_deleted: false,
+    created_at: created, updated_at: created, replies: [],
+    user: { id: 1, username: 'e2e_someone', avatar_url: AVATAR, role: 'user' },
+  }] }));
+  await page.goto(url);
+  const avatar = page.locator('#comment-990001 img');
+  await expect(avatar).toBeVisible();
+  await expect(avatar).toHaveAttribute('alt', 'e2e_someone');
+  expect(await imagesNamed(page, 'e2e_someone')).toBe(0);
+  await expect(page.locator('#comment-990001').getByText('e2e_someone', { exact: true })).toBeVisible();
+});
+
+test("the phone menu's avatar leaves the reader's name to be read once", async ({ page, context }) => {
+  const ip = nextTestIp();
+  await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: ip });
+  const user = makeUser(readFixtures().token, 'avatarname');
+  await apiRegister(page, user, ip);
+  try {
+    expect(await setUserAvatar(user.username, AVATAR)).toBe(true);
+    await page.addInitScript(() => localStorage.setItem('sb_has_session', '1'));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/privacy');
+    await page.getByRole('button', { name: 'Toggle menu' }).click();
+    const avatar = page.locator('#mobile-menu img');
+    await expect(avatar).toBeVisible();
+    await expect(avatar).toHaveAttribute('alt', user.username);
+    expect(await imagesNamed(page, user.username)).toBe(0);
+  } finally {
+    await apiDeleteUser(page, user, ip);
+  }
+});
+

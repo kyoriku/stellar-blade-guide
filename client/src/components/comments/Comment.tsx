@@ -263,7 +263,8 @@ export default function Comment({
         <div className="flex items-center gap-2 mb-2">
           <div className="w-7 h-7 rounded-full bg-cyan-400/20 border border-cyan-400/20 flex items-center justify-center overflow-hidden flex-shrink-0">
             {comment.user?.avatar_url
-              ? <img src={comment.user.avatar_url} alt={comment.user.username} className="w-full h-full object-cover" />
+              // The name beside it is read; the avatar would say it twice.
+              ? <img src={comment.user.avatar_url} alt={comment.user.username} aria-hidden="true" className="w-full h-full object-cover" />
               : <User className="w-3.5 h-3.5 text-cyan-400" />
             }
           </div>

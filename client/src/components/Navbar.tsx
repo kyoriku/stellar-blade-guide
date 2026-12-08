@@ -832,7 +832,8 @@ function Navbar() {
                     <div className="flex items-center gap-3 px-2 py-2">
                       <div className="w-8 h-8 rounded-full bg-cyan-400/20 border border-cyan-400/30 flex items-center justify-center overflow-hidden flex-shrink-0">
                         {user.avatar_url
-                          ? <img src={user.avatar_url} alt={user.username} className="w-full h-full object-cover" />
+                          // The name beside it is read; the avatar would say it twice.
+                          ? <img src={user.avatar_url} alt={user.username} aria-hidden="true" className="w-full h-full object-cover" />
                           : <User className="w-4 h-4 text-cyan-400" />
                         }
                       </div>
