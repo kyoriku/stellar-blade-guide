@@ -1831,19 +1831,41 @@ test.describe('input before the restore', () => {
     await expect.poll(async () => savedY(page, await entryKeyHere(page))).toBe(at);
   });
 
-  test('a wheel begun before the landing but reaching the page after it takes the page back', async ({ page }) => {
+  // A rebuild that lands on its place, with an input made while the page loads that a busy page
+  // hands on only after the landing. Gives the entry and where the page is once the input is in.
+  async function lateAfterLanding(page: Page, kind: 'wheel' | 'PageDown') {
     await openWalkthrough(page);
-    await fileInstead(page, await leaveAt(page, 4000), 3600);
+    const key = await leaveAt(page, 4000);
+    await fileInstead(page, key, 3600);
     await page.goto('about:blank');
     const { release, seen } = await holdRoute(page, WALKTHROUGH_API);
     await page.goBack();
     await seen;
-    // Made while the page loads, as the reader turns the wheel; a busy page hands it on later.
-    await page.evaluate(() => { (window as unknown as { heldWheel: Event }).heldWheel = new WheelEvent('wheel', { deltaY: 200 }); });
+    await page.evaluate((kind) => {
+      (window as unknown as { held: Event }).held = kind === 'wheel'
+        ? new WheelEvent('wheel', { deltaY: 200 }) : new KeyboardEvent('keydown', { key: kind });
+    }, kind);
     release();
     await landsAt(page, 3600);
-    await page.evaluate(() => dispatchEvent((window as unknown as { heldWheel: Event }).heldWheel));
-    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).not.toBe(3600);
+    const at = await page.evaluate(() => {
+      dispatchEvent((window as unknown as { held: Event }).held);
+      return Math.round(window.scrollY);
+    });
+    return { key, at };
+  }
+
+  test("a wheel begun before the landing but reaching the page after it leaves the landing, and the wheel's scroll stands", async ({ page }) => {
+    const { key, at } = await lateAfterLanding(page, 'wheel');
+    expect(at, 'the landing stays').toBe(3600);
+    // The wheel's own scroll, which reaches the page from where the landing put it.
+    await page.evaluate(() => window.scrollBy(0, 200));
+    await expect.poll(() => savedY(page, key)).toBe(3800);
+    expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(3800);
+  });
+
+  test('a key pressed before the landing but reaching the page after it takes the page back', async ({ page }) => {
+    const { at } = await lateAfterLanding(page, 'PageDown');
+    expect(at).not.toBe(3600);
   });
 
   test('Try Again on a page that failed to load still lands on the place', async ({ page }) => {

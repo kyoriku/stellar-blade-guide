@@ -539,9 +539,11 @@ function onInput(e: Event): void {
     if (isReady() && !waitsForReady) noteOnceSettled()
     else noteWhenSettled = true
   }
-  // A scroll the reader began before the landing, held up by a busy page: theirs wins.
+  // A scroll the reader began before the landing, held up by a busy page: theirs wins. Not a wheel's:
+  // its scroll reaches the page from where the landing put it.
   const last = landing
-  if (last && last.location === onScreen?.location && input.timeStamp < last.at && eventNow() - last.at < LATE_INPUT_MS
+  if (last && last.location === onScreen?.location && input.type !== 'wheel' && input.timeStamp < last.at
+    && eventNow() - last.at < LATE_INPUT_MS
     && cancelsRestore(input, last.start, scrollbarX)) {
     landing = null
     stopGuard()
