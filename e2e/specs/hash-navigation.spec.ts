@@ -93,6 +93,8 @@ async function stubSearch(page: Page, url: string, kind: string) {
 }
 
 async function chooseResult(page: Page) {
+  // Ctrl+K opens the search once the page shows it.
+  await expect(page.getByRole('button', { name: 'Search (Ctrl+K)', exact: true })).toBeVisible();
   await page.keyboard.press('Control+k');
   await page.getByPlaceholder('Search…').fill('e2e');
   const row = page.locator('.animate-drop-in a').first();

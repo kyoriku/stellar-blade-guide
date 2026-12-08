@@ -153,8 +153,9 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
     inputRef.current?.focus()
   }
 
-  // Cmd+K / Ctrl+K — registered once via ref to avoid re-registering on every render
-  useEffect(() => {
+  // Cmd+K / Ctrl+K, registered once: the handler reads refs. A layout effect, so it listens from the
+  // commit that shows the Search button, and a press while the page appears opens the search.
+  useLayoutEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         // Below the desktop layout the search doesn't show, so the key is left to the browser.
