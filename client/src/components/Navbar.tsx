@@ -498,12 +498,15 @@ function Navbar() {
               onClick={e => openPageClick(e, '/')}
               className="group flex items-center gap-2 text-xl font-bold text-white hover:text-cyan-400 transition-all duration-300"
             >
+              {/* The text names the link at every width, screen-reader-only where it doesn't
+                  fit (lg to xl), so the logo is skipped; its alt stays for image search. */}
               <img
                 src="/assets/favicon/favicon.svg"
                 alt="Stellar Blade Guide Logo"
+                aria-hidden="true"
                 className="w-8 h-8"
               />
-              <span className="lg:hidden xl:inline bg-gradient-to-r from-white to-gray-300 bg-clip-text text-transparent group-hover:from-cyan-400 group-hover:to-cyan-300 transition-all duration-300">
+              <span className="lg:sr-only xl:not-sr-only bg-gradient-to-r from-white to-gray-300 bg-clip-text text-transparent group-hover:from-cyan-400 group-hover:to-cyan-300 transition-all duration-300">
                 Stellar Blade Guide
               </span>
             </Link>
@@ -829,7 +832,8 @@ function Navbar() {
                     <div className="flex items-center gap-3 px-2 py-2">
                       <div className="w-8 h-8 rounded-full bg-cyan-400/20 border border-cyan-400/30 flex items-center justify-center overflow-hidden flex-shrink-0">
                         {user.avatar_url
-                          ? <img src={user.avatar_url} alt={user.username} className="w-full h-full object-cover" />
+                          // The name beside it is read; the avatar would say it twice.
+                          ? <img src={user.avatar_url} alt={user.username} aria-hidden="true" className="w-full h-full object-cover" />
                           : <User className="w-4 h-4 text-cyan-400" />
                         }
                       </div>

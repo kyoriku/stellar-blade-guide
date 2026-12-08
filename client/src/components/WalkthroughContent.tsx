@@ -32,11 +32,12 @@ function WalkthroughContent({ content, galleryKey, onImageClick, priority }: Wal
       <div className="relative">
         {content.section_title && (
           <div className="flex flex-wrap items-center gap-2 mb-3">
-            {/* Focusable, so a link that lands on this section can hand focus here (useHashJump). */}
-            <h3 tabIndex={-1} className="text-xl font-semibold text-gray-100 leading-tight flex items-center gap-2">
+            {/* Focusable, so a link that lands on this section can hand focus here (useHashJump).
+                An h2 beside Objectives and Rewards, as its larger type shows it. */}
+            <h2 tabIndex={-1} className="text-xl font-semibold text-gray-100 leading-tight flex items-center gap-2">
               {content.is_boss && <Skull className="w-5 h-5 text-red-400" />}
               {content.section_title}
-            </h3>
+            </h2>
             {content.level && (
               <p className="w-full sm:w-auto text-sm text-gray-300 mt-1 sm:mt-0 pl-2 border-l border-gray-600">
                 {content.level}
@@ -123,7 +124,7 @@ function WalkthroughContent({ content, galleryKey, onImageClick, priority }: Wal
           <div className="mb-4 p-4 bg-tertiary rounded-lg border border-red-700/50">
             <div className="flex items-center gap-2 mb-3">
               <Skull className="w-5 h-5 text-red-400" />
-              <h4 className="font-semibold text-white">{content.boss_info.name}</h4>
+              <h3 className="font-semibold text-white">{content.boss_info.name}</h3>
               {content.boss_info.balance_diamonds && (
                 <span className="text-sm text-gray-400 ml-auto">
                   {content.boss_info.balance_diamonds} Balance Diamonds

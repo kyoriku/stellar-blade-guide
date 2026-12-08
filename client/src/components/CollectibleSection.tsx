@@ -125,9 +125,12 @@ function CollectibleSection({
                           </span>
                         ))
                       ) : collectible.title}
-                      {collectible.quantity > 1 && (
-                        <span className="ml-2 text-base font-medium text-gray-200">x{collectible.quantity}</span>
-                      )}
+                      {/* Read from its own copy, which carries the space the margin shows: inline, the
+                          name ran together ("Drone Upgrade Modulex2"). */}
+                      {collectible.quantity > 1 && (<>
+                        <span aria-hidden="true" className="ml-2 text-base font-medium text-gray-200">x{collectible.quantity}</span>
+                        <span className="sr-only"> x{collectible.quantity}</span>
+                      </>)}
                     </CardTitle>
                     {collectible._levelName && (
                       <p className="w-full sm:w-auto text-sm text-gray-300 mt-1 sm:mt-0 pl-2 border-l border-gray-600">

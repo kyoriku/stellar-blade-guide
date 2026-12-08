@@ -120,7 +120,11 @@ function WalkthroughDetailPage() {
         <div className="container mx-auto px-3 py-8">
           <div className="flex gap-8">
             {/* Skeleton sidebar - exact match */}
-            <aside className="hidden lg:block w-64 shrink-0">
+            <aside
+              // Its Contents nav is the landmark; as an aside it was an unnamed one around it.
+              role="none"
+              className="hidden lg:block w-64 shrink-0"
+            >
               <TableOfContentsSkeleton />
             </aside>
 
@@ -247,7 +251,11 @@ function WalkthroughDetailPage() {
       <div className="container mx-auto px-3 py-8">
         <div className="flex gap-8">
           {/* Sidebar */}
-          <aside className="hidden lg:block w-64 shrink-0">
+          <aside
+            // Its Contents nav is the landmark; as an aside it was an unnamed one around it.
+            role="none"
+            className="hidden lg:block w-64 shrink-0"
+          >
             {/* Clears the fixed navbar — see the note in LevelDetailPage. */}
             <div className="sticky top-[calc(var(--nav-height)+2rem)] pb-4">
               <TableOfContents

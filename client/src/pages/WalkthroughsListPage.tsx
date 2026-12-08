@@ -149,6 +149,8 @@ export default function WalkthroughsListPage() {
                       srcSet={buildSrcSet(walkthrough.thumbnail_url)}
                       sizes="(min-width: 1024px) calc(33vw - 2rem), calc(50vw - 2rem)"
                       alt={walkthrough.title}
+                      // The link's own text names it, so screen readers skip the image; the alt stays for image search.
+                      aria-hidden="true"
                       className="w-full h-full object-cover"
                       loading="lazy"
                     />
@@ -158,9 +160,10 @@ export default function WalkthroughsListPage() {
                     </div>
                   )}
                   <div className="absolute inset-0 bg-linear-to-t from-black/90 via-black/10 to-transparent" />
-                  <span className="absolute bottom-3 left-4 text-lg font-semibold text-gray-100 drop-shadow-lg">
+                  {/* An h2 under the page's h1, as on the phone list below. */}
+                  <h2 className="absolute bottom-3 left-4 text-lg font-semibold text-gray-100 drop-shadow-lg">
                     {walkthrough.title}
-                  </span>
+                  </h2>
                 </div>
                 <div className="p-4">
                   {walkthrough.subtitle && (
@@ -198,6 +201,8 @@ export default function WalkthroughsListPage() {
                       srcSet={buildSrcSet(walkthrough.thumbnail_url)}
                       sizes="40vw"
                       alt={walkthrough.title}
+                      // The link's own text names it, so screen readers skip the image; the alt stays for image search.
+                      aria-hidden="true"
                       className="w-full h-full object-cover"
                       loading="lazy"
                     />
@@ -208,9 +213,9 @@ export default function WalkthroughsListPage() {
                   )}
                 </div>
                 <div className="flex-1 min-w-0 p-3 flex flex-col justify-center">
-                  <h3 className="text-base font-semibold text-gray-100 line-clamp-1 group-hover:text-white transition-colors">
+                  <h2 className="text-base font-semibold text-gray-100 line-clamp-1 group-hover:text-white transition-colors">
                     {walkthrough.title}
-                  </h3>
+                  </h2>
                   {walkthrough.subtitle && (
                     <p className="text-sm text-gray-300 line-clamp-1 mt-0.5">{walkthrough.subtitle}</p>
                   )}

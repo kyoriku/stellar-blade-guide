@@ -147,6 +147,8 @@ function HomePage() {
                       srcSet={buildSrcSet(LEVEL_IMAGES[level.slug])}
                       sizes="(min-width: 768px) 200px, 160px"
                       alt={level.name}
+                      // The link's own text names it, so screen readers skip the image; the alt stays for image search.
+                      aria-hidden="true"
                       className="w-full h-full object-cover"
                       loading="lazy"
                     />
@@ -283,6 +285,8 @@ function CategoryCard({ title, icon, to, types, imageUrl }: CategoryCardProps) {
             srcSet={buildSrcSet(imageUrl)}
             sizes={SIZES}
             alt={title}
+            // The link's own text names it, so screen readers skip the image; the alt stays for image search.
+            aria-hidden="true"
             className="w-full h-full object-cover"
             loading="lazy"
           />

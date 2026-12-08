@@ -476,7 +476,11 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
         {seo}
         <div className="container mx-auto px-3 py-8">
           <div className="flex gap-8">
-            <aside className="hidden lg:block w-64 flex-shrink-0">
+            <aside
+              // Its Contents nav is the landmark; as an aside it was an unnamed one around it.
+              role="none"
+              className="hidden lg:block w-64 flex-shrink-0"
+            >
               <TableOfContentsSkeleton />
             </aside>
 
@@ -539,7 +543,11 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
       <div className="container mx-auto px-3 py-8">
         <div className="flex gap-8">
           {/* Sidebar with TOC */}
-          <aside className="hidden lg:block w-64 flex-shrink-0">
+          <aside
+            // Its Contents nav is the landmark; as an aside it was an unnamed one around it.
+            role="none"
+            className="hidden lg:block w-64 flex-shrink-0"
+          >
             {/* Clears the fixed navbar — see the note in LevelDetailPage. Derived
                 from --nav-height so it cannot drift, and so print keeps the
                 original 32px. This is the page where the budgets bind: at a

@@ -390,7 +390,7 @@ test.describe('the phone menu', () => {
     await page.goto(LEVEL);
     await showsLevel(page, 'Eidos 7');
     // The page's Contents drawer, closed, which is inert through its own prop.
-    const contents = page.locator('div:has(> div > button[aria-label="Close table of contents"])');
+    const contents = page.locator('nav:has(> div > button[aria-label="Close table of contents"])');
     await expect(contents).toHaveAttribute('inert', '');
     // Nothing beside the drawer is inert before it opens, so add something that is, as the closed
     // phone menu is beside the Contents drawer.

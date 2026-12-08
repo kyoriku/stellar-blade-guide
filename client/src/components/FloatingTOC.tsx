@@ -1,4 +1,4 @@
-import { useState, useReducer, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
+import { useState, useReducer, useEffect, useLayoutEffect, useCallback, useRef, useId } from 'react'
 import type { MouseEvent } from 'react'
 import { NavigationType, useLocation, useNavigationType } from 'react-router-dom'
 import { List, ChevronRight, X } from 'lucide-react'
@@ -48,7 +48,9 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
   const [listScrolls, setListScrolls] = useState(false)
 
   const buttonRef = useRef<HTMLButtonElement>(null)
-  const drawerRef = useRef<HTMLDivElement>(null)
+  const drawerRef = useRef<HTMLElement>(null)
+  // The open drawer is the Contents navigation, named from its heading as the sidebar is.
+  const headingId = useId()
   const backdropRef = useRef<HTMLDivElement>(null)
   // Set by close() with focus inside the drawer or on nothing (a press on the backdrop, or Safari's
   // on a button or link, focuses nothing), and by noteFocus for a link removed while it held focus:
@@ -222,8 +224,9 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
 
       {/* Bottom drawer — inert when closed: it only slides out of view, so without
           inert its links stay in the tab order and the a11y tree while hidden */}
-      <div
+      <nav
         ref={drawerRef}
+        aria-labelledby={headingId}
         inert={!isOpen}
         className={`lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-secondary border-t border-gray-700 rounded-t-2xl shadow-2xl ${animates ? 'transition-transform duration-300 ease-out' : 'transition-none'} ${isOpen ? 'translate-y-0' : 'translate-y-full'
           }`}
@@ -237,7 +240,7 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
           <div className="p-1.5 bg-cyan-500/10 rounded-lg">
             <List className="w-4 h-4 text-cyan-400" />
           </div>
-          <h2 className="text-base font-bold text-white flex-1">Contents</h2>
+          <h2 id={headingId} className="text-base font-bold text-white flex-1">Contents</h2>
           <button
             onClick={e => close(pressedByPointer(e))}
             aria-label="Close table of contents"
@@ -310,7 +313,7 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
             })}
           </ul>
         </div>
-      </div>
+      </nav>
     </>
   )
 }

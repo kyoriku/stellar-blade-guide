@@ -24,7 +24,7 @@ const closeButton = (page: Page) => page.getByRole('button', { name: 'Close tabl
 // The drawer's copy of an entry: the sidebar's copy is display:none below lg.
 const drawerEntry = (page: Page) => page.locator(`a[href="#${SECTION}"]:not(aside a)`);
 // The drawer itself: the panel whose header holds the close button.
-const DRAWER = 'div:has(> div > button[aria-label="Close table of contents"])';
+const DRAWER = 'nav:has(> div > button[aria-label="Close table of contents"])';
 const drawer = (page: Page) => page.locator(DRAWER);
 const backdrop = (page: Page) => page.locator('div.inset-0.z-50.backdrop-blur-sm');
 // The level page's own Next link, to the level after it.
