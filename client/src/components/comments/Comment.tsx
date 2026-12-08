@@ -25,6 +25,8 @@ interface CommentProps {
   headingRef: RefObject<HTMLHeadingElement | null>
   depth?: number
   highlightId?: number | null
+  // A reply to this comment, half-written before a sign-in: its form opens again with it.
+  draftReply?: string
 }
 
 function timeAgo(dateStr: string): string {
@@ -49,10 +51,19 @@ export default function Comment({
   headingRef,
   depth = 0,
   highlightId = null,
+  draftReply,
 }: CommentProps) {
   const { user } = useAuth()
   const { showToast } = useToast()
   const [showReplyForm, setShowReplyForm] = useState(false)
+  // The draft the reply form opens with, until it closes. It takes no focus, which a sign-in's
+  // return has given the Comments heading.
+  const [replyDraft, setReplyDraft] = useState<string | undefined>(undefined)
+  useEffect(() => {
+    if (draftReply === undefined) return
+    setReplyDraft(draftReply)
+    setShowReplyForm(true)
+  }, [draftReply])
   const [isEditing, setIsEditing] = useState(false)
   const [editBody, setEditBody] = useState(comment.body)
   const [editError, setEditError] = useState<string | null>(null)
@@ -161,6 +172,7 @@ export default function Comment({
     replyFormOnScreen.current = !form || showsBelowNavbar(form)
     replyClosed.current = true
     setShowReplyForm(false)
+    setReplyDraft(undefined)
   }
   const handleReply = async (body: string, ring: boolean) => {
     await onReply(comment.id, body)
@@ -394,9 +406,12 @@ export default function Comment({
           <div ref={replyFormRef} className="mt-3">
             <CommentForm
               onSubmit={handleReply}
+              thread={`${contentType}:${contentId}`}
+              replyTo={comment.id}
+              initialBody={replyDraft}
               placeholder={`Reply to ${comment.user?.username ?? 'comment'}...`}
               buttonLabel="Reply"
-              autoFocus
+              autoFocus={replyDraft === undefined}
               onCancel={byPointer => closeReply(!byPointer)}
             />
           </div>

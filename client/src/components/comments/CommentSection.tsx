@@ -4,10 +4,12 @@ import { MessageSquare } from 'lucide-react'
 import Comment from './Comment'
 import CommentForm from './CommentForm'
 import { useComments } from '../../hooks/useComments'
+import { useAuth } from '../../hooks/useAuth'
 import { useLateContent, LATE_WAIT_MS, noteJump, restoredFor } from '../../hooks/useScrollMemory'
 import { landingTakesFocus } from '../../hooks/useHashJump'
 import { focusInPlace, focusLeftNowhere, startTabHere } from '../../utils/focus'
 import { COMMENTS_ID } from '../../utils/pageAnchors'
+import { takeDraft } from '../../utils/commentDraft'
 
 interface CommentSectionProps {
   contentType: 'walkthrough' | 'collectible' | 'level'
@@ -23,6 +25,7 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
   const {
     data: comments = [],
     isLoading,
+    isFetching,
     // Only an error with no thread held (TanStack's isLoadingError): a first load that
     // failed, with nothing posted meanwhile. A failed reload keeps the thread TanStack
     // holds on screen, with any dialog open over it.
@@ -35,6 +38,8 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
 
   const location = useLocation()
   const navigationType = useNavigationType()
+  const { isAuthenticated } = useAuth()
+  const thread = `${contentType}:${contentId}`
   const [highlightId, setHighlightId] = useState<number | null>(null)
   // The navigation handled: its location object, since a key can repeat ('default'). Comment
   // mutations change `comments` and re-run the effect; only a new navigation lands again.
@@ -81,6 +86,21 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
     if (landingTakesFocus(location, navigationType)) focusInPlace(el, { preventScroll: true, focusVisible: false })
   }, [isLoading, comments, location, navigationType])
 
+  // A comment half-written before the reader followed the form's Sign in, back once they return
+  // signed in: under its comment when it was a reply to one that still shows, else in the thread's
+  // own box. Taken once the thread has loaded, and any refetch of a cached one has landed, which
+  // says whether that comment still shows: a reply form a refetch took away would take the text.
+  const [draft, setDraft] = useState<{ reply: number | null; body: string } | null>(null)
+  const draftTaken = useRef(false)
+  useEffect(() => {
+    if (!isAuthenticated || isLoading || isFetching || draftTaken.current) return
+    draftTaken.current = true
+    const kept = takeDraft(location.pathname, thread, Date.now())
+    if (!kept) return
+    const replyShows = kept.reply !== null && comments.some(c => c.id === kept.reply && !c.is_deleted)
+    setDraft({ reply: replyShows ? kept.reply : null, body: kept.body })
+  }, [isAuthenticated, isLoading, isFetching, comments, location.pathname, thread])
+
   // Clear the highlight a moment later — decoupled from the nav effect so a
   // comment mutation mid-highlight can't cancel or restart the timer.
   useEffect(() => {
@@ -111,7 +131,13 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
 
       {/* Post a comment */}
       <div className="mb-4">
-        <CommentForm onSubmit={postComment} />
+        {/* Mounted again for a draft, which its box starts with. */}
+        <CommentForm
+          key={draft?.reply === null ? 'draft' : 'form'}
+          onSubmit={postComment}
+          thread={thread}
+          initialBody={draft?.reply === null ? draft.body : undefined}
+        />
       </div>
 
       {/* Comments list */}
@@ -146,6 +172,7 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
               onDelete={deleteComment}
               headingRef={headingRef}
               highlightId={highlightId}
+              draftReply={draft !== null && draft.reply === comment.id ? draft.body : undefined}
             />
           ))}
         </div>
