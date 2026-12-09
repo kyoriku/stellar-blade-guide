@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Search, Users, UserX, X } from 'lucide-react'
 import SEO from '../components/SEO'
 import ConfirmModal from '../components/ConfirmModal'
@@ -83,6 +83,27 @@ export default function AdminPage() {
     announcedAddressOf.current = addressOf
     setAnnouncementText(text)
   }, [])
+  const liveRef = useRef<HTMLSpanElement>(null)
+  // Results the page hasn't shown for two frames yet; its unmount shows them as toasts.
+  const unseenResults = useRef<{ text: string; rendered: boolean }[]>([])
+  // A change's result: read out on the page, or a toast once the page has gone, Back having
+  // left it while the change was out or before the result rendered.
+  const announceResult = useCallback((text: string) => {
+    if (!liveRef.current) {
+      showToast(text, { variant: 'info' })
+      return
+    }
+    unseenResults.current.push({ text, rendered: false })
+    setAnnouncement(text)
+  }, [setAnnouncement, showToast])
+  useLayoutEffect(() => {
+    const now = unseenResults.current.filter(r => !r.rendered)
+    if (!now.length) return
+    for (const r of now) r.rendered = true
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      unseenResults.current = unseenResults.current.filter(r => !now.includes(r))
+    }))
+  })
   // The load error a retry is answering. TanStack puts a failed query with no data
   // back to pending the moment it refetches, which would take the error box away,
   // and the focused Try again with it; the box stays until the retry lands instead.
@@ -102,9 +123,12 @@ export default function AdminPage() {
   // just before, whose toast waited for the close, shows it now.
   useEffect(() => () => {
     openDialogRef.current = null
-    const pending = afterClose.current?.toast
+    const pending = afterClose.current
     afterClose.current = null
-    if (pending) showToast(pending, { variant: 'info' })
+    if (pending?.toast) showToast(pending.toast, { variant: 'info' })
+    if (pending?.announce) showToast(pending.announce, { variant: 'info' })
+    for (const { text } of unseenResults.current) showToast(text, { variant: 'info' })
+    unseenResults.current = []
   }, [showToast])
   // The open dialog itself, read when an action fails. The browser closes it at once, a task or a
   // frame before its close event clears openDialogRef.
@@ -181,10 +205,10 @@ export default function AdminPage() {
     try {
       if (action === 'reactivate') {
         const row = await setActive(target.id, true)
-        setAnnouncement(ADMIN_COPY.activeAgain(row.username))
+        announceResult(ADMIN_COPY.activeAgain(row.username))
       } else {
         const row = await setRole(target.id, action === 'promote' ? 'moderator' : 'user')
-        setAnnouncement(row.role === 'moderator' ? ADMIN_COPY.nowModerator(row.username) : ADMIN_COPY.noLongerModerator(row.username))
+        announceResult(row.role === 'moderator' ? ADMIN_COPY.nowModerator(row.username) : ADMIN_COPY.noLongerModerator(row.username))
       }
     } catch (err) {
       setAnnouncement('')
@@ -192,7 +216,7 @@ export default function AdminPage() {
     } finally {
       markBusy(target.id, false)
     }
-  }, [markBusy, setActive, setAnnouncement, setRole, showToast])
+  }, [announceResult, markBusy, setActive, setAnnouncement, setRole, showToast])
 
   const openDialog = useCallback((kind: DialogKind, target: AdminUser) => {
     if (busyIds.current.has(target.id)) return
@@ -256,7 +280,7 @@ export default function AdminPage() {
           afterClose.current = { announce }
           closeDialog()
         } else {
-          setAnnouncement(announce)
+          announceResult(announce)
         }
       }
     } catch (err) {
@@ -273,7 +297,7 @@ export default function AdminPage() {
     } finally {
       markBusy(target.id, false)
     }
-  }, [closeDialog, deleteUser, focusHeadingIfLost, markBusy, onHide, setActive, setAnnouncement, showToast])
+  }, [announceResult, closeDialog, deleteUser, focusHeadingIfLost, markBusy, onHide, setActive, setAnnouncement, showToast])
 
   // Focus follows the outcome: the Users heading after a delete, otherwise the "…"
   // button that opened the dialog, or the heading if that row has gone meanwhile. Back,
@@ -296,8 +320,8 @@ export default function AdminPage() {
     const { toast, announce } = afterClose.current
     afterClose.current = null
     if (toast) showToast(toast, { variant: 'info' })
-    if (announce) setAnnouncement(announce)
-  }, [dialog, setAnnouncement, showToast])
+    if (announce) announceResult(announce)
+  }, [announceResult, dialog, showToast])
 
   // Try again: the button shows the retry, and keeps focus, and the live region reads
   // "Loading accounts…". A retry that fails with the same words leaves the alert
@@ -444,7 +468,7 @@ export default function AdminPage() {
       </div>
 
       {/* Outside the dialog, so it is live again the moment the dialog closes. */}
-      <span className="sr-only" aria-live="polite">{announcement}</span>
+      <span ref={liveRef} className="sr-only" aria-live="polite">{announcement}</span>
 
       {dialog && (dialog.kind === 'delete' ? (
         <ConfirmModal

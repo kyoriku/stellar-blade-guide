@@ -1730,6 +1730,100 @@ test.describe('the ring after a dialog closes', () => {
   });
 });
 
+test.describe('a change that lands after Back', () => {
+  type Change = { item: string; path: string; result: (name: string) => string; dialog?: boolean };
+  // In order, each starting from the state the one before left.
+  const CHANGES: Change[] = [
+    { item: ADMIN_COPY.makeModerator, path: 'role', result: ADMIN_COPY.nowModerator },
+    { item: ADMIN_COPY.removeModerator, path: 'role', result: ADMIN_COPY.noLongerModerator },
+    { item: ADMIN_COPY.deactivate, path: 'active', result: ADMIN_COPY.isDeactivated, dialog: true },
+    { item: ADMIN_COPY.reactivate, path: 'active', result: ADMIN_COPY.activeAgain },
+  ];
+  const deactivateDialog = (page: Page) => page.getByRole('alertdialog', { name: ADMIN_COPY.deactivateTitle, exact: true });
+  async function start(page: Page, target: Account, change: Change) {
+    await actionsButton(page, target).click();
+    await menuItem(page, target, change.item).click();
+    if (change.dialog) await deactivateDialog(page).getByRole('button', { name: ADMIN_COPY.deactivate, exact: true }).click();
+  }
+  async function goBackHome(page: Page) {
+    await page.goBack();
+    await expect.poll(() => page.evaluate(() => location.pathname)).toBe('/');
+    await expect(usersTable(page), 'the admin page has gone').toHaveCount(0);
+  }
+  // The row as the API answers it.
+  const row = (target: Account, role: string, active: boolean) => ({
+    id: target.id, username: target.username, avatar_url: null, email_masked: '***',
+    role, is_active: active, created_at: new Date().toISOString(),
+  });
+
+  test('a role change, a deactivation or a reactivation still out when Back leaves the page says so in one toast once it lands', async ({ page }) => {
+    const target = await register(page, 'outback');
+    await registerAdmin(page);
+    for (const change of CHANGES) {
+      // From the home page through the account menu, so Back stays in the app.
+      await page.goto('/');
+      await openAdminFromMenu(page);
+      const held = await holdRoute(page, `**/api/admin/users/${target.id}/${change.path}`);
+      await start(page, target, change);
+      await held.seen;
+      await goBackHome(page);
+      held.release();
+      await expect(toast(page, change.result(target.username)), change.item).toBeVisible();
+      await page.waitForTimeout(300);
+      await expect(toast(page, change.result(target.username)), `${change.item}: once`).toHaveCount(1);
+      await page.unroute(`**/api/admin/users/${target.id}/${change.path}`);
+    }
+    expect((await userRow(target.username))!.isActive).toBe(true);
+  });
+
+  // Answered with its render still to come, or inside Back's own task (helpers/settle.ts).
+  for (const [when, answer] of [['just before', answerHoldingRenders], ['inside', answerOnBack]] as const) {
+    test(`a role change or a deactivation answered ${when} Back leaves the page says so in one toast`, async ({ page }) => {
+      const target = await register(page, `in${when.slice(0, 4)}`);
+      await registerAdmin(page);
+      await settleInBack(page);
+      for (const [change, answered] of [[CHANGES[0], row(target, 'moderator', true)], [CHANGES[2], row(target, 'user', false)]] as const) {
+        await page.goto('/');
+        await openAdminFromMenu(page);
+        await holdNext(page, 'PUT', `/api/admin/users/${target.id}/${change.path}`);
+        await start(page, target, change);
+        await expect.poll(() => isHeld(page)).toBe(true);
+        await answer(page, 200, answered);
+        // Frames go on while the render waits: Back comes three of them after the answer.
+        if (answer === answerHoldingRenders) {
+          await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
+        }
+        await goBackHome(page);
+        await expect(toast(page, change.result(target.username)), change.item).toBeVisible();
+        await page.waitForTimeout(300);
+        await expect(toast(page, change.result(target.username)), `${change.item}: once`).toHaveCount(1);
+      }
+    });
+  }
+
+  test('on a second entry of the page, a change that lands after Back is read out there, with no toast', async ({ page }) => {
+    const target = await register(page, 'stayback');
+    await registerAdmin(page);
+    await gotoAdmin(page);
+    await page.evaluate(() => { location.hash = 'second'; });
+    for (const change of CHANGES) {
+      // Back to the first entry, then Forward to the second, in turn.
+      const back = page.url().endsWith('#second');
+      const route = `**/api/admin/users/${target.id}/${change.path}`;
+      const held = await holdRoute(page, route);
+      await start(page, target, change);
+      await held.seen;
+      await (back ? page.goBack() : page.goForward());
+      await expect.poll(() => page.evaluate(() => location.hash)).toBe(back ? '' : '#second');
+      held.release();
+      await expect(announcement(page), change.item).toHaveText(change.result(target.username));
+      await page.unroute(route);
+      await page.waitForTimeout(300);
+      await expect(page.getByRole('status').getByText(change.result(target.username)), `${change.item}: no toast`).toHaveCount(0);
+    }
+  });
+});
+
 test.describe('on a phone 320px wide', () => {
   test.use({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
 
