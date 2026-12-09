@@ -2026,6 +2026,57 @@ test.describe('pages', () => {
     expect([middle, next].map(t => Math.abs(t - prev) < 8), 'one row').toEqual([true, true]);
   });
 
+  test.describe('pages kept while the page is open', () => {
+    test('Back shows the page seen at once, at the place left, while it is asked for again', async ({ page }) => {
+      await setUp(page);
+      await pastTheQuiet(page);
+      await leaveAt(page, 1500);
+      const first = await tableIds(page);
+      let answer = listedPage(page, 2);
+      await pagerLink(page, ADMIN_COPY.next).evaluate(el => (el as HTMLElement).click());
+      await answer;
+      await expect.poll(() => address(page)).toBe('/admin?page=2');
+      const second = await tableIds(page);
+      await leaveAt(page, 300);
+
+      const held = await holdRoute(page, '**/api/admin/users');
+      answer = listedPage(page, 1);
+      await page.goBack();
+      await held.seen;
+      expect(await tableIds(page), 'the first page, before its answer').toEqual(first);
+      await landsAt(page, 1500);
+      held.release();
+      await answer;
+      await page.unroute('**/api/admin/users');
+
+      await page.goForward();
+      await expect.poll(() => address(page)).toBe('/admin?page=2');
+      expect(await tableIds(page)).toEqual(second);
+      await landsAt(page, 300);
+    });
+
+    test('leaving the page forgets its pages: Back asks for the list before showing it, then lands at the place left', async ({ page }) => {
+      await setUp(page);
+      await pastTheQuiet(page);
+      await leaveAt(page, 1500);
+      await page.getByRole('link', { name: 'Stellar Blade Guide' }).click();
+      // Gone, or Back could cancel the home page's render and leave it mounted.
+      await expect(usersHeading(page)).toHaveCount(0);
+
+      const held = await holdRoute(page, '**/api/admin/users');
+      const answer = listedPage(page, 1);
+      await page.goBack();
+      await held.seen;
+      await expect(usersHeading(page)).toBeVisible();
+      await expect(usersTable(page), 'no list kept to show').toHaveCount(0);
+      held.release();
+      await answer;
+      await page.unroute('**/api/admin/users');
+      await expect(usersTable(page)).toBeVisible();
+      await landsAt(page, 1500);
+    });
+  });
+
   test.describe('a search kept in its history entry', () => {
     // The answer to a search for `q` on page `n`.
     const searchedPage = (page: Page, q: string, n: number) => page.waitForResponse(r => {

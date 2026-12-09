@@ -136,12 +136,18 @@ export function useAdminUsers(term: string, page: number) {
     // The last page stays up while the next search or page loads.
     placeholderData: keepPreviousData,
     // Always asked again: roles and statuses change, and nothing invalidates them for
-    // us. Kept for no time, so no account list outlives the page.
+    // us. Kept while the page stays open, so Back and Forward between its pages show the
+    // one seen at once, asked again behind it; forgotten as the page closes (below).
     staleTime: 0,
-    gcTime: 0,
+    gcTime: Infinity,
     // The page says what went wrong at once and offers Try again.
     retry: false,
   })
+
+  // No account list outlives the page.
+  useEffect(() => () => {
+    queryClient.removeQueries({ queryKey: ADMIN_USERS_KEY, type: 'inactive' })
+  }, [queryClient])
 
   // After a failed action, the list asks again: a timeout may still have committed,
   // and a 404 or 403 means the account changed since the list loaded.
