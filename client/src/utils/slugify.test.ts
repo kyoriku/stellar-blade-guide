@@ -39,6 +39,16 @@ describe('slugifyTitle', () => {
   it('strips apostrophes', () => {
     expect(slugifyTitle("Legionnaire 451's Resolution")).toBe('legionnaire-451s-resolution')
   })
+
+  it('turns a curly apostrophe into a hyphen, as any other mark', () => {
+    expect(slugifyTitle('Aaron\u2019s Journal')).toBe('aaron-s-journal')
+    expect(slugifyTitle('Aaron\u2018s Journal')).toBe('aaron-s-journal')
+  })
+
+  it('drops an accented letter, composed or not', () => {
+    expect(slugifyTitle('Cryo Caf\u00e9')).toBe('cryo-caf')
+    expect(slugifyTitle('Cryo Cafe\u0301')).toBe('cryo-cafe')
+  })
 })
 
 describe('buildSlugMap', () => {
@@ -82,6 +92,17 @@ describe('buildSlugMap', () => {
     expect(m.get(1)).toBe('gear-1')
     expect(m.get(2)).toBe('gear-2')
     expect(m.get(3)).toBe('gear-3')
+  })
+
+  it('numbers a built-in name like any other title', () => {
+    const m = buildSlugMap([
+      { id: 1, title: 'Constructor' },
+      { id: 2, title: 'Constructor' },
+      { id: 3, title: 'toString' },
+    ])
+    expect(m.get(1)).toBe('constructor-1')
+    expect(m.get(2)).toBe('constructor-2')
+    expect(m.get(3)).toBe('tostring')
   })
 })
 

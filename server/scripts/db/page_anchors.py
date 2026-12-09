@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.core.navigation import NAV_LEVEL_SLUGS, URL_TYPE
+from app.core.page_paths import served_as_written
 from app.services.search import _build_slug_map, _section_anchor
 
 # JavaScript's \s, which the client's slugs split on. Python's own \s differs: it also takes
@@ -227,6 +228,27 @@ def walkthrough_pages(walkthroughs) -> dict[str, set[str]]:
             ids |= {"objectives", *(f"objective-{i}" for i in range(len(objectives)))}
         pages[f"walkthroughs/{URL_TYPE[mission_type]}/{slug}"] = ids
     return pages
+
+
+def walkthrough_address_problem(walkthrough: dict) -> str | None:
+    """Why no page shows a walkthrough, or None. Its mission_type must be one of the
+    navigation's walkthrough categories (seo.json's walkthroughTypes), which lists it on the
+    index and category pages and gives its address; and its slug one segment of that address
+    the site opens as written (app/core/page_paths.py)."""
+    mission_type, slug = walkthrough.get("mission_type"), walkthrough.get("slug")
+    if not isinstance(mission_type, str) or not mission_type:
+        return "has no mission_type"
+    if mission_type not in URL_TYPE:
+        close = difflib.get_close_matches(mission_type, sorted(URL_TYPE), n=1, cutoff=0.6)
+        return (f"has the mission_type {json.dumps(mission_type)}, which is no walkthrough "
+                f"category in the navigation" + (f" (closest: {close[0]})" if close else ""))
+    if not isinstance(slug, str) or not slug:
+        return "has no slug"
+    if "/" in slug:
+        return f"has the slug {json.dumps(slug)}, which holds a slash; a slug is one segment of the address"
+    address = f"/walkthroughs/{URL_TYPE[mission_type]}/{slug}"
+    why = served_as_written(address)
+    return f"has the address {json.dumps(address)}, which {why}" if why else None
 
 
 @dataclass

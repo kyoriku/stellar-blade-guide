@@ -13,18 +13,20 @@ export function slugifyTitle(title: string): string {
 export function buildSlugMap(
   collectibles: { id: number; title: string }[],
 ): Map<number, string> {
-  const slugCounts: Record<string, number> = {};
+  // Maps, since a plain object already holds a "constructor".
+  const slugCounts = new Map<string, number>();
   for (const c of collectibles) {
     const base = slugifyTitle(c.title);
-    slugCounts[base] = (slugCounts[base] || 0) + 1;
+    slugCounts.set(base, (slugCounts.get(base) ?? 0) + 1);
   }
-  const slugUsed: Record<string, number> = {};
+  const slugUsed = new Map<string, number>();
   const map = new Map<number, string>();
   for (const c of collectibles) {
     const base = slugifyTitle(c.title);
-    if (slugCounts[base] > 1) {
-      slugUsed[base] = (slugUsed[base] || 0) + 1;
-      map.set(c.id, `${base}-${slugUsed[base]}`);
+    if ((slugCounts.get(base) ?? 0) > 1) {
+      const n = (slugUsed.get(base) ?? 0) + 1;
+      slugUsed.set(base, n);
+      map.set(c.id, `${base}-${n}`);
     } else {
       map.set(c.id, base);
     }

@@ -966,7 +966,9 @@ async def query_checks(s):
     return problems
 
 
-# Every item in the order its type page lists it: level, location, then item.
+# Every item in the order its type page lists it: level, location, then item. That is the API's
+# order (app/services/collectibles.py), which the client numbers in typeCardIds
+# (client/src/utils/pageAnchors.ts) and search sorts its slug rows into (k1, k2, k3 in _SEARCH_SQL).
 PAGE_ORDER_SQL = text("""
     SELECT coalesce(ct.category_group, 'collectibles'), ct.slug, c.id, c.title
     FROM collectibles c

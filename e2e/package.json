@@ -5,10 +5,13 @@
   "private": true,
   "scripts": {
     "test": "playwright test",
+    "typecheck": "../client/node_modules/.bin/tsc -p .",
     "install-browsers": "playwright install chromium"
   },
   "devDependencies": {
     "@playwright/test": "^1.62.0",
+    "@types/node": "^24.19.4",
+    "@types/pg": "^8.23.1",
     "ioredis": "^5.11.1",
     "pg": "^8.22.0"
   }

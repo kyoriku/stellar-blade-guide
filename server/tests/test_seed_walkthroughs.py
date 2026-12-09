@@ -102,10 +102,38 @@ def test_check_mode_fails_when_there_are_no_walkthrough_files(tmp_path, monkeypa
 def test_check_mode_passes_a_clean_file(tmp_path, monkeypatch):
     folder = tmp_path / "seed-data" / "walkthroughs" / "main-story"
     folder.mkdir(parents=True)
-    (folder / "1-a.json").write_text('{"id": 1, "title": "A", "content": [{"order": 1, "text": "Go."}]}',
-                                     encoding="utf-8")
+    (folder / "1-a.json").write_text('{"id": 1, "title": "A", "mission_type": "main-story", "slug": "a", '
+                                     '"content": [{"order": 1, "text": "Go."}]}', encoding="utf-8")
     monkeypatch.setattr(seed_walkthroughs, "project_root", tmp_path)
     assert seed_walkthroughs.check_main() == 0
+
+
+def test_check_mode_refuses_a_walkthrough_no_page_can_reach_and_names_it(tmp_path, monkeypatch, capsys):
+    folder = tmp_path / "seed-data" / "walkthroughs" / "side-quests"
+    folder.mkdir(parents=True)
+    (folder / "1-a.json").write_text('{"id": 1, "title": "Lost Ark", "mission_type": "side-quests", "slug": "lost-ark", '
+                                     '"content": [{"order": 1, "text": "Go."}]}', encoding="utf-8")
+    (folder / "2-b.json").write_text('{"id": 2, "title": "Pisces", "mission_type": "side-quest", "slug": "Pisces", '
+                                     '"content": [{"order": 1, "text": "Go."}]}', encoding="utf-8")
+    monkeypatch.setattr(seed_walkthroughs, "project_root", tmp_path)
+    assert seed_walkthroughs.check_main() == 1
+    out = capsys.readouterr().out
+    assert ('✗ Lost Ark has the mission_type "side-quests", which is no walkthrough category in the navigation '
+            '(closest: side-quest), so no page shows it.') in out
+    assert '✗ Pisces has the address "/walkthroughs/side-quests/Pisces", which holds a capital' in out
+
+
+def test_a_plain_seed_warns_about_a_walkthrough_no_page_can_reach_and_still_seeds_it():
+    # --check refuses it (prod_seed.py's first step); a dev seed says so before it opens the
+    # database, and writes it anyway.
+    tree = ast.parse((SCRIPTS / "db" / "seed_walkthroughs.py").read_text(encoding="utf-8"))
+    seed = _function(tree, "seed_walkthroughs")
+    warns, engines = _call_lines(seed, "unreachable"), _call_lines(seed, "seed_engine")
+    assert warns and engines and warns[0] < engines[0]
+    assert not _call_lines(seed, "check_reachable")
+    assert _call_lines(_function(tree, "check_main"), "check_reachable")
+    assert seed_walkthroughs.unreachable([{"title": "A", "mission_type": "fishing", "slug": "a"}]) == []
+    assert seed_walkthroughs.unreachable([{"title": "B", "mission_type": "fishing"}]) == [("B", "has no slug")]
 
 
 def _walkthroughs(tmp_path, monkeypatch, files):

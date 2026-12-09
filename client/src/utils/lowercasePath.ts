@@ -1,5 +1,5 @@
 // Every page path is lowercase, so one with capitals is another spelling of it. The server
-// answers those with a 301 (lowercase_page_path in server/app/seo_head.py); this twin covers what
+// answers those with a 301 (lowercase_page_path in server/app/core/page_paths.py); this twin covers what
 // it never sees: the dev server, and a link inside the app.
 
 // A page path: ASCII letters, digits and hyphens between single slashes.

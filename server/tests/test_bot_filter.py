@@ -38,7 +38,8 @@ from fastapi.responses import JSONResponse
 from httpx import AsyncClient, ASGITransport
 
 from app.config.settings import REQUIRED_IN_PRODUCTION, settings
-from app.middleware.bot_filter import SPA_SAFE_PATH, add_bot_filter_middleware
+from app.core.page_paths import SPA_SAFE_PATH
+from app.middleware.bot_filter import add_bot_filter_middleware
 from app.middleware.security_headers import add_security_headers_middleware
 from app.seo_head import MARKER, register_spa
 

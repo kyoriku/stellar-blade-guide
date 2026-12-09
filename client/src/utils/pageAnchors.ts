@@ -32,7 +32,11 @@ type LocationLike<C> = { location_name: string; collectibles: readonly C[] }
 type LevelLike<C> = { level_name: string; locations: readonly LocationLike<C>[] }
 type TitledCard = { id: number; title: string }
 
-/** A type page's card ids: title slugs, numbered over the whole page as search numbers them. */
+/**
+ * A type page's card ids: title slugs, numbered over the whole page in the API's order
+ * (server/app/services/collectibles.py). Search copies that order in SQL: the slug rows'
+ * sort keys in server/app/services/search.py, and PAGE_ORDER_SQL in server/scripts/search_eval.py.
+ */
 export function typeCardIds(levels: readonly LevelLike<TitledCard>[]): Map<number, string> {
   return buildSlugMap(levels.flatMap(level => level.locations.flatMap(loc => loc.collectibles)))
 }

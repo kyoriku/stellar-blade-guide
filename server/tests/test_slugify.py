@@ -33,6 +33,16 @@ def test_apostrophe_stripped():
     assert _slugify_title("Legionnaire 451's Resolution") == "legionnaire-451s-resolution"
 
 
+def test_curly_apostrophe_becomes_a_hyphen_as_any_other_mark():
+    assert _slugify_title("Aaron\u2019s Journal") == "aaron-s-journal"
+    assert _slugify_title("Aaron\u2018s Journal") == "aaron-s-journal"
+
+
+def test_accented_letter_dropped_composed_or_not():
+    assert _slugify_title("Cryo Caf\u00e9") == "cryo-caf"
+    assert _slugify_title("Cryo Cafe\u0301") == "cryo-cafe"
+
+
 def test_build_slug_map_suffixes_duplicates_in_order():
     m = _build_slug_map([(5, "Body Core"), (9, "Body Core"), (12, "Body Core")])
     assert m == {5: "body-core-1", 9: "body-core-2", 12: "body-core-3"}
@@ -63,6 +73,11 @@ def test_build_slug_map_star_variants_stay_distinct_and_bare():
         2: "ranged-enhancement-gear-2-supply-box",
         3: "ranged-enhancement-gear-3",
     }
+
+
+def test_build_slug_map_numbers_a_built_in_name_like_any_other_title():
+    m = _build_slug_map([(1, "Constructor"), (2, "Constructor"), (3, "toString")])
+    assert m == {1: "constructor-1", 2: "constructor-2", 3: "tostring"}
 
 
 # Walkthrough section ids. Search links straight to a section, so _section_anchor

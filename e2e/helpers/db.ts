@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { Pool } from 'pg';
+import { Client, Pool, type PoolClient } from 'pg';
 import Redis from 'ioredis';
 import { PG_URL, REDIS_HOST, REDIS_PORT } from './guard';
 
@@ -28,8 +28,52 @@ export interface Fixtures {
   baseline: { collectibles: number; walkthroughs: number };
 }
 
-export function makeToken(): string {
-  return `zqx${Date.now().toString(36)}`;
+// A run's token: zqx and the time it started, in base-36 milliseconds. Every fixture row and
+// key a run makes carries it (makeUser names its accounts by it too).
+export function makeToken(startedAt = Date.now()): string {
+  return `zqx${startedAt.toString(36)}`;
+}
+
+const TOKEN = 'zqx[0-9a-z]+';
+
+// When a run started, read from its token; null for one that doesn't read as a time.
+export function tokenStart(token: string): number | null {
+  const ms = parseInt(token.slice(3), 36);
+  return new RegExp(`^${TOKEN}$`).test(token) && Number.isSafeInteger(ms) ? ms : null;
+}
+
+// A run's mark: a Postgres connection named for its token, held from before its fixtures
+// exist until its own cleanup is done. A run killed in between loses it with its process,
+// which is how another run's sweep knows it stopped. Postgres keeps 63 bytes of the name;
+// holdRunMark reads it back, so a name cut short never stands for a run.
+const MARK = 'e2e-run ';
+const MARK_PATTERN = `^e2e-run (${TOKEN})$`;
+// A run without a mark (a tree from before marks) is left alone this long after it started.
+export const UNMARKED_GRACE_MS = 60 * 60 * 1000;
+
+export async function holdRunMark(token: string): Promise<Client> {
+  const name = MARK + token;
+  const client = new Client({ connectionString: PG_URL, application_name: name });
+  await client.connect();
+  const held: string = (await client.query(`SELECT current_setting('application_name') AS name`)).rows[0].name;
+  if (held !== name) {
+    await client.end();
+    throw new Error(`The run mark reads back as "${held}", not "${name}"`);
+  }
+  return client;
+}
+
+// This run's own mark, held by global setup and let go by global teardown (one process).
+let thisRunsMark: Client | null = null;
+
+export async function holdThisRunsMark(token: string): Promise<void> {
+  thisRunsMark = await holdRunMark(token);
+}
+
+export async function releaseThisRunsMark(): Promise<void> {
+  const mark = thisRunsMark;
+  thisRunsMark = null;
+  await mark?.end();
 }
 
 export function pgPool(): Pool {
@@ -59,12 +103,50 @@ async function delSearchKeys(redis: Redis, token: string): Promise<number> {
   return deleted;
 }
 
-async function invalidateContentKeys(redis: Redis, walkthroughSlug: string): Promise<void> {
+// Every key matching a pattern.
+export async function scanKeys(redis: Redis, pattern: string): Promise<string[]> {
+  const keys = new Set<string>();
+  let cursor = '0';
+  do {
+    const [next, found] = await redis.scan(cursor, 'MATCH', pattern, 'COUNT', 500);
+    cursor = next;
+    for (const key of found) keys.add(key);
+  } while (cursor !== '0');
+  return [...keys];
+}
+
+// The cached pages that list fixture rows: Eidos 7's, the walkthrough lists (the e2e-fixture
+// category's included, which would otherwise name an earlier run's walkthrough for 30 days),
+// and a walkthrough's own page.
+async function invalidateContentKeys(redis: Redis, walkthroughSlug?: string): Promise<void> {
   await redis.del(
     'collectibles:level:eidos-7',
     'walkthroughs:all',
-    `walkthrough:e2e-fixture:${walkthroughSlug}`,
+    'walkthroughs:type:e2e-fixture',
+    ...(walkthroughSlug ? [`walkthrough:e2e-fixture:${walkthroughSlug}`] : []),
   );
+}
+
+// An account's refresh tokens and session families. A user deleted by SQL keeps them unless
+// they go first, as Settings' deletion revokes them first.
+async function delRefreshKeys(redis: Redis, userIds: number[]): Promise<number> {
+  let deleted = 0;
+  for (const id of userIds) {
+    const keys = await scanKeys(redis, `refresh:${id}:*`);
+    if (keys.length) deleted += await redis.del(...keys);
+  }
+  return deleted;
+}
+
+// Collectibles and walkthroughs as seeded, leaving out every run's fixture rows, so a run
+// that makes or removes its fixtures meanwhile can't move the count.
+export async function seededCounts(pool: Pool): Promise<{ collectibles: number; walkthroughs: number }> {
+  const row = (await pool.query(
+    `SELECT (SELECT count(*) FROM collectibles WHERE title !~ $1) AS collectibles,
+            (SELECT count(*) FROM walkthroughs WHERE slug !~ $2) AS walkthroughs`,
+    [`^E2E ${TOKEN} collectible$`, `^e2e-${TOKEN}$`],
+  )).rows[0];
+  return { collectibles: Number(row.collectibles), walkthroughs: Number(row.walkthroughs) };
 }
 
 // The fixture's description carries a wikilink, so the structured-data spec can
@@ -88,10 +170,7 @@ export async function createFixtures(token: string): Promise<Fixtures> {
       );
     }
 
-    const baseline = {
-      collectibles: Number((await pool.query('SELECT count(*) FROM collectibles')).rows[0].count),
-      walkthroughs: Number((await pool.query('SELECT count(*) FROM walkthroughs')).rows[0].count),
-    };
+    const baseline = await seededCounts(pool);
 
     // Collectible must live under a level the client's hardcoded constants accept.
     // All inserts use explicit MAX(id)+1: the seed scripts insert explicit ids
@@ -112,6 +191,25 @@ export async function createFixtures(token: string): Promise<Fixtures> {
       levelCreated = true;
     }
 
+    const { locationId, collectibleId, collectibleTitle, walkthroughId, walkthroughSlug, walkthroughTitle,
+      titledSection, untitledSection } = await insertRunRows(pool, levelId, token);
+
+    await invalidateContentKeys(redis, walkthroughSlug);
+
+    const fx: Fixtures = {
+      token, levelCreated, levelId, locationId, collectibleId, collectibleTitle,
+      walkthroughId, walkthroughSlug, walkthroughTitle, titledSection, untitledSection, baseline,
+    };
+    fs.writeFileSync(FIXTURE_FILE, JSON.stringify(fx, null, 2));
+    return fx;
+  } finally {
+    await pool.end();
+    redis.disconnect();
+  }
+}
+
+// A run's rows: its location under the level, the collectible in it, and its walkthrough.
+export async function insertRunRows(pool: Pool, levelId: number, token: string) {
     const loc = await pool.query(
       `INSERT INTO locations (id, level_id, name, display_order)
        VALUES ((SELECT COALESCE(MAX(id), 0) + 1 FROM locations), $1, $2, 999) RETURNING id`,
@@ -148,19 +246,8 @@ export async function createFixtures(token: string): Promise<Fixtures> {
       [walkthroughSlug, walkthroughTitle, JSON.stringify(content)]
     );
     const walkthroughId = wt.rows[0].id;
-
-    await invalidateContentKeys(redis, walkthroughSlug);
-
-    const fx: Fixtures = {
-      token, levelCreated, levelId, locationId, collectibleId, collectibleTitle,
-      walkthroughId, walkthroughSlug, walkthroughTitle, titledSection, untitledSection, baseline,
-    };
-    fs.writeFileSync(FIXTURE_FILE, JSON.stringify(fx, null, 2));
-    return fx;
-  } finally {
-    await pool.end();
-    redis.disconnect();
-  }
+    return { locationId, collectibleId, collectibleTitle, walkthroughId, walkthroughSlug, walkthroughTitle,
+      titledSection, untitledSection };
 }
 
 export function readFixtures(): Fixtures {
@@ -319,14 +406,151 @@ export async function deleteFixtureComments(fx: Fixtures): Promise<void> {
   }
 }
 
+// What a run left: its rows by id, found by the token in their names.
+interface RunRows {
+  users: number[];
+  locations: number[];
+  collectibles: number[];
+  walkthroughs: number[];
+}
+
+// Each run's fixture rows in the database, by token.
+async function fixtureRuns(pool: Pool): Promise<Map<string, RunRows>> {
+  const runs = new Map<string, RunRows>();
+  const add = (token: string, kind: keyof RunRows, id: number) => {
+    if (!runs.has(token)) runs.set(token, { users: [], locations: [], collectibles: [], walkthroughs: [] });
+    runs.get(token)![kind].push(id);
+  };
+  // Each kind: its table, the column naming it, and the name's pattern around the token.
+  const sources: [keyof RunRows, string, string][] = [
+    ['users', 'username', `^e2e_(${TOKEN})_`],
+    ['locations', 'name', `^E2E Fixture (${TOKEN})$`],
+    ['collectibles', 'title', `^E2E (${TOKEN}) collectible$`],
+    ['walkthroughs', 'slug', `^e2e-(${TOKEN})$`],
+  ];
+  for (const [table, column, pattern] of sources) {
+    const rows = await pool.query(`SELECT id, substring(${column} from $1) AS token FROM ${table} WHERE ${column} ~ $1`, [pattern]);
+    for (const r of rows.rows as { id: number; token: string }[]) add(r.token, table, r.id);
+  }
+  return runs;
+}
+
+function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+function minutes(ms: number): string {
+  return plural(Math.round(ms / 60_000), 'minute');
+}
+
+function rowsText(rows: RunRows): string {
+  return [
+    plural(rows.users.length, 'user'), plural(rows.walkthroughs.length, 'walkthrough'),
+    plural(rows.locations.length, 'location'), plural(rows.collectibles.length, 'collectible'),
+  ].join(', ');
+}
+
+// A stopped run's rows, in one transaction, after its accounts' refresh keys. Its comments and
+// their notifications go with its walkthrough; its accounts take their progress and links.
+async function removeRun(pool: Pool, redis: Redis, rows: RunRows): Promise<string> {
+  const sessions = await delRefreshKeys(redis, rows.users);
+  const client: PoolClient = await pool.connect();
+  let comments = 0;
+  try {
+    await client.query('BEGIN');
+    comments = (await client.query(
+      `DELETE FROM comments WHERE content_type = 'walkthrough' AND content_id = ANY($1)`, [rows.walkthroughs],
+    )).rowCount ?? 0;
+    await client.query(`DELETE FROM users WHERE id = ANY($1)`, [rows.users]);
+    await client.query(`DELETE FROM collectibles WHERE id = ANY($1)`, [rows.collectibles]);
+    await client.query(`DELETE FROM locations WHERE id = ANY($1)`, [rows.locations]);
+    await client.query(`DELETE FROM walkthroughs WHERE id = ANY($1)`, [rows.walkthroughs]);
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
+  return `${rowsText(rows)}, ${plural(comments, 'comment')} and ${plural(sessions, 'refresh key')}`;
+}
+
+// Finds what other runs left in the dev database and Redis, and reports each run by its token:
+// one holding its mark is still running and left alone, as is one with no mark in its first
+// hour (a tree from before marks); any other stopped before its teardown, and its rows and
+// keys are removed. `own` is the calling run, never touched. Keys tied to no run (an e2e
+// account's refresh keys whose account is gone) go only while no other run is running.
+export async function sweepFixtures(own: string | null): Promise<string[]> {
+  const pool = pgPool();
+  const redis = redisClient();
+  const report: string[] = [];
+  try {
+    const marked = new Set((await pool.query(
+      `SELECT substring(application_name from $1) AS token FROM pg_stat_activity WHERE application_name ~ $1`,
+      [MARK_PATTERN],
+    )).rows.map((r: { token: string }) => r.token));
+    if (own) marked.delete(own);
+    const running = new Set(marked);
+    let removed = 0;
+    for (const [token, rows] of await fixtureRuns(pool)) {
+      if (token === own) continue;
+      const start = tokenStart(token);
+      const age = start === null ? null : Date.now() - start;
+      if (marked.has(token)) {
+        report.push(`left run ${token} alone: it holds its mark, so it is still running (${rowsText(rows)})`);
+      } else if (age === null || age < UNMARKED_GRACE_MS) {
+        running.add(token);
+        report.push(`left run ${token} alone: it has no mark and started ${age === null ? 'at an unknown time' : `${minutes(age)} ago`}, ` +
+          `so it may still be running (${rowsText(rows)})`);
+      } else {
+        report.push(`removed run ${token}, which stopped before its teardown (started ${minutes(age)} ago): ${await removeRun(pool, redis, rows)}`);
+        removed += 1;
+      }
+    }
+
+    // Cached searches and walkthrough pages hold their run's token: those of no run still going.
+    const keep = [...running, ...(own ? [own] : [])];
+    const keys = (await scanKeys(redis, 'search:*zqx*')).concat(
+      await scanKeys(redis, 'walkthrough:e2e-fixture:*'), await scanKeys(redis, 'walkthrough:miss:e2e-fixture:*'));
+    const stale = keys.filter(key => !keep.some(token => key.includes(token)));
+    if (stale.length) report.push(`deleted ${plural(await redis.del(...stale), 'cached search or walkthrough key')} of runs no longer going`);
+    if (removed) await invalidateContentKeys(redis);
+
+    // Refresh keys of accounts gone: none belongs to a run still going, but they name no run.
+    const refresh = await scanKeys(redis, 'refresh:*');
+    const ids = [...new Set(refresh.map(key => Number(key.split(':')[1])).filter(Number.isSafeInteger))];
+    const live = new Set((await pool.query(`SELECT id FROM users WHERE id = ANY($1)`, [ids])).rows.map((r: { id: number }) => r.id));
+    const orphans = refresh.filter(key => !live.has(Number(key.split(':')[1])));
+    if (orphans.length && running.size) {
+      report.push(`left ${plural(orphans.length, 'refresh key')} of deleted accounts, since another run is going`);
+    } else if (orphans.length) {
+      report.push(`deleted ${plural(await redis.del(...orphans), 'refresh key')} of deleted accounts`);
+    }
+    // A comment on a walkthrough that is gone can't be told from a real one: named, never removed.
+    const lost = Number((await pool.query(
+      `SELECT count(*) FROM comments c WHERE content_type = 'walkthrough'
+         AND NOT EXISTS (SELECT 1 FROM walkthroughs w WHERE w.id = c.content_id)`,
+    )).rows[0].count);
+    if (lost) report.push(`found ${plural(lost, 'comment')} on walkthroughs that no longer exist; left as they are`);
+    return report;
+  } finally {
+    await pool.end();
+    redis.disconnect();
+  }
+}
+
 export async function teardownFixtures(fx: Fixtures): Promise<string[]> {
   const pool = pgPool();
   const redis = redisClient();
   const report: string[] = [];
   try {
-    // Leftover users (afterEach normally deletes them via the API); cascades user_progress.
-    const users = await pool.query(`DELETE FROM users WHERE username LIKE $1`, [`e2e_${fx.token}%`]);
-    if (users.rowCount) report.push(`deleted ${users.rowCount} leftover fixture user(s) via SQL`);
+    // Leftover users (afterEach normally deletes them via the API), their refresh keys first;
+    // the delete cascades user_progress.
+    const leftover = (await pool.query(`SELECT id FROM users WHERE username LIKE $1`, [`e2e\\_${fx.token}\\_%`])).rows
+      .map((r: { id: number }) => r.id);
+    const sessions = await delRefreshKeys(redis, leftover);
+    const users = await pool.query(`DELETE FROM users WHERE id = ANY($1)`, [leftover]);
+    if (users.rowCount) report.push(`deleted ${users.rowCount} leftover fixture user(s) via SQL, and ${sessions} refresh key(s)`);
 
     const comments = await pool.query(
       `DELETE FROM comments WHERE content_type = 'walkthrough' AND content_id = $1`, [fx.walkthroughId]
@@ -355,10 +579,7 @@ export async function teardownFixtures(fx: Fixtures): Promise<string[]> {
     if (Number(residue.rows[0].n) !== 0) {
       throw new Error(`Fixture residue remains after teardown: ${residue.rows[0].n} row(s)`);
     }
-    const after = {
-      collectibles: Number((await pool.query('SELECT count(*) FROM collectibles')).rows[0].count),
-      walkthroughs: Number((await pool.query('SELECT count(*) FROM walkthroughs')).rows[0].count),
-    };
+    const after = await seededCounts(pool);
     if (after.collectibles !== fx.baseline.collectibles || after.walkthroughs !== fx.baseline.walkthroughs) {
       throw new Error(
         `Seeded content count drifted: collectibles ${fx.baseline.collectibles}→${after.collectibles}, ` +
@@ -366,6 +587,8 @@ export async function teardownFixtures(fx: Fixtures): Promise<string[]> {
       );
     }
     report.push('residue check clean: 0 fixture rows remain, seeded counts unchanged');
+    // Then every other run's: a run stopped before its teardown is removed, a running one named.
+    report.push(...await sweepFixtures(fx.token));
     return report;
   } finally {
     await pool.end();

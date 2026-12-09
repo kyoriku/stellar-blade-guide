@@ -22,6 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 import app.seo_head as seo_head
+from app.core import page_paths
 from app.core.cache import get_cache, set_cache
 from app.middleware.bot_filter import add_bot_filter_middleware
 from app.middleware.security_headers import add_security_headers_middleware
@@ -425,9 +426,9 @@ CLIENT_RULE = Path(__file__).resolve().parents[2] / 'client' / 'src' / 'utils' /
 def test_the_client_mirrors_the_page_path_rule():
     # A missing file or a changed line fails here; nothing is skipped.
     lines = CLIENT_RULE.read_text(encoding='utf-8').splitlines()
-    assert 'const PAGE_PATH = /^' + seo_head._PAGE_PATH.pattern.replace('/', '\\/') + '$/' in lines
+    assert 'const PAGE_PATH = /^' + page_paths.PAGE_PATH.pattern.replace('/', '\\/') + '$/' in lines
     assert "    path = decodeURIComponent(pathname).replace(/\\/+$/, '')" in lines
-    assert f"  if (!PAGE_PATH.test(path) || !/{seo_head._CAPITAL.pattern}/.test(path)) return null" in lines
+    assert f"  if (!PAGE_PATH.test(path) || !/{page_paths.CAPITAL.pattern}/.test(path)) return null" in lines
     assert "  return lower === '/api' || lower.startsWith('/api/') ? null : lower" in lines
 
 

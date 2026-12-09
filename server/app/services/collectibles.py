@@ -124,7 +124,13 @@ async def _resolve_type(type_name: str, category: str, db: AsyncSession) -> Coll
 
 
 def _group_by_level(collectibles, type_id: int = 0) -> list:
-    """Group collectibles into a level > location > collectibles hierarchy."""
+    """Group collectibles into a level > location > collectibles hierarchy.
+
+    This is a type page's order: levels and locations by display_order here, items by
+    _get_items_by_type's order_by. A repeated title's anchors are numbered in it
+    (#beta-core-9), by typeCardIds in client/src/utils/pageAnchors.ts, and search copies it
+    in SQL: the slug rows' sort keys in app/services/search.py, and PAGE_ORDER_SQL in
+    scripts/search_eval.py. A change here moves those numbers, and the links that use them."""
     levels_dict = {}
 
     for c in collectibles:
