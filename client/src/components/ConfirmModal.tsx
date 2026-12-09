@@ -18,7 +18,8 @@ interface ConfirmModalProps {
   onForcedClose: () => void
   // Runs once the dialog has closed and left the top layer, whatever closed it, so
   // focus can move. Where it goes depends on the outcome, which only the caller knows.
-  // `ring`: Cancel or ✕ closed it by a key or a screen reader, so focus goes back with the ring.
+  // `ring`: Cancel, ✕ or the confirm closed it by a key or a screen reader, so focus goes back
+  // with the ring.
   onClosed: (ring: boolean) => void
   // The dialog element, for a caller that reads whether it still shows when its action settles.
   dialogRef?: RefObject<HTMLDialogElement | null>
@@ -61,7 +62,8 @@ export default function ConfirmModal({
   const inputRef = useRef<HTMLInputElement>(null)
   const confirmRef = useRef<HTMLButtonElement>(null)
   const pressedOutside = useRef(false)
-  // Whether Cancel or ✕ was pressed by a key or a screen reader, for onClosed.
+  // Whether Cancel, ✕ or the confirm that closed it was pressed by a key or a screen reader, for
+  // onClosed. A close the browser forces leaves the ring to the browser.
   const ringOnClose = useRef(false)
   const [typed, setTyped] = useState('')
   // The close below calls the latest onClosed, not the one it was opened with.
@@ -133,6 +135,7 @@ export default function ConfirmModal({
         // StrictMode's replayed mount closes and reopens the dialog; the close
         // event from the first close arrives after it is open again.
         if (ref.current?.open) return
+        ringOnClose.current = false
         onForcedClose()
       }}
       onPointerDown={e => { pressedOutside.current = outside(e) }}
@@ -170,6 +173,7 @@ export default function ConfirmModal({
               if (!canConfirm) return
               // Keeps focus in the dialog and closes a phone keyboard, so the result shows.
               confirmRef.current?.focus()
+              ringOnClose.current = true
               onConfirm()
             }}
           >
@@ -218,7 +222,11 @@ export default function ConfirmModal({
           <button
             ref={confirmRef}
             type="button"
-            onClick={() => { if (canConfirm) onConfirm() }}
+            onClick={e => {
+              if (!canConfirm) return
+              ringOnClose.current = !pressedByPointer(e)
+              onConfirm()
+            }}
             // Busy rather than disabled while it runs, so it keeps focus and does not dim.
             aria-busy={isLoading}
             // Typed mode only: dimmed, and refused, until the text matches.

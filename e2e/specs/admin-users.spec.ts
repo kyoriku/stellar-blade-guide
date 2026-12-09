@@ -10,6 +10,7 @@ import { answerHoldingRenders, answerOnBack, dialogFramesWith, holdNext, isHeld,
 import { expectBusyNow, expectBusyPattern, idleBox } from '../helpers/busy';
 import { EDGE } from '../helpers/edge';
 import { pressHistoryButton } from '../helpers/history';
+import { ACTIVATIONS, ringOn } from '../helpers/activation';
 import { landsAt, tabStartsHere } from '../helpers/scroll';
 import { ADMIN_COPY } from '../../client/src/constants/adminCopy';
 import { CHALLENGE_MESSAGE } from '../../client/src/constants/errorCopy';
@@ -1669,6 +1670,63 @@ test.describe('focus after a dialog that Back closes', () => {
     await page.waitForTimeout(200);
     await expect(usersHeading(page), 'the heading, out of sight, never takes focus').not.toBeFocused();
     expect(await focusOnPage(page), 'focus on the page').toBe(true);
+  });
+});
+
+test.describe('the ring after a dialog closes', () => {
+  // Browsers count a screen reader's press as a mouse's, so the row's button used to come back
+  // with no ring. Each dialog is opened by real clicks, after which the browser shows none itself.
+  const deactivateDialog = (page: Page) => page.getByRole('alertdialog', { name: ADMIN_COPY.deactivateTitle, exact: true });
+  const deleteDialog = (page: Page) => page.getByRole('alertdialog', { name: ADMIN_COPY.deleteTitle, exact: true });
+  async function open(page: Page, target: Account, item: string) {
+    await actionsButton(page, target).click();
+    await menuItem(page, target, item).click();
+  }
+
+  for (const [engine, activate] of Object.entries(ACTIVATIONS)) {
+    test(`a screen reader's press on Cancel, Close or Deactivate, as ${engine} sends it, gives focus back to the row's button with the ring`, async ({ page }) => {
+      const target = await register(page, `ring${engine.slice(0, 2).toLowerCase()}`);
+      await registerAdmin(page);
+      await gotoAdmin(page);
+      const trigger = actionsButton(page, target);
+      for (const [item, dialog] of [[ADMIN_COPY.deactivate, deactivateDialog], [ADMIN_COPY.delete, deleteDialog]] as const) {
+        for (const name of ['Cancel', 'Close']) {
+          await open(page, target, item);
+          await expect(dialog(page)).toBeVisible();
+          await dialog(page).getByRole('button', { name, exact: true }).evaluate(activate);
+          await expect(dialog(page), `${item}: ${name}`).toHaveCount(0);
+          await expect(trigger, `${item}: ${name}`).toBeFocused();
+          expect(await ringOn(trigger), `the ring shows after ${item}'s ${name}`).toBe(true);
+        }
+      }
+
+      await open(page, target, ADMIN_COPY.deactivate);
+      await deactivateDialog(page).getByRole('button', { name: ADMIN_COPY.deactivate, exact: true }).evaluate(activate);
+      await expect(deactivateDialog(page)).toHaveCount(0);
+      await expect(cellsOf(page, target).nth(1)).toHaveText(ADMIN_COPY.statusDeactivated);
+      await expect(trigger).toBeFocused();
+      expect(await ringOn(trigger), 'the ring shows once the deactivation lands').toBe(true);
+    });
+  }
+
+  test("real clicks on Cancel, Close and Deactivate give focus back to the row's button with no ring", async ({ page }) => {
+    const target = await register(page, 'ringclick');
+    await registerAdmin(page);
+    await gotoAdmin(page);
+    const trigger = actionsButton(page, target);
+    for (const name of ['Cancel', 'Close']) {
+      await open(page, target, ADMIN_COPY.deactivate);
+      await deactivateDialog(page).getByRole('button', { name, exact: true }).click();
+      await expect(deactivateDialog(page), name).toHaveCount(0);
+      await expect(trigger, name).toBeFocused();
+      expect(await ringOn(trigger), `no ring after ${name}`).toBe(false);
+    }
+    await open(page, target, ADMIN_COPY.deactivate);
+    await deactivateDialog(page).getByRole('button', { name: ADMIN_COPY.deactivate, exact: true }).click();
+    await expect(deactivateDialog(page)).toHaveCount(0);
+    await expect(cellsOf(page, target).nth(1)).toHaveText(ADMIN_COPY.statusDeactivated);
+    await expect(trigger).toBeFocused();
+    expect(await ringOn(trigger), 'no ring after Deactivate').toBe(false);
   });
 });
 
