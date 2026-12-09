@@ -60,29 +60,33 @@ describe('rolePill', () => {
 })
 
 describe('replaceRow and removeRow', () => {
-  const list = [row(3), row(2), row(1)]
+  const page = { users: [row(3), row(2), row(1)], total: 7, page: 2, page_size: 3 }
 
-  it('replaces a row in place and keeps the others and the order', () => {
+  it('replaces a row in place and keeps the others, the order and the counts', () => {
     const changed = row(2, { role: 'moderator' })
-    const next = replaceRow(list, changed)!
-    expect(next.map(r => r.id)).toEqual([3, 2, 1])
-    expect(next[1]).toBe(changed)
-    expect(next[0]).toBe(list[0])
-    expect(next[2]).toBe(list[2])
-    expect(list[1].role).toBe('user')
+    const next = replaceRow(page, changed)!
+    expect(next.users.map(r => r.id)).toEqual([3, 2, 1])
+    expect(next.users[1]).toBe(changed)
+    expect(next.users[0]).toBe(page.users[0])
+    expect(next.users[2]).toBe(page.users[2])
+    expect([next.total, next.page, next.page_size]).toEqual([7, 2, 3])
+    expect(page.users[1].role).toBe('user')
   })
 
-  it("leaves a list that doesn't hold the row as it was, same array", () => {
-    expect(replaceRow(list, row(9))).toBe(list)
-    expect(removeRow(list, 9)).toBe(list)
+  it("leaves a page that doesn't hold the row as it was, same object", () => {
+    expect(replaceRow(page, row(9))).toBe(page)
+    expect(removeRow(page, 9)).toBe(page)
   })
 
-  it('removes a row and keeps the order', () => {
-    expect(removeRow(list, 2)!.map(r => r.id)).toEqual([3, 1])
-    expect(list).toHaveLength(3)
+  it('removes a row, keeps the order and counts one fewer in all', () => {
+    const next = removeRow(page, 2)!
+    expect(next.users.map(r => r.id)).toEqual([3, 1])
+    expect([next.total, next.page, next.page_size]).toEqual([6, 2, 3])
+    expect(page.users).toHaveLength(3)
+    expect(page.total).toBe(7)
   })
 
-  it('passes no list through', () => {
+  it('passes no page through', () => {
     expect(replaceRow(undefined, row(1))).toBeUndefined()
     expect(removeRow(undefined, 1)).toBeUndefined()
   })

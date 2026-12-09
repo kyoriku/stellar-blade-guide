@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Search, Users, UserX, X } from 'lucide-react'
+import { useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'react'
+import type { MouseEvent } from 'react'
+import { Link, NavigationType, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
+import { ChevronLeft, ChevronRight, Search, Users, UserX, X } from 'lucide-react'
 import SEO from '../components/SEO'
 import ConfirmModal from '../components/ConfirmModal'
 import BusyLabel from '../components/BusyLabel'
@@ -7,14 +9,17 @@ import AdminUserRow from '../components/admin/AdminUserRow'
 import { useAuth } from '../hooks/useAuth'
 import { useAdminUsers } from '../hooks/useAdminUsers'
 import type { AdminUser } from '../hooks/useAdminUsers'
-import { usePageReady } from '../hooks/useScrollMemory'
+import { noteJump, usePageReady } from '../hooks/useScrollMemory'
 import { useToast } from '../context/ToastContext'
 import { ApiError } from '../services/api'
 import { ADMIN_COPY } from '../constants/adminCopy'
 import seo from '../constants/seo.json'
 import { adminErrorMessage, listStatus } from '../utils/adminUsers'
 import type { RowAction } from '../utils/adminUsers'
-import { focusLeftNowhere } from '../utils/focus'
+import { adminSearchFor, parseAdminPage, readAdminSearch, rememberAdminSearch } from '../utils/adminView'
+import { replaceRoute } from '../utils/historyEntry'
+import { setTo } from '../utils/setTo'
+import { focusBelowNavbar, focusLeftNowhere, giveUpFocus, showsBelowNavbar, startTabHere } from '../utils/focus'
 import { showIfDialogClosed } from '../utils/unseenResult'
 
 type DialogKind = 'delete' | 'deactivate'
@@ -55,16 +60,124 @@ function withoutItem<T>(set: ReadonlySet<T>, item: T): ReadonlySet<T> {
 const triggerFor = (id: number) => document.querySelector<HTMLElement>(`[data-admin-actions="${id}"]`)
 const rowFor = (id: number) => document.querySelector<HTMLElement>(`[data-admin-row="${id}"]`)
 
+const SEARCH_DEBOUNCE_MS = 300
+
+// The entry's own state (React Router's usr), which the page's rewrites of its address keep.
+function entryState(): unknown {
+  const state: unknown = window.history.state
+  return state !== null && typeof state === 'object' && 'usr' in state ? state.usr : undefined
+}
+
+// Previous and Next: a 28px tap area, with a radius of its own, so the ring and the hover
+// background share it. On the first and last page each is greyed text, out of reach.
+const PAGER_LINK = 'inline-flex items-center gap-1 h-7 px-2 -mx-2 rounded text-cyan-400 hover:text-cyan-300 hover:bg-gray-800/60 transition-colors'
+const PAGER_OFF = 'inline-flex items-center gap-1 h-7 px-2 -mx-2 text-gray-600 forced-colors:text-[GrayText]'
+
 // /admin, for admins only (ProtectedRoute's adminOnly; the server checks every
-// request). Every account, newest first, searchable; addresses stay masked until
-// revealed one at a time, and a revealed one stays until Hide, leaving the page or
-// signing out, since it lives only in this component's state.
+// request). Every account, newest first, a page at a time, searchable; addresses stay
+// masked until revealed one at a time, and a revealed one stays until Hide, leaving the
+// page or signing out, since it lives only in this component's state.
 export default function AdminPage() {
   const { user: me } = useAuth()
   const { showToast } = useToast()
-  const [search, setSearch] = useState('')
-  const { list, term, searching, setRole, setActive, deleteUser, revealEmail } = useAdminUsers(search)
-  usePageReady(list.data !== undefined)
+  const location = useLocation()
+  const navigationType = useNavigationType()
+  const navigate = useNavigate()
+  // The page the address names.
+  const requested = parseAdminPage(location.search)
+  // The search box, and the search the list answers: the box 300 ms after the last keystroke,
+  // trimmed, so "kyo" and "kyo " are one search. Both start from the one the entry kept.
+  const [search, setSearch] = useReducer(setTo<string>, location, l => readAdminSearch(l.state, l.pathname))
+  const [term, setTerm] = useReducer(setTo<string>, location, l => readAdminSearch(l.state, l.pathname))
+  // Back and Forward bring back the search their entry kept; any other navigation keeps the one
+  // shown, which the entry then keeps. In render, so the list asks for the right search at once.
+  const [navFor, setNavFor] = useState(location)
+  if (location !== navFor) {
+    setNavFor(location)
+    if (navigationType === NavigationType.Pop) {
+      const kept = readAdminSearch(location.state, location.pathname)
+      if (kept !== term) {
+        setTerm(kept)
+        setSearch(kept)
+      }
+    }
+  }
+  // The address a search settled at, which shows that search's first page until the address
+  // follows it there.
+  const [searchedAt, setSearchedAt] = useState<typeof location | null>(null)
+  const listPage = searchedAt === location ? 1 : requested
+  const { list, setRole, setActive, deleteUser, revealEmail } = useAdminUsers(term, listPage)
+  // What shows answers the search and the page asked for, not ones before them.
+  const fresh = list.data !== undefined && !list.isPlaceholderData
+  usePageReady(fresh)
+
+  // The page's own rewrites of its address keep the entry's state, and a refused one leaves
+  // the address as it was.
+  const here = useRef(location)
+  useLayoutEffect(() => { here.current = location })
+  const rewriteAddress = useCallback((query: string) => {
+    const { pathname, hash } = here.current
+    replaceRoute(navigate, { pathname, search: query, hash }, { state: entryState() }, 'stay')
+  }, [navigate])
+
+  // The entry keeps the search shown, once per settled search and in each entry the page moves
+  // to. The router's copy of the entry's state goes stale here: never pass location.state on.
+  useEffect(() => {
+    rememberAdminSearch(window.history, location, window.location.pathname, term)
+  }, [location, term])
+
+  // A search that settles starts on its first page, and so does clearing one.
+  useEffect(() => {
+    const id = setTimeout(() => {
+      const next = search.trim()
+      if (next === term) return
+      setTerm(next)
+      setSearchedAt(here.current)
+    }, SEARCH_DEBOUNCE_MS)
+    return () => clearTimeout(id)
+  }, [search, term])
+
+  // The address names the page shown: the first with no query, and the last for one past it.
+  const shownPage = fresh && list.data ? list.data.page : null
+  useEffect(() => {
+    if (shownPage === null) return
+    const query = adminSearchFor(shownPage)
+    if (location.search !== query) rewriteAddress(query)
+  }, [shownPage, location.search, rewriteAddress])
+
+  // Another page of the list, by Previous or Next, opens at its top, as another page of the
+  // site does; Back and Forward leave the place to the browser and the scroll memory, and a
+  // replace keeps it.
+  const pageBefore = useRef(requested)
+  useLayoutEffect(() => {
+    const before = pageBefore.current
+    pageBefore.current = requested
+    if (before === requested || navigationType !== NavigationType.Push) return
+    window.scrollTo(0, 0)
+    noteJump()
+  }, [location, requested, navigationType])
+
+  // Pressed Previous or Next gives the Users heading focus once that page shows, unless the
+  // reader moved focus on meanwhile: the link pressed may have gone with the page before.
+  const pagerRef = useRef<HTMLElement>(null)
+  const pagerTarget = useRef<number | null>(null)
+  const followPager = (e: MouseEvent, page: number) => {
+    if (e.button !== 0 || e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || e.defaultPrevented) return
+    pagerTarget.current = page
+  }
+  useLayoutEffect(() => {
+    const target = pagerTarget.current
+    if (target === null) return
+    if (navigationType === NavigationType.Pop || requested !== target) {
+      pagerTarget.current = null
+      return
+    }
+    if (!fresh) return
+    pagerTarget.current = null
+    if (focusLeftNowhere() || pagerRef.current?.contains(document.activeElement)) {
+      headingRef.current?.focus({ preventScroll: true })
+    }
+  }, [fresh, location, navigationType, requested])
 
   const [revealed, setRevealed] = useState<ReadonlyMap<number, string>>(() => new Map())
   const [revealing, setRevealing] = useState<ReadonlySet<number>>(() => new Set())
@@ -83,6 +196,27 @@ export default function AdminPage() {
     announcedAddressOf.current = addressOf
     setAnnouncementText(text)
   }, [])
+  const liveRef = useRef<HTMLSpanElement>(null)
+  // Results the page hasn't shown for two frames yet; its unmount shows them as toasts.
+  const unseenResults = useRef<{ text: string; rendered: boolean }[]>([])
+  // A change's result: read out on the page, or a toast once the page has gone, Back having
+  // left it while the change was out or before the result rendered.
+  const announceResult = useCallback((text: string) => {
+    if (!liveRef.current) {
+      showToast(text, { variant: 'info' })
+      return
+    }
+    unseenResults.current.push({ text, rendered: false })
+    setAnnouncement(text)
+  }, [setAnnouncement, showToast])
+  useLayoutEffect(() => {
+    const now = unseenResults.current.filter(r => !r.rendered)
+    if (!now.length) return
+    for (const r of now) r.rendered = true
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      unseenResults.current = unseenResults.current.filter(r => !now.includes(r))
+    }))
+  })
   // The load error a retry is answering. TanStack puts a failed query with no data
   // back to pending the moment it refetches, which would take the error box away,
   // and the focused Try again with it; the box stays until the retry lands instead.
@@ -102,9 +236,12 @@ export default function AdminPage() {
   // just before, whose toast waited for the close, shows it now.
   useEffect(() => () => {
     openDialogRef.current = null
-    const pending = afterClose.current?.toast
+    const pending = afterClose.current
     afterClose.current = null
-    if (pending) showToast(pending, { variant: 'info' })
+    if (pending?.toast) showToast(pending.toast, { variant: 'info' })
+    if (pending?.announce) showToast(pending.announce, { variant: 'info' })
+    for (const { text } of unseenResults.current) showToast(text, { variant: 'info' })
+    unseenResults.current = []
   }, [showToast])
   // The open dialog itself, read when an action fails. The browser closes it at once, a task or a
   // frame before its close event clears openDialogRef.
@@ -113,6 +250,9 @@ export default function AdminPage() {
   const lastDialogRef = useRef<DialogState | null>(null)
   // The account that dialog deleted, if it did.
   const deletedId = useRef<number | null>(null)
+  // Whether the browser closed that dialog (Back, Forward, a typed fragment, its close watcher):
+  // the entry Back lands on can leave the row's button, or the heading, out of sight.
+  const closedByBrowser = useRef(false)
   const afterClose = useRef<AfterClose | null>(null)
 
   const headingId = useId()
@@ -126,9 +266,17 @@ export default function AdminPage() {
 
   // After a delete, focus goes to the Users heading, but only when the delete left it
   // nowhere, or in the row it takes away: anyone who moved on meanwhile keeps their
-  // place. preventScroll: the heading can be a long way up the list.
+  // place. preventScroll: the heading can be a long way up the list. After a dialog the
+  // browser closed, it takes focus only while it shows: out of sight, focus stays on the
+  // page and the next Tab starts where the reader is.
   const focusHeadingIfLost = useCallback((id: number) => {
-    if (focusLeftNowhere(rowFor(id))) headingRef.current?.focus({ preventScroll: true })
+    const heading = headingRef.current
+    if (!heading || !focusLeftNowhere(rowFor(id))) return
+    if (!closedByBrowser.current || showsBelowNavbar(heading)) heading.focus({ preventScroll: true })
+    else {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      startTabHere()
+    }
   }, [])
 
   const onReveal = useCallback((id: number) => {
@@ -170,10 +318,10 @@ export default function AdminPage() {
     try {
       if (action === 'reactivate') {
         const row = await setActive(target.id, true)
-        setAnnouncement(ADMIN_COPY.activeAgain(row.username))
+        announceResult(ADMIN_COPY.activeAgain(row.username))
       } else {
         const row = await setRole(target.id, action === 'promote' ? 'moderator' : 'user')
-        setAnnouncement(row.role === 'moderator' ? ADMIN_COPY.nowModerator(row.username) : ADMIN_COPY.noLongerModerator(row.username))
+        announceResult(row.role === 'moderator' ? ADMIN_COPY.nowModerator(row.username) : ADMIN_COPY.noLongerModerator(row.username))
       }
     } catch (err) {
       setAnnouncement('')
@@ -181,7 +329,7 @@ export default function AdminPage() {
     } finally {
       markBusy(target.id, false)
     }
-  }, [markBusy, setActive, setAnnouncement, setRole, showToast])
+  }, [announceResult, markBusy, setActive, setAnnouncement, setRole, showToast])
 
   const openDialog = useCallback((kind: DialogKind, target: AdminUser) => {
     if (busyIds.current.has(target.id)) return
@@ -189,6 +337,7 @@ export default function AdminPage() {
     openDialogRef.current = next
     lastDialogRef.current = next
     deletedId.current = null
+    closedByBrowser.current = false
     afterClose.current = null
     setDialogError(null)
     setDialog(next)
@@ -208,6 +357,7 @@ export default function AdminPage() {
   // The browser closed the dialog on its own: its action, if one is out, carries on,
   // the row's button shows it, and the live region reads it out.
   const onForcedClose = useCallback(() => {
+    closedByBrowser.current = true
     const open = openDialogRef.current
     closeDialog()
     if (open && busyIds.current.has(open.user.id)) {
@@ -243,7 +393,7 @@ export default function AdminPage() {
           afterClose.current = { announce }
           closeDialog()
         } else {
-          setAnnouncement(announce)
+          announceResult(announce)
         }
       }
     } catch (err) {
@@ -260,16 +410,22 @@ export default function AdminPage() {
     } finally {
       markBusy(target.id, false)
     }
-  }, [closeDialog, deleteUser, focusHeadingIfLost, markBusy, onHide, setActive, setAnnouncement, showToast])
+  }, [announceResult, closeDialog, deleteUser, focusHeadingIfLost, markBusy, onHide, setActive, setAnnouncement, showToast])
 
   // Focus follows the outcome: the Users heading after a delete, otherwise the "…"
-  // button that opened the dialog, or the heading if that row has gone meanwhile.
-  const onDialogClosed = useCallback(() => {
+  // button that opened the dialog, or the heading if that row has gone meanwhile. Back,
+  // Forward or a typed fragment can leave the button off screen or behind the navbar, where
+  // it would take the reader's next Space: focus stays on the page then, even where the
+  // dialog's close gave it, and the next Tab starts where the reader is. Partly behind the
+  // bar, it comes out from under it first. ring: Cancel, ✕ or the confirm was pressed by a key
+  // or a screen reader, which browsers count as a mouse's press.
+  const onDialogClosed = useCallback((ring: boolean) => {
     const last = lastDialogRef.current
     if (!last) return
     const trigger = triggerFor(last.user.id)
     if (deletedId.current === last.user.id || !trigger) focusHeadingIfLost(last.user.id)
-    else trigger.focus()
+    else if (showsBelowNavbar(trigger)) focusBelowNavbar(trigger, ring ? { focusVisible: true } : undefined)
+    else if (focusLeftNowhere(trigger)) giveUpFocus(trigger)
   }, [focusHeadingIfLost])
 
   useEffect(() => {
@@ -277,8 +433,8 @@ export default function AdminPage() {
     const { toast, announce } = afterClose.current
     afterClose.current = null
     if (toast) showToast(toast, { variant: 'info' })
-    if (announce) setAnnouncement(announce)
-  }, [dialog, setAnnouncement, showToast])
+    if (announce) announceResult(announce)
+  }, [announceResult, dialog, showToast])
 
   // Try again: the button shows the retry, and keeps focus, and the live region reads
   // "Loading accounts…". A retry that fails with the same words leaves the alert
@@ -312,9 +468,16 @@ export default function AdminPage() {
     if (focusLeftNowhere(tryAgainRef.current)) headingRef.current?.focus({ preventScroll: true })
   }
 
-  const users = list.data
+  const data = list.data
+  const users = data?.users
   const loadError = list.isError ? list.error : retryingAfter
-  const status = listStatus({ loaded: users !== undefined, searching, term, count: users?.length ?? 0 })
+  // Over the list for another search, the status says searching; over another page of
+  // this one, loading.
+  const searching = search.trim() !== term || (list.isPlaceholderData && data?.term !== term)
+  const loaded = data !== undefined && !(list.isPlaceholderData && data.term === term)
+  const status = listStatus({ loaded, searching, term, count: data?.total ?? 0 })
+  const pageCount = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1
+  const pagerPage = Math.min(shownPage ?? listPage, pageCount)
   const [confirmBefore, confirmAfter] = ADMIN_COPY.deleteConfirmAround
 
   return (
@@ -419,13 +582,52 @@ export default function AdminPage() {
                   ))}
                 </div>
               )}
+
+              {pageCount > 1 && (
+                <nav ref={pagerRef} aria-label={ADMIN_COPY.pages} className="mt-4 flex items-center justify-between gap-3 text-sm">
+                  {pagerPage > 1 ? (
+                    <Link
+                      to={{ pathname: location.pathname, search: adminSearchFor(pagerPage - 1) }}
+                      onClick={e => followPager(e, pagerPage - 1)}
+                      className={PAGER_LINK}
+                    >
+                      <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                      {ADMIN_COPY.previous}
+                    </Link>
+                  ) : (
+                    // Not a link on the first page, so nothing reads it out or tabs to it.
+                    <span aria-hidden="true" className={PAGER_OFF}>
+                      <ChevronLeft className="w-4 h-4" />
+                      {ADMIN_COPY.previous}
+                    </span>
+                  )}
+                  <span className="text-gray-400">
+                    {ADMIN_COPY.pageOf(pagerPage.toLocaleString(), pageCount.toLocaleString())}
+                  </span>
+                  {pagerPage < pageCount ? (
+                    <Link
+                      to={{ pathname: location.pathname, search: adminSearchFor(pagerPage + 1) }}
+                      onClick={e => followPager(e, pagerPage + 1)}
+                      className={PAGER_LINK}
+                    >
+                      {ADMIN_COPY.next}
+                      <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                    </Link>
+                  ) : (
+                    <span aria-hidden="true" className={PAGER_OFF}>
+                      {ADMIN_COPY.next}
+                      <ChevronRight className="w-4 h-4" />
+                    </span>
+                  )}
+                </nav>
+              )}
             </>
           )}
         </section>
       </div>
 
       {/* Outside the dialog, so it is live again the moment the dialog closes. */}
-      <span className="sr-only" aria-live="polite">{announcement}</span>
+      <span ref={liveRef} className="sr-only" aria-live="polite">{announcement}</span>
 
       {dialog && (dialog.kind === 'delete' ? (
         <ConfirmModal

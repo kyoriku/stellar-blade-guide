@@ -1,5 +1,5 @@
-"""The admin dashboard's API: every account, masked emails revealed one at a time,
-roles, deactivation and deletion.
+"""The admin dashboard's API: every account, a page at a time, masked emails revealed
+one at a time, roles, deactivation and deletion.
 
 The admin check sits on the router, so no route here can miss it. The role is read
 from the database on every request (require_role over get_current_user); the access
@@ -8,16 +8,14 @@ changed through any of these routes, and no route can make or unmake an admin. E
 limit here counts per admin account, not per address (admin_rate_key).
 """
 import logging
-from typing import List
-
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import func, or_, select, update
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config.settings import settings
 from app.core.auth import require_role, revoke_all_refresh_tokens
 from app.core.colours import CYAN, RESET
-from app.core.ids import is_row_id
+from app.core.ids import INT4_MAX, is_row_id
 from app.core.security import limiter, rate_limit_key
 from app.db.database import LIKE_ESCAPE, escape_like, get_db
 from app.models.users import User
@@ -26,6 +24,7 @@ from app.schemas.admin import (
     AdminRoleRequest,
     AdminSearchRequest,
     AdminUser,
+    AdminUserPage,
     RevealedEmail,
 )
 from app.services.users import admin_user_row, delete_account
@@ -101,15 +100,31 @@ async def _write_unless_admin(db: AsyncSession, user_id: int, **values) -> None:
     await db.commit()
 
 
-@router.get("/users", response_model=List[AdminUser])
+async def _page_of(db: AsyncSession, query: Select, page: int) -> tuple[list[User], dict]:
+    """One page of the accounts query, newest first, with the count of them all. A page
+    past the last is answered with the last, and no accounts with an empty first page."""
+    size = settings.ADMIN_PAGE_SIZE
+    total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
+    page = min(page, max(1, -(-total // size)))
+    users = (await db.execute(
+        query.order_by(*NEWEST_FIRST).limit(size).offset((page - 1) * size)
+    )).scalars().all()
+    return list(users), {"total": total, "page": page, "page_size": size}
+
+
+@router.get("/users", response_model=AdminUserPage)
 @limiter.limit(settings.RATE_LIMIT_PER_MINUTE, key_func=admin_rate_key)
-async def list_users(request: Request, db: AsyncSession = Depends(get_db)):
-    """Every account, newest first. There are few enough that the page takes them all."""
-    users = (await db.execute(select(User).order_by(*NEWEST_FIRST))).scalars().all()
-    return [admin_user_row(user) for user in users]
+async def list_users(
+    request: Request,
+    page: int = Query(1, ge=1, le=INT4_MAX),
+    db: AsyncSession = Depends(get_db),
+):
+    """Every account, a page at a time, newest first."""
+    users, counts = await _page_of(db, select(User), page)
+    return {"users": [admin_user_row(user) for user in users], **counts}
 
 
-@router.post("/users/search", response_model=List[AdminUser])
+@router.post("/users/search", response_model=AdminUserPage)
 @limiter.limit(ADMIN_SEARCH_RATE_LIMIT, key_func=admin_rate_key)
 async def search_users(
     request: Request,
@@ -118,26 +133,26 @@ async def search_users(
     db: AsyncSession = Depends(get_db),
 ):
     """Accounts whose username holds the text, or whose email is exactly it, both
-    case-insensitive, in the list's order. A POST, so a typed address stays out of
-    URLs and every request log."""
+    case-insensitive, a page at a time in the list's order. A POST, so a typed address
+    stays out of URLs and every request log."""
     admin_id = admin.id
     q = body.q.strip()
-    query = select(User).order_by(*NEWEST_FIRST)
+    query = select(User)
     if q:
         if not _storable(q):
-            return []
+            return {"users": [], "total": 0, "page": 1, "page_size": settings.ADMIN_PAGE_SIZE}
         query = query.where(or_(
             User.username.ilike(f"%{escape_like(q)}%", escape=LIKE_ESCAPE),
             func.lower(User.email) == func.lower(q),
         ))
-    users = (await db.execute(query)).scalars().all()
+    users, counts = await _page_of(db, query, body.page)
     # No username holds an @ (core/usernames.py), so with one in the text every match
     # is an address typed whole: it ties that address to the account, as a reveal
-    # does, so it is logged like one, by account number. The text never is.
+    # does, so each one sent is logged like one, by account number. The text never is.
     if "@" in q:
         for user in users:
             logger.info(f"{CYAN}Admin {admin_id} found user {user.id} by email address{RESET}")
-    return [admin_user_row(user) for user in users]
+    return {"users": [admin_user_row(user) for user in users], **counts}
 
 
 def _storable(text: str) -> bool:

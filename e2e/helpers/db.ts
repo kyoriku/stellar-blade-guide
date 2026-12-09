@@ -375,6 +375,37 @@ export async function setUserActive(username: string, active: boolean): Promise<
   }
 }
 
+// Accounts written straight into the table, for a list longer than a page: `count` of them,
+// named e2e_<run token>_<prefix><n>, with no password and no session, joined a second apart
+// from an hour ago, so the accounts a test registers afterwards come first. Their ids, oldest
+// first; teardown sweeps any a test leaves.
+export async function insertAccounts(prefix: string, count: number): Promise<number[]> {
+  const name = suiteAccount(`e2e_${readFixtures().token}_${prefix}`);
+  const pool = pgPool();
+  try {
+    const res = await pool.query(
+      `INSERT INTO users (email, username, password_hash, role, is_active, created_at, updated_at)
+       SELECT replace($1, '_', '-') || n || '@sbg-e2e-suite.dev', $1 || n, NULL, 'user', true,
+              now() - interval '1 hour' + n * interval '1 second', now() - interval '1 hour' + n * interval '1 second'
+       FROM generate_series(1, $2::int) AS n ORDER BY n RETURNING id`,
+      [name, count],
+    );
+    return (res.rows as { id: number }[]).map(r => r.id);
+  } finally {
+    await pool.end();
+  }
+}
+
+// Takes away the accounts insertAccounts wrote, any already deleted aside.
+export async function deleteAccounts(ids: number[]): Promise<void> {
+  const pool = pgPool();
+  try {
+    await pool.query(`DELETE FROM users WHERE id = ANY($1) AND username LIKE $2`, [ids, `e2e\\_${readFixtures().token}\\_%`]);
+  } finally {
+    await pool.end();
+  }
+}
+
 export interface UserRow {
   id: number;
   email: string;

@@ -217,6 +217,9 @@ function Navbar() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
+  // The account menu is left alone here: useMenuButton closes it on Back and Forward, and every
+  // other page change from it closes it already. This effect runs when a navigation commits, after
+  // any key pressed meanwhile, so it took down a menu reopened while the page rendered.
   useEffect(() => {
     layoutTookFocus.current = false;
     // A drawer opened for the page now committing (reopened while that page was still
@@ -246,17 +249,6 @@ function Navbar() {
     }
     setIsOpen(true);
   };
-
-  // Back and Forward close the account menu in the same task, after the page they land on commits.
-  // Every other page change from the menu closes it already (choosing an item, a
-  // press outside, Tab), so the location effect above leaves it alone: that effect
-  // runs when a navigation commits, which React Router renders as a transition, so
-  // it came after any key pressed meanwhile and took down a menu reopened in that wait.
-  useEffect(() => {
-    const onPop = () => closeAccountMenu();
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
-  }, [closeAccountMenu]);
 
   // Back or Forward closes the drawer too when React Router hands back the very location
   // object it had, as a Back that cancels a page still rendering can, which the location

@@ -25,6 +25,12 @@ export const ADMIN_COPY = {
     n === 1 ? `${formatted} account matches` : `${formatted} accounts match`,
   noMatches: 'No accounts match that search.',
 
+  // The pager under the list, a navigation landmark named Pages. The numbers come formatted.
+  pages: 'Pages',
+  previous: 'Previous',
+  next: 'Next',
+  pageOf: (page: string, count: string) => `Page ${page} of ${count}`,
+
   // The list's column headers. Actions has no visible text; screen readers read it.
   columnAccount: 'Account',
   columnStatus: 'Status',

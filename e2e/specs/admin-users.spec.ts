@@ -1,7 +1,7 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import {
   readFixtures, insertComment, commentRows, deleteFixtureComments, redisClient,
-  setUserRole, setUserActive, userRow, type Fixtures,
+  setUserRole, setUserActive, userRow, insertAccounts, deleteAccounts, type Fixtures,
 } from '../helpers/db';
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
@@ -9,6 +9,9 @@ import { holdCloseEvent } from '../helpers/dialog';
 import { answerHoldingRenders, answerOnBack, dialogFramesWith, holdNext, isHeld, settleInBack } from '../helpers/settle';
 import { expectBusyNow, expectBusyPattern, idleBox } from '../helpers/busy';
 import { EDGE } from '../helpers/edge';
+import { pressHistoryButton } from '../helpers/history';
+import { ACTIVATIONS, ringOn } from '../helpers/activation';
+import { landsAt, leaveAt, recordHistoryCalls, settle as pastTheQuiet, tabStartsHere } from '../helpers/scroll';
 import { ADMIN_COPY } from '../../client/src/constants/adminCopy';
 import { CHALLENGE_MESSAGE } from '../../client/src/constants/errorCopy';
 
@@ -88,17 +91,23 @@ type ListedRow = {
   created_at: string;
 };
 
+// A page of the list or a search, newest first.
+type ListedPage = { users: ListedRow[]; total: number; page: number; page_size: number };
+
 const ROW_KEYS = ['avatar_url', 'created_at', 'email_masked', 'id', 'is_active', 'role', 'username'];
+const PAGE_KEYS = ['page', 'page_size', 'total', 'users'];
 // mask_email: the first character of each half and the domain's last label, or *** whole.
 const MASKED = /^[^@]\*\*\*@[^@.]\*\*\*\.[^@.]+$|^\*\*\*$/;
 
-// An answer of AdminUser rows holds no whole address: none of these accounts', no
-// email field, and every row's address in the masked shape. Only ids are printed.
+// A page of AdminUser rows holds no whole address: none of these accounts', no email
+// field, and every row's address in the masked shape. Only ids are printed.
 function expectNoWholeAddress(body: string, accounts: Account[]): void {
   for (const account of accounts) {
     expect(body.toLowerCase().includes(account.email.toLowerCase()), `${account.username}'s address is in the answer`).toBe(false);
   }
-  const rows = JSON.parse(body) as Record<string, unknown>[];
+  const answer = JSON.parse(body) as Record<string, unknown>;
+  expect(Object.keys(answer).sort(), 'what a page holds').toEqual(PAGE_KEYS);
+  const rows = answer.users as Record<string, unknown>[];
   expect(rows.filter(r => Object.keys(r).sort().join() !== ROW_KEYS.join()).map(r => r.id), 'rows with other fields').toEqual([]);
   expect(rows.filter(r => !MASKED.test(String(r.email_masked))).map(r => r.id), 'rows with an unmasked address').toEqual([]);
 }
@@ -129,14 +138,18 @@ const walkthroughPath = () => `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
 // A comment's own block is its first child; its replies come after.
 const ownComment = (page: Page, id: number) => page.locator(`#comment-${id}`).locator(':scope > div').first();
 
-async function gotoAdmin(page: Page): Promise<{ rows: ListedRow[]; body: string; cacheControl: string }> {
+async function gotoAdmin(page: Page, path = '/admin'): Promise<{ rows: ListedRow[]; total: number; pageSize: number; body: string; cacheControl: string }> {
   const listed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/users' && r.request().method() === 'GET');
-  await page.goto('/admin');
+  await page.goto(path);
   const res = await listed;
   expect(res.status()).toBe(200);
   const body = await res.text();
   await expect(usersTable(page)).toBeVisible();
-  return { rows: JSON.parse(body) as ListedRow[], body, cacheControl: res.headers()['cache-control'] ?? '' };
+  const answer = JSON.parse(body) as ListedPage;
+  // Every test counts on production's page; ADMIN_PAGE_SIZE in server/.env, for trying the
+  // pager by hand, makes it smaller.
+  expect(answer.page_size, "production's page of 50 (is ADMIN_PAGE_SIZE set in server/.env?)").toBe(50);
+  return { rows: answer.users, total: answer.total, pageSize: answer.page_size, body, cacheControl: res.headers()['cache-control'] ?? '' };
 }
 
 // Through the account menu, as an admin goes, with no reload.
@@ -401,13 +414,13 @@ test.describe('the list', () => {
     expect(await setUserActive(off.username, false)).toBe(true);
     const admin = await registerAdmin(page);
 
-    const { rows, body, cacheControl } = await gotoAdmin(page);
+    const { rows, total, body, cacheControl } = await gotoAdmin(page);
     expect(cacheControl).toContain('no-store');
     // The admin registered last, then the targets in reverse.
     const mine = [admin, off, mod, plain];
     expect(rows.slice(0, mine.length).map(r => r.id), 'newest first').toEqual(mine.map(a => a.id));
     expectNoWholeAddress(body, mine);
-    await expect(statusLine(page)).toHaveText(ADMIN_COPY.accounts(rows.length, rows.length.toLocaleString('en-US')));
+    await expect(statusLine(page)).toHaveText(ADMIN_COPY.accounts(total, total.toLocaleString('en-US')));
 
     const created = new Map(rows.map(r => [r.id, r.created_at]));
     const expected: Expected[] = [
@@ -425,7 +438,7 @@ test.describe('the list', () => {
     const one = await register(page, 'findme1');
     const two = await register(page, 'findme2');
     const admin = await registerAdmin(page, 'searcher');
-    const { rows } = await gotoAdmin(page);
+    const { rows, total } = await gotoAdmin(page);
     const searched = (q: string) => page.waitForResponse(r =>
       new URL(r.url()).pathname === '/api/admin/users/search' && (r.request().postDataJSON() as { q: string }).q === q);
 
@@ -454,7 +467,7 @@ test.describe('the list', () => {
     const partial = one.email.slice(0, one.email.lastIndexOf('.'));
     answer = searched(partial);
     await searchBox(page).fill(partial);
-    expect(await (await answer).json()).toEqual([]);
+    expect(await (await answer).json()).toMatchObject({ users: [], total: 0, page: 1 });
     await expect(statusLine(page)).toHaveText(ADMIN_COPY.noMatches);
     await expect(usersTable(page)).toHaveCount(0);
 
@@ -463,9 +476,9 @@ test.describe('the list', () => {
     await page.getByRole('button', { name: ADMIN_COPY.clearSearch, exact: true }).click();
     await expect(searchBox(page)).toBeFocused();
     await expect(searchBox(page)).toHaveValue('');
-    const all = (await (await listed).json()) as ListedRow[];
-    expect(all.length).toBe(rows.length);
-    await expect(statusLine(page)).toHaveText(ADMIN_COPY.accounts(all.length, all.length.toLocaleString('en-US')));
+    const all = (await (await listed).json()) as ListedPage;
+    expect([all.users.length, all.total]).toEqual([rows.length, total]);
+    await expect(statusLine(page)).toHaveText(ADMIN_COPY.accounts(all.total, all.total.toLocaleString('en-US')));
     expect((await tableIds(page)).slice(0, 3)).toEqual([admin.id, two.id, one.id]);
   });
 
@@ -987,6 +1000,9 @@ test.describe('the actions', () => {
     await trigger.click();
     await expect(actionsMenu(page, target)).toHaveCount(0);
 
+    // The heading shows as the delete lands. The click on Delete can scroll the page while the menu
+    // slides in, and out of sight the heading wouldn't take focus.
+    await page.evaluate(() => window.scrollTo(0, 0));
     held.release();
     await expect(toast(page, ADMIN_COPY.deleted(target.username))).toBeVisible();
     await expect(rowOf(page, target)).toHaveCount(0);
@@ -1481,6 +1497,723 @@ test.describe('Escape after Ctrl+K from a row menu', () => {
       expect(await page.evaluate(() => (window as unknown as { landed: string[] }).landed), `one focus, on ${takesFocus}`).toEqual([takesFocus]);
     });
   }
+});
+
+// Back, Forward and a typed fragment close an open row menu, as they close the navbar's panels, and
+// focus in it goes back to its button: the menu used to stay open over the page Back landed on.
+test.describe('a row menu and history', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  const expectClosedOn = async (page: Page, target: Account) => {
+    await expect(actionsMenu(page, target)).toHaveCount(0);
+    await expect(actionsButton(page, target)).toHaveAttribute('aria-expanded', 'false');
+    await expect(actionsButton(page, target)).toBeFocused();
+  };
+  const openByKeys = async (page: Page, target: Account) => {
+    await actionsButton(page, target).focus();
+    await page.keyboard.press('Enter');
+    await expect(menuItem(page, target, ADMIN_COPY.makeModerator)).toBeFocused();
+  };
+
+  test('a typed fragment, Back and Forward each close an open row menu, and focus in it goes back to its button', async ({ page }) => {
+    const target = await register(page, 'menuhist');
+    await registerAdmin(page);
+    await gotoAdmin(page);
+    await page.mouse.move(5, 700);
+
+    await openByKeys(page, target);
+    await page.evaluate(() => { location.hash = 'typed'; });
+    await expectClosedOn(page, target);
+
+    await openByKeys(page, target);
+    await page.goBack();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+    await expectClosedOn(page, target);
+
+    await openByKeys(page, target);
+    await page.goForward();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe('#typed');
+    await expectClosedOn(page, target);
+  });
+
+  test("the mouse's Back button closes it too, and Forward with nowhere to go leaves it open with focus in it", async ({ page }) => {
+    const target = await register(page, 'menumouse');
+    await registerAdmin(page);
+    await gotoAdmin(page);
+    await page.evaluate(() => { location.hash = 'typed'; });
+    await page.mouse.move(5, 700);
+
+    // Opened by a click, on its first item.
+    await actionsButton(page, target).click();
+    await expect(menuItem(page, target, ADMIN_COPY.makeModerator)).toBeFocused();
+    await pressHistoryButton(page, 'forward', 200, 700);
+    await page.waitForTimeout(300);
+    await expect(actionsMenu(page, target), 'nowhere to go forward').toBeVisible();
+    await expect(menuItem(page, target, ADMIN_COPY.makeModerator)).toBeFocused();
+
+    await pressHistoryButton(page, 'back', 200, 700);
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+    await expectClosedOn(page, target);
+  });
+
+  test.describe('in a short window', () => {
+    test.use({ viewport: { width: 1280, height: 400 } });
+
+    // The second entry shows the target's row; Back lands on the first, at the top, where it is
+    // below the window.
+    test('a button Back leaves out of sight gives focus up, so Space scrolls the page and the next Tab starts where the reader is', async ({ page }) => {
+      const target = await register(page, 'menuaway');
+      await registerAdmin(page);
+      await gotoAdmin(page);
+      await page.mouse.move(5, 300);
+      await page.evaluate(() => { location.hash = 'second'; });
+      await rowOf(page, target).evaluate(el => el.scrollIntoView({ block: 'end' }));
+      await openByKeys(page, target);
+
+      await page.goBack();
+      await landsAt(page, 0);
+      await expect(actionsMenu(page, target)).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => document.activeElement === document.body), 'focus on the page').toBe(true);
+      await page.keyboard.press('Space');
+      await expect.poll(() => page.evaluate(() => window.scrollY), 'Space scrolled the page').toBeGreaterThan(0);
+      await expect(actionsMenu(page, target), 'Space opened nothing').toHaveCount(0);
+
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await landsAt(page, 0);
+      await tabStartsHere(page, actionsButton(page, target));
+    });
+  });
+});
+
+// Back, Forward and a typed fragment close a row's dialog (ConfirmModal), and its "…" button used to
+// take focus back wherever Back left it: out of sight, the reader's next Space opened its menu.
+test.describe('focus after a dialog that Back closes', () => {
+  // Short enough for the page to scroll a row's button away.
+  test.use({ viewport: { width: 1280, height: 400 } });
+
+  const deactivateDialog = (page: Page) => page.getByRole('alertdialog', { name: ADMIN_COPY.deactivateTitle, exact: true });
+  const deleteDialog = (page: Page) => page.getByRole('alertdialog', { name: ADMIN_COPY.deleteTitle, exact: true });
+  const navBottom = (page: Page) => page.evaluate(() => document.querySelector('nav')!.getBoundingClientRect().bottom);
+  const focusOnPage = (page: Page) => page.evaluate(() => document.activeElement === document.body);
+
+  // Older accounts first: the target's row comes second, under the admin's, with rows below it.
+  async function setUp(page: Page, name: string): Promise<Account> {
+    for (let i = 0; i < 5; i++) await register(page, `${name}pad${i}`);
+    const target = await register(page, name);
+    await registerAdmin(page);
+    await gotoAdmin(page);
+    await page.mouse.move(5, 300);
+    return target;
+  }
+  // A second entry of the page, made by a typed fragment, with the target's row in view there.
+  async function secondEntryAt(page: Page, target: Account) {
+    await page.waitForTimeout(400);
+    await page.evaluate(() => { location.hash = 'second'; });
+    await rowOf(page, target).evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(400);
+  }
+  async function openDeactivate(page: Page, target: Account) {
+    await actionsButton(page, target).focus();
+    await page.keyboard.press('Enter');
+    await expect(menuItem(page, target, ADMIN_COPY.makeModerator)).toBeFocused();
+    await menuItem(page, target, ADMIN_COPY.deactivate).click();
+    await expect(deactivateDialog(page)).toBeVisible();
+  }
+
+  test("a dialog Back closes leaves focus on the page when the row's button ends out of sight, so Space scrolls and the next Tab starts where the reader is", async ({ page }) => {
+    const target = await setUp(page, 'dlgaway');
+    await secondEntryAt(page, target);
+    await openDeactivate(page, target);
+
+    await page.goBack();
+    await expect(deactivateDialog(page)).toHaveCount(0);
+    await landsAt(page, 0);
+    await expect.poll(() => focusOnPage(page), 'focus on the page').toBe(true);
+    await page.keyboard.press('Space');
+    await expect.poll(() => page.evaluate(() => window.scrollY), 'Space scrolled the page').toBeGreaterThan(0);
+    await expect(actionsMenu(page, target), 'Space opened nothing').toHaveCount(0);
+
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await landsAt(page, 0);
+    await tabStartsHere(page, actionsButton(page, target));
+  });
+
+  test('a button Back leaves partly behind the navbar comes out from under it and takes focus', async ({ page }) => {
+    const target = await setUp(page, 'dlgunder');
+    // The first entry with the button's middle at the navbar's bottom edge.
+    const bar = await navBottom(page);
+    const y = await actionsButton(page, target).evaluate((el, bar) => {
+      const r = el.getBoundingClientRect();
+      return Math.round(window.scrollY + r.top + r.height / 2 - bar);
+    }, bar);
+    await page.evaluate(y => window.scrollTo(0, y), y);
+    await landsAt(page, y);
+    await secondEntryAt(page, target);
+    await openDeactivate(page, target);
+
+    await page.goBack();
+    await expect(deactivateDialog(page)).toHaveCount(0);
+    await expect(actionsButton(page, target)).toBeFocused();
+    const top = await actionsButton(page, target).evaluate(el => el.getBoundingClientRect().top);
+    expect(top, 'the button below the navbar').toBeGreaterThanOrEqual(bar);
+  });
+
+  test('a delete that lands after Back closed its dialog gives the Users heading focus only while it shows', async ({ page }) => {
+    const target = await setUp(page, 'dlgdel');
+    // The first entry at the foot of the list, with the heading out of sight.
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const foot = await page.evaluate(() => window.scrollY);
+    await secondEntryAt(page, target);
+    await actionsButton(page, target).click();
+    await menuItem(page, target, ADMIN_COPY.delete).click();
+    await deleteDialog(page).getByLabel(ADMIN_COPY.deleteConfirmLabel(target.username), { exact: true }).fill(target.username);
+    const held = await holdRoute(page, `**/api/admin/users/${target.id}`);
+    await deleteDialog(page).getByRole('button', { name: ADMIN_COPY.delete, exact: true }).click();
+    await held.seen;
+
+    await page.goBack();
+    await expect(deleteDialog(page)).toHaveCount(0);
+    await landsAt(page, foot);
+    held.release();
+    await expect(toast(page, ADMIN_COPY.deleted(target.username))).toBeVisible();
+    await expect(rowOf(page, target)).toHaveCount(0);
+    await page.waitForTimeout(200);
+    await expect(usersHeading(page), 'the heading, out of sight, never takes focus').not.toBeFocused();
+    expect(await focusOnPage(page), 'focus on the page').toBe(true);
+  });
+});
+
+test.describe('the ring after a dialog closes', () => {
+  // Browsers count a screen reader's press as a mouse's, so the row's button used to come back
+  // with no ring. Each dialog is opened by real clicks, after which the browser shows none itself.
+  const deactivateDialog = (page: Page) => page.getByRole('alertdialog', { name: ADMIN_COPY.deactivateTitle, exact: true });
+  const deleteDialog = (page: Page) => page.getByRole('alertdialog', { name: ADMIN_COPY.deleteTitle, exact: true });
+  async function open(page: Page, target: Account, item: string) {
+    await actionsButton(page, target).click();
+    await menuItem(page, target, item).click();
+  }
+
+  for (const [engine, activate] of Object.entries(ACTIVATIONS)) {
+    test(`a screen reader's press on Cancel, Close or Deactivate, as ${engine} sends it, gives focus back to the row's button with the ring`, async ({ page }) => {
+      const target = await register(page, `ring${engine.slice(0, 2).toLowerCase()}`);
+      await registerAdmin(page);
+      await gotoAdmin(page);
+      const trigger = actionsButton(page, target);
+      for (const [item, dialog] of [[ADMIN_COPY.deactivate, deactivateDialog], [ADMIN_COPY.delete, deleteDialog]] as const) {
+        for (const name of ['Cancel', 'Close']) {
+          await open(page, target, item);
+          await expect(dialog(page)).toBeVisible();
+          await dialog(page).getByRole('button', { name, exact: true }).evaluate(activate);
+          await expect(dialog(page), `${item}: ${name}`).toHaveCount(0);
+          await expect(trigger, `${item}: ${name}`).toBeFocused();
+          expect(await ringOn(trigger), `the ring shows after ${item}'s ${name}`).toBe(true);
+        }
+      }
+
+      await open(page, target, ADMIN_COPY.deactivate);
+      await deactivateDialog(page).getByRole('button', { name: ADMIN_COPY.deactivate, exact: true }).evaluate(activate);
+      await expect(deactivateDialog(page)).toHaveCount(0);
+      await expect(cellsOf(page, target).nth(1)).toHaveText(ADMIN_COPY.statusDeactivated);
+      await expect(trigger).toBeFocused();
+      expect(await ringOn(trigger), 'the ring shows once the deactivation lands').toBe(true);
+    });
+  }
+
+  test("real clicks on Cancel, Close and Deactivate give focus back to the row's button with no ring", async ({ page }) => {
+    const target = await register(page, 'ringclick');
+    await registerAdmin(page);
+    await gotoAdmin(page);
+    const trigger = actionsButton(page, target);
+    for (const name of ['Cancel', 'Close']) {
+      await open(page, target, ADMIN_COPY.deactivate);
+      await deactivateDialog(page).getByRole('button', { name, exact: true }).click();
+      await expect(deactivateDialog(page), name).toHaveCount(0);
+      await expect(trigger, name).toBeFocused();
+      expect(await ringOn(trigger), `no ring after ${name}`).toBe(false);
+    }
+    await open(page, target, ADMIN_COPY.deactivate);
+    await deactivateDialog(page).getByRole('button', { name: ADMIN_COPY.deactivate, exact: true }).click();
+    await expect(deactivateDialog(page)).toHaveCount(0);
+    await expect(cellsOf(page, target).nth(1)).toHaveText(ADMIN_COPY.statusDeactivated);
+    await expect(trigger).toBeFocused();
+    expect(await ringOn(trigger), 'no ring after Deactivate').toBe(false);
+  });
+});
+
+test.describe('a change that lands after Back', () => {
+  type Change = { item: string; path: string; result: (name: string) => string; dialog?: boolean };
+  // In order, each starting from the state the one before left.
+  const CHANGES: Change[] = [
+    { item: ADMIN_COPY.makeModerator, path: 'role', result: ADMIN_COPY.nowModerator },
+    { item: ADMIN_COPY.removeModerator, path: 'role', result: ADMIN_COPY.noLongerModerator },
+    { item: ADMIN_COPY.deactivate, path: 'active', result: ADMIN_COPY.isDeactivated, dialog: true },
+    { item: ADMIN_COPY.reactivate, path: 'active', result: ADMIN_COPY.activeAgain },
+  ];
+  const deactivateDialog = (page: Page) => page.getByRole('alertdialog', { name: ADMIN_COPY.deactivateTitle, exact: true });
+  async function start(page: Page, target: Account, change: Change) {
+    await actionsButton(page, target).click();
+    await menuItem(page, target, change.item).click();
+    if (change.dialog) await deactivateDialog(page).getByRole('button', { name: ADMIN_COPY.deactivate, exact: true }).click();
+  }
+  async function goBackHome(page: Page) {
+    await page.goBack();
+    await expect.poll(() => page.evaluate(() => location.pathname)).toBe('/');
+    await expect(usersTable(page), 'the admin page has gone').toHaveCount(0);
+  }
+  // The row as the API answers it.
+  const row = (target: Account, role: string, active: boolean) => ({
+    id: target.id, username: target.username, avatar_url: null, email_masked: '***',
+    role, is_active: active, created_at: new Date().toISOString(),
+  });
+
+  test('a role change, a deactivation or a reactivation still out when Back leaves the page says so in one toast once it lands', async ({ page }) => {
+    const target = await register(page, 'outback');
+    await registerAdmin(page);
+    for (const change of CHANGES) {
+      // From the home page through the account menu, so Back stays in the app.
+      await page.goto('/');
+      await openAdminFromMenu(page);
+      const held = await holdRoute(page, `**/api/admin/users/${target.id}/${change.path}`);
+      await start(page, target, change);
+      await held.seen;
+      await goBackHome(page);
+      held.release();
+      await expect(toast(page, change.result(target.username)), change.item).toBeVisible();
+      await page.waitForTimeout(300);
+      await expect(toast(page, change.result(target.username)), `${change.item}: once`).toHaveCount(1);
+      await page.unroute(`**/api/admin/users/${target.id}/${change.path}`);
+    }
+    expect((await userRow(target.username))!.isActive).toBe(true);
+  });
+
+  // Answered with its render still to come, or inside Back's own task (helpers/settle.ts).
+  for (const [when, answer] of [['just before', answerHoldingRenders], ['inside', answerOnBack]] as const) {
+    test(`a role change or a deactivation answered ${when} Back leaves the page says so in one toast`, async ({ page }) => {
+      const target = await register(page, `in${when.slice(0, 4)}`);
+      await registerAdmin(page);
+      await settleInBack(page);
+      for (const [change, answered] of [[CHANGES[0], row(target, 'moderator', true)], [CHANGES[2], row(target, 'user', false)]] as const) {
+        await page.goto('/');
+        await openAdminFromMenu(page);
+        await holdNext(page, 'PUT', `/api/admin/users/${target.id}/${change.path}`);
+        await start(page, target, change);
+        await expect.poll(() => isHeld(page)).toBe(true);
+        await answer(page, 200, answered);
+        // Frames go on while the render waits: Back comes three of them after the answer.
+        if (answer === answerHoldingRenders) {
+          await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
+        }
+        await goBackHome(page);
+        await expect(toast(page, change.result(target.username)), change.item).toBeVisible();
+        await page.waitForTimeout(300);
+        await expect(toast(page, change.result(target.username)), `${change.item}: once`).toHaveCount(1);
+      }
+    });
+  }
+
+  test('on a second entry of the page, a change that lands after Back is read out there, with no toast', async ({ page }) => {
+    const target = await register(page, 'stayback');
+    await registerAdmin(page);
+    await gotoAdmin(page);
+    await page.evaluate(() => { location.hash = 'second'; });
+    for (const change of CHANGES) {
+      // Back to the first entry, then Forward to the second, in turn.
+      const back = page.url().endsWith('#second');
+      const route = `**/api/admin/users/${target.id}/${change.path}`;
+      const held = await holdRoute(page, route);
+      await start(page, target, change);
+      await held.seen;
+      await (back ? page.goBack() : page.goForward());
+      await expect.poll(() => page.evaluate(() => location.hash)).toBe(back ? '' : '#second');
+      held.release();
+      await expect(announcement(page), change.item).toHaveText(change.result(target.username));
+      await page.unroute(route);
+      await page.waitForTimeout(300);
+      await expect(page.getByRole('status').getByText(change.result(target.username)), `${change.item}: no toast`).toHaveCount(0);
+    }
+  });
+});
+
+test.describe('pages', () => {
+  const pager = (page: Page) => page.getByRole('navigation', { name: ADMIN_COPY.pages, exact: true });
+  const pagerLink = (page: Page, name: string) => pager(page).getByRole('link', { name, exact: true });
+  const listedPage = (page: Page, n: number) => page.waitForResponse(r => {
+    const url = new URL(r.url());
+    // The first page is asked for with no query.
+    return url.pathname === '/api/admin/users' && r.request().method() === 'GET' && (url.searchParams.get('page') ?? '1') === String(n);
+  });
+  const address = (page: Page) => page.evaluate(() => location.pathname + location.search);
+  let inserted: number[] = [];
+
+  test.afterEach(async () => {
+    await deleteAccounts(inserted);
+    inserted = [];
+  });
+
+  // An admin and, behind it, a page and three more of accounts written by SQL an hour ago, so
+  // the admin comes first. The page size, the total and the first page's rows.
+  async function setUp(page: Page): Promise<{ admin: Account; pageSize: number; total: number; first: ListedRow[] }> {
+    const admin = await registerAdmin(page);
+    const { pageSize } = await gotoAdmin(page);
+    inserted = await insertAccounts('pg', pageSize + 3);
+    const { total, rows } = await gotoAdmin(page);
+    expect(total, 'two pages at least').toBeGreaterThan(pageSize);
+    return { admin, pageSize, total, first: rows };
+  }
+
+  // Newest first: every row no newer than the one before, the next page's included. Other tests
+  // add and remove accounts meanwhile, so a row may show on both sides of a page's edge.
+  const newestFirst = (rows: ListedRow[]) => rows.every((r, i) => i === 0 || Date.parse(r.created_at) <= Date.parse(rows[i - 1].created_at));
+
+  test('Previous and Next go a page at a time, each opening at its top with the Users heading focused, and only a page there is to go to is a link', async ({ page }) => {
+    const { admin, pageSize, total, first } = await setUp(page);
+    const pages = Math.ceil(total / pageSize);
+    await expect(pager(page)).toMatchAriaSnapshot([
+      `- navigation "${ADMIN_COPY.pages}":`,
+      '  - /children: equal',
+      `  - text: ${ADMIN_COPY.pageOf('1', pages.toLocaleString('en-US'))}`,
+      `  - link "${ADMIN_COPY.next}"`,
+    ].join('\n'));
+    expect((await tableIds(page))[0], 'the admin first').toBe(admin.id);
+    expect(await tableIds(page)).toHaveLength(pageSize);
+    // Previous on the first page is greyed text that nothing reads out or tabs to.
+    const previousOff = pager(page).locator('[aria-hidden="true"]', { hasText: ADMIN_COPY.previous });
+    await expect(previousOff).toBeVisible();
+    expect(await previousOff.evaluate(el => el.matches('a, button, [tabindex]'))).toBe(false);
+
+    // Next by the keyboard.
+    await pagerLink(page, ADMIN_COPY.next).focus();
+    let answer = listedPage(page, 2);
+    await page.keyboard.press('Enter');
+    const second = (await (await answer).json()) as ListedPage;
+    expect(second.page).toBe(2);
+    await expect.poll(() => address(page)).toBe('/admin?page=2');
+    await expect(usersHeading(page)).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY), 'at the top').toBe(0);
+    expect(await tableIds(page)).toEqual(second.users.map(r => r.id));
+    expect(newestFirst([...first, ...second.users]), 'newest first across the two pages').toBe(true);
+    await expect(pager(page).getByText(ADMIN_COPY.pageOf('2', pages.toLocaleString('en-US')), { exact: true })).toBeVisible();
+    if (pages === 2) {
+      await expect(pager(page).getByRole('link')).toHaveCount(1);
+      const nextOff = pager(page).locator('[aria-hidden="true"]', { hasText: ADMIN_COPY.next });
+      await expect(nextOff).toBeVisible();
+      expect(await nextOff.evaluate(el => el.matches('a, button, [tabindex]'))).toBe(false);
+    }
+
+    // Previous by a click, from the foot of the page.
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    answer = listedPage(page, 1);
+    await pagerLink(page, ADMIN_COPY.previous).click();
+    await answer;
+    await expect.poll(() => address(page)).toBe('/admin');
+    await expect(usersHeading(page)).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY), 'at the top').toBe(0);
+    expect((await tableIds(page))[0]).toBe(admin.id);
+  });
+
+  test('Back and Forward between pages land where the reader left each, and a reload keeps the page', async ({ page }) => {
+    const { pageSize } = await setUp(page);
+    // Past the quiet after a load, in which no scroll counts.
+    await pastTheQuiet(page);
+    await leaveAt(page, 1500);
+    // The DOM's click, which scrolls nothing into view first.
+    let answer = listedPage(page, 2);
+    await pagerLink(page, ADMIN_COPY.next).evaluate(el => (el as HTMLElement).click());
+    await answer;
+    await expect.poll(() => address(page)).toBe('/admin?page=2');
+    await landsAt(page, 0);
+    const second = await tableIds(page);
+    await leaveAt(page, 300);
+
+    answer = listedPage(page, 1);
+    await page.goBack();
+    await answer;
+    await expect.poll(() => address(page)).toBe('/admin');
+    await expect.poll(async () => (await tableIds(page)).length).toBe(pageSize);
+    await landsAt(page, 1500);
+    answer = listedPage(page, 2);
+    await page.goForward();
+    await answer;
+    await expect.poll(() => address(page)).toBe('/admin?page=2');
+    await expect.poll(() => tableIds(page)).toEqual(second);
+    await landsAt(page, 300);
+
+    answer = listedPage(page, 2);
+    await page.reload();
+    await answer;
+    await expect.poll(() => tableIds(page)).toEqual(second);
+    await expect.poll(() => address(page)).toBe('/admin?page=2');
+    await landsAt(page, 300);
+  });
+
+  test('an address past the last page, or one that names no page, is put right in place, with no entry added', async ({ page }) => {
+    const { pageSize, total } = await setUp(page);
+    const last = Math.ceil(total / pageSize);
+    for (const [path, corrected] of [
+      ['/admin?page=999', `/admin?page=${last}`],
+      ['/admin?page=99999999999999', `/admin?page=${last}`],
+      ['/admin?page=abc', '/admin'],
+      ['/admin?page=1', '/admin'],
+      ['/admin?page=02', '/admin'],
+      ['/admin?page=0', '/admin'],
+      ['/admin?page=2&utm_source=x', '/admin?page=2'],
+    ] as const) {
+      await page.goto(path);
+      const entries = await page.evaluate(() => history.length);
+      await expect.poll(() => address(page), path).toBe(corrected);
+      await expect(pager(page).getByText(ADMIN_COPY.pageOf(corrected === '/admin' ? '1' : corrected.split('=')[1], last.toLocaleString('en-US')), { exact: true }), path).toBeVisible();
+      expect(await page.evaluate(() => history.length), `${path}: replaced`).toBe(entries);
+    }
+  });
+
+  test('a search runs across pages, starts on its own first page, and clearing it goes back to the first page of every account', async ({ page }) => {
+    const { pageSize } = await setUp(page);
+    await page.goto('/admin?page=2');
+    await expect(pager(page)).toBeVisible();
+    const before = await page.evaluate(() => history.length);
+    const q = `${fx.token}_pg`;
+    const searched = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/users/search');
+    await searchBox(page).fill(q);
+    const res = await searched;
+    expect(res.request().postDataJSON()).toEqual({ q, page: 1 });
+    await expect.poll(() => address(page)).toBe('/admin');
+    expect(await page.evaluate(() => history.length), 'no entry added').toBe(before);
+    const n = inserted.length;
+    await expect(statusLine(page)).toHaveText(ADMIN_COPY.accountsMatch(n, n.toLocaleString('en-US')));
+    expect(await tableIds(page)).toEqual(inserted.slice().reverse().slice(0, pageSize));
+
+    const next = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/users/search');
+    await pagerLink(page, ADMIN_COPY.next).click();
+    expect((await next).request().postDataJSON()).toEqual({ q, page: 2 });
+    await expect.poll(() => address(page)).toBe('/admin?page=2');
+    await expect.poll(() => tableIds(page)).toEqual(inserted.slice(0, n - pageSize).reverse());
+    await expect(statusLine(page)).toHaveText(ADMIN_COPY.accountsMatch(n, n.toLocaleString('en-US')));
+
+    const listed = listedPage(page, 1);
+    await page.getByRole('button', { name: ADMIN_COPY.clearSearch, exact: true }).click();
+    const all = (await (await listed).json()) as ListedPage;
+    await expect.poll(() => address(page)).toBe('/admin');
+    const pages = Math.ceil(all.total / all.page_size).toLocaleString('en-US');
+    await expect(pager(page).getByText(ADMIN_COPY.pageOf('1', pages), { exact: true })).toBeVisible();
+  });
+
+  test("a delete takes the next page's first account into its page", async ({ page }) => {
+    const { pageSize, total } = await setUp(page);
+    // The newest account written, on the first page behind the admin.
+    const target = { id: inserted[inserted.length - 1], username: `e2e_${fx.token}_pg${inserted.length}` };
+    expect(await tableIds(page), 'on the first page').toContain(target.id);
+    await page.locator(`[data-admin-actions="${target.id}"]`).click();
+    await actionsMenu(page, target as Account).getByRole('menuitem', { name: ADMIN_COPY.delete, exact: true }).click();
+    const dialog = page.getByRole('alertdialog', { name: ADMIN_COPY.deleteTitle, exact: true });
+    await dialog.getByLabel(ADMIN_COPY.deleteConfirmLabel(target.username), { exact: true }).fill(target.username);
+    const refill = listedPage(page, 1);
+    await dialog.getByRole('button', { name: ADMIN_COPY.delete, exact: true }).click();
+    const refilled = (await (await refill).json()) as ListedPage;
+    expect(refilled.total).toBe(total - 1);
+    await expect.poll(() => tableIds(page)).toEqual(refilled.users.map(r => r.id));
+    expect(await tableIds(page)).toHaveLength(pageSize);
+    expect(await tableIds(page)).not.toContain(target.id);
+    await expect(statusLine(page)).toHaveText(ADMIN_COPY.accounts(total - 1, (total - 1).toLocaleString('en-US')));
+  });
+
+  test('at 320px the pager fits, with nothing to scroll sideways', async ({ page }) => {
+    await setUp(page);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('/admin?page=2');
+    await expect(pagerLink(page, ADMIN_COPY.previous)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    const [prev, middle, next] = await pager(page).locator(':scope > *').evaluateAll(els => els.map(el => el.getBoundingClientRect().top));
+    expect([middle, next].map(t => Math.abs(t - prev) < 8), 'one row').toEqual([true, true]);
+  });
+
+  test.describe('pages kept while the page is open', () => {
+    test('Back shows the page seen at once, at the place left, while it is asked for again', async ({ page }) => {
+      await setUp(page);
+      await pastTheQuiet(page);
+      await leaveAt(page, 1500);
+      const first = await tableIds(page);
+      let answer = listedPage(page, 2);
+      await pagerLink(page, ADMIN_COPY.next).evaluate(el => (el as HTMLElement).click());
+      await answer;
+      await expect.poll(() => address(page)).toBe('/admin?page=2');
+      const second = await tableIds(page);
+      await leaveAt(page, 300);
+
+      const held = await holdRoute(page, '**/api/admin/users');
+      answer = listedPage(page, 1);
+      await page.goBack();
+      await held.seen;
+      expect(await tableIds(page), 'the first page, before its answer').toEqual(first);
+      await landsAt(page, 1500);
+      held.release();
+      await answer;
+      await page.unroute('**/api/admin/users');
+
+      await page.goForward();
+      await expect.poll(() => address(page)).toBe('/admin?page=2');
+      expect(await tableIds(page)).toEqual(second);
+      await landsAt(page, 300);
+    });
+
+    test('leaving the page forgets its pages: Back asks for the list before showing it, then lands at the place left', async ({ page }) => {
+      await setUp(page);
+      await pastTheQuiet(page);
+      await leaveAt(page, 1500);
+      await page.getByRole('link', { name: 'Stellar Blade Guide' }).click();
+      // Gone, or Back could cancel the home page's render and leave it mounted.
+      await expect(usersHeading(page)).toHaveCount(0);
+
+      const held = await holdRoute(page, '**/api/admin/users');
+      const answer = listedPage(page, 1);
+      await page.goBack();
+      await held.seen;
+      await expect(usersHeading(page)).toBeVisible();
+      await expect(usersTable(page), 'no list kept to show').toHaveCount(0);
+      held.release();
+      await answer;
+      await page.unroute('**/api/admin/users');
+      await expect(usersTable(page)).toBeVisible();
+      await landsAt(page, 1500);
+    });
+  });
+
+  test.describe('a search kept in its history entry', () => {
+    // The answer to a search for `q` on page `n`.
+    const searchedPage = (page: Page, q: string, n: number) => page.waitForResponse(r => {
+      if (new URL(r.url()).pathname !== '/api/admin/users/search') return false;
+      const body = r.request().postDataJSON() as { q: string; page?: number };
+      return body.q === q && (body.page ?? 1) === n;
+    });
+    async function searchFor(page: Page, q: string) {
+      const answer = searchedPage(page, q, 1);
+      await searchBox(page).fill(q);
+      return (await (await answer).json()) as ListedPage;
+    }
+    const keptSearch = (page: Page) =>
+      page.evaluate(() => (history.state as { usr?: { sbAdmin?: unknown } } | null)?.usr?.sbAdmin ?? null);
+    // Every request's address, to show that none holds the search.
+    const addressesOf = (page: Page) => {
+      const seen: string[] = [];
+      page.on('request', r => seen.push(r.url()));
+      page.on('framenavigated', f => seen.push(f.url()));
+      return seen;
+    };
+
+    test('typing a search adds no history entry, writes the entry once it settles, and never puts it in an address', async ({ page }) => {
+      const calls = await recordHistoryCalls(page);
+      await setUp(page);
+      const seen = addressesOf(page);
+      const entries = await page.evaluate(() => history.length);
+      const before = (await calls()).length;
+      const q = `${fx.token}_pg`;
+      const answer = searchedPage(page, q, 1);
+      // A letter every 30 ms, in the page's own time, well inside the 300 ms the search waits.
+      await searchBox(page).evaluate(async (el, q) => {
+        const input = el as HTMLInputElement;
+        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+        input.focus();
+        for (let i = 1; i <= q.length; i++) {
+          setValue.call(input, q.slice(0, i));
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          await new Promise(r => setTimeout(r, 30));
+        }
+      }, q);
+      await answer;
+      await expect(statusLine(page)).toHaveText(ADMIN_COPY.accountsMatch(inserted.length, inserted.length.toLocaleString('en-US')));
+      await expect.poll(() => keptSearch(page)).toEqual({ v: 1, path: '/admin', q });
+      const made = (await calls()).slice(before);
+      expect(made.map(c => c.method), 'one write, in place').toEqual(['replaceState']);
+      expect(made[0].url, 'the address left as it was').toBeNull();
+      expect(await page.evaluate(() => history.length), 'no entry added').toBe(entries);
+      expect(await address(page)).toBe('/admin');
+      expect(seen.filter(u => u.includes(q)), 'no address holds the search').toEqual([]);
+    });
+
+    test("Back and Forward bring back each entry's search, in the box and the list", async ({ page }) => {
+      await setUp(page);
+      const seen = addressesOf(page);
+      const a = `${fx.token}_pg`;
+      const b = `${fx.token}_pg1`;
+      const bFinds = inserted.filter((_, i) => String(i + 1).startsWith('1')).length;
+      await searchFor(page, a);
+      // Page 2 of the search, in an entry of its own that keeps it.
+      let answer = searchedPage(page, a, 2);
+      await pagerLink(page, ADMIN_COPY.next).click();
+      await answer;
+      await expect.poll(() => address(page)).toBe('/admin?page=2');
+      expect(await keptSearch(page)).toEqual({ v: 1, path: '/admin', q: a });
+      // Another search there starts on its own first page, the address following in place.
+      const entries = await page.evaluate(() => history.length);
+      await searchFor(page, b);
+      await expect.poll(() => address(page)).toBe('/admin');
+      await expect(statusLine(page)).toHaveText(ADMIN_COPY.accountsMatch(bFinds, bFinds.toLocaleString('en-US')));
+      expect(await keptSearch(page)).toEqual({ v: 1, path: '/admin', q: b });
+      expect(await page.evaluate(() => history.length)).toBe(entries);
+
+      answer = searchedPage(page, a, 1);
+      await page.goBack();
+      await answer;
+      await expect(searchBox(page)).toHaveValue(a);
+      await expect(statusLine(page)).toHaveText(ADMIN_COPY.accountsMatch(inserted.length, inserted.length.toLocaleString('en-US')));
+      expect(await address(page)).toBe('/admin');
+
+      answer = searchedPage(page, b, 1);
+      await page.goForward();
+      await answer;
+      await expect(searchBox(page)).toHaveValue(b);
+      await expect(statusLine(page)).toHaveText(ADMIN_COPY.accountsMatch(bFinds, bFinds.toLocaleString('en-US')));
+      expect(seen.filter(u => u.includes(a)), 'no address holds a search').toEqual([]);
+    });
+
+    test('leaving the page and coming Back, or a reload, brings back the search and its page', async ({ page }) => {
+      await setUp(page);
+      const seen = addressesOf(page);
+      const a = `${fx.token}_pg`;
+      await searchFor(page, a);
+      let answer = searchedPage(page, a, 2);
+      await pagerLink(page, ADMIN_COPY.next).click();
+      await answer;
+      await expect.poll(() => address(page)).toBe('/admin?page=2');
+
+      await page.getByRole('link', { name: 'Stellar Blade Guide' }).click();
+      await expect.poll(() => address(page)).toBe('/');
+      // Gone, or Back could cancel the home page's render and leave it mounted.
+      await expect(usersHeading(page)).toHaveCount(0);
+      answer = searchedPage(page, a, 2);
+      await page.goBack();
+      await answer;
+      await expect(searchBox(page)).toHaveValue(a);
+      await expect(pager(page).getByText(ADMIN_COPY.pageOf('2', '2'), { exact: true })).toBeVisible();
+
+      answer = searchedPage(page, a, 2);
+      await page.reload();
+      await answer;
+      await expect(searchBox(page)).toHaveValue(a);
+      await expect(pager(page).getByText(ADMIN_COPY.pageOf('2', '2'), { exact: true })).toBeVisible();
+      expect(await address(page)).toBe('/admin?page=2');
+      expect(seen.filter(u => u.includes(a)), 'no address holds the search').toEqual([]);
+    });
+
+    test('a cleared search leaves the entry keeping none, and a new visit opens with none', async ({ page }) => {
+      await setUp(page);
+      const a = `${fx.token}_pg`;
+      await searchFor(page, a);
+      await expect.poll(() => keptSearch(page)).toEqual({ v: 1, path: '/admin', q: a });
+      const listed = listedPage(page, 1);
+      await page.getByRole('button', { name: ADMIN_COPY.clearSearch, exact: true }).click();
+      await listed;
+      await expect.poll(() => keptSearch(page)).toBeNull();
+
+      await searchFor(page, a);
+      await page.getByRole('link', { name: 'Stellar Blade Guide' }).click();
+      await expect(usersHeading(page)).toHaveCount(0);
+      const again = listedPage(page, 1);
+      await openAdminFromMenu(page);
+      await again;
+      await expect(searchBox(page)).toHaveValue('');
+      expect(await keptSearch(page)).toBeNull();
+    });
+  });
 });
 
 test.describe('on a phone 320px wide', () => {

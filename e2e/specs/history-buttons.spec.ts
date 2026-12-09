@@ -2,24 +2,16 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFixtures, createCommentThread, deleteFixtureComments, insertReplyNotification, type Fixtures } from '../helpers/db';
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { settle } from '../helpers/scroll';
+import { pressHistoryButton } from '../helpers/history';
 
 // The mouse's Back button goes back on release, but its press came first: each open desktop panel
 // closed on it as on any press outside, and the press moved focus to whatever was under the
 // pointer, so the Back that followed found no panel to give focus back from. Now a history
 // button's press leaves the panel open with focus in it (its mousedown's default prevented, never
 // its pointerdown's), and the popstate closes it and gives focus to its button, as Escape does.
-// Pressed over a card, which takes focus from a press, through the devtools protocol, as a real
-// mouse sends it: the press, then the release, which goes back.
+// Pressed over a card, which takes focus from a press (helpers/history.ts).
 
 let fx: Fixtures;
-
-async function pressHistoryButton(page: Page, button: 'back' | 'forward', x = 900, y = 600) {
-  const cdp = await page.context().newCDPSession(page);
-  const buttons = button === 'back' ? 8 : 16;
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, buttons, clickCount: 1 });
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, buttons: 0, clickCount: 1 });
-  await cdp.detach();
-}
 
 const PANELS: { name: string; button: (page: Page) => ReturnType<Page['getByRole']>; open: (page: Page) => Promise<void> }[] = [
   {
