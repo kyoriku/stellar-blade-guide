@@ -353,6 +353,31 @@ test('a page change underneath it closes it', async ({ page }) => {
   await expect(button).toHaveAttribute('aria-expanded', 'false');
 });
 
+// useMenuButton's own popstate listener closes it, as it closes the admin page's row menus.
+test('Forward and a typed fragment close it too, and focus in it goes back to the button', async ({ page }) => {
+  const button = await home(page);
+  await button.click();
+  await item(page, 'Settings').click();
+  await expect(page).toHaveURL('/settings');
+  await page.goBack();
+  await expect(page).toHaveURL('/');
+
+  await button.click();
+  await expect(item(page, PROGRESS)).toBeFocused();
+  await page.goForward();
+  await expect(page).toHaveURL('/settings');
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await expect(anyMenu(page)).toHaveCount(0);
+  await expect(button).toBeFocused();
+
+  await button.click();
+  await expect(item(page, PROGRESS)).toBeFocused();
+  await page.evaluate(() => { location.hash = 'typed'; });
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await expect(anyMenu(page)).toHaveCount(0);
+  await expect(button).toBeFocused();
+});
+
 test('Down pressed while the page chosen from it is still rendering reopens it, and it stays open', async ({ page }) => {
   const button = await home(page);
   await button.focus();

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef } from 'react'
 import type { FocusEvent, KeyboardEvent, MouseEvent } from 'react'
 import { setTo } from '../utils/setTo'
+import { giveUpFocus, showsBelowNavbar } from '../utils/focus'
 import { historyButton, holdFocusForHistoryButton, pressedByPointer } from '../utils/pointerPress'
 
 // The WAI-ARIA menu button pattern, for any menu: the admin page's row menus and the
@@ -18,8 +19,9 @@ import { historyButton, holdFocusForHistoryButton, pressedByPointer } from '../u
 // browser fires for both keys) or, with the arrows, on the first (Down) or last
 // (Up). In the menu the arrows move with wrap-around and Home and End jump to the
 // ends. Escape closes and gives focus back to the trigger; Tab closes and lets focus
-// move on; a press outside closes; choosing an item closes, focuses the trigger and
-// then runs the item's action, so an action that moves focus (a dialog) wins.
+// move on; a press outside closes; Back, Forward and a typed fragment close and give
+// focus in the menu back to the trigger; choosing an item closes, focuses the trigger
+// and then runs the item's action, so an action that moves focus (a dialog) wins.
 //
 // The menu may unmount while closed, or stay mounted and hide: items are found in
 // the DOM when needed, so links, conditional items and separators all just work.
@@ -128,6 +130,24 @@ export function useMenuButton({ disabled = false }: MenuButtonOptions = {}) {
       document.removeEventListener('mousedown', holdFocusForHistoryButton, true)
     }
   }, [open])
+
+  // Back, Forward and a typed fragment close it, in the same task, after the page they land on
+  // commits. Focus in it goes back to the trigger, which gives it up two frames on, once the browser
+  // has put back the entry's offset, if that leaves the trigger out of sight.
+  useEffect(() => {
+    if (!open) return
+    const onPop = () => {
+      const held = !!menuRef.current?.contains(document.activeElement)
+      close()
+      const trigger = triggerRef.current
+      if (!held || !trigger) return
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (document.activeElement === trigger && !showsBelowNavbar(trigger)) giveUpFocus(trigger)
+      }))
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [open, close])
 
   const onRootBlur = (e: FocusEvent<HTMLElement>) => {
     if (!open) return

@@ -9,6 +9,8 @@ import { holdCloseEvent } from '../helpers/dialog';
 import { answerHoldingRenders, answerOnBack, dialogFramesWith, holdNext, isHeld, settleInBack } from '../helpers/settle';
 import { expectBusyNow, expectBusyPattern, idleBox } from '../helpers/busy';
 import { EDGE } from '../helpers/edge';
+import { pressHistoryButton } from '../helpers/history';
+import { landsAt, tabStartsHere } from '../helpers/scroll';
 import { ADMIN_COPY } from '../../client/src/constants/adminCopy';
 import { CHALLENGE_MESSAGE } from '../../client/src/constants/errorCopy';
 
@@ -1481,6 +1483,92 @@ test.describe('Escape after Ctrl+K from a row menu', () => {
       expect(await page.evaluate(() => (window as unknown as { landed: string[] }).landed), `one focus, on ${takesFocus}`).toEqual([takesFocus]);
     });
   }
+});
+
+// Back, Forward and a typed fragment close an open row menu, as they close the navbar's panels, and
+// focus in it goes back to its button: the menu used to stay open over the page Back landed on.
+test.describe('a row menu and history', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  const expectClosedOn = async (page: Page, target: Account) => {
+    await expect(actionsMenu(page, target)).toHaveCount(0);
+    await expect(actionsButton(page, target)).toHaveAttribute('aria-expanded', 'false');
+    await expect(actionsButton(page, target)).toBeFocused();
+  };
+  const openByKeys = async (page: Page, target: Account) => {
+    await actionsButton(page, target).focus();
+    await page.keyboard.press('Enter');
+    await expect(menuItem(page, target, ADMIN_COPY.makeModerator)).toBeFocused();
+  };
+
+  test('a typed fragment, Back and Forward each close an open row menu, and focus in it goes back to its button', async ({ page }) => {
+    const target = await register(page, 'menuhist');
+    await registerAdmin(page);
+    await gotoAdmin(page);
+    await page.mouse.move(5, 700);
+
+    await openByKeys(page, target);
+    await page.evaluate(() => { location.hash = 'typed'; });
+    await expectClosedOn(page, target);
+
+    await openByKeys(page, target);
+    await page.goBack();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+    await expectClosedOn(page, target);
+
+    await openByKeys(page, target);
+    await page.goForward();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe('#typed');
+    await expectClosedOn(page, target);
+  });
+
+  test("the mouse's Back button closes it too, and Forward with nowhere to go leaves it open with focus in it", async ({ page }) => {
+    const target = await register(page, 'menumouse');
+    await registerAdmin(page);
+    await gotoAdmin(page);
+    await page.evaluate(() => { location.hash = 'typed'; });
+    await page.mouse.move(5, 700);
+
+    // Opened by a click, on its first item.
+    await actionsButton(page, target).click();
+    await expect(menuItem(page, target, ADMIN_COPY.makeModerator)).toBeFocused();
+    await pressHistoryButton(page, 'forward', 200, 700);
+    await page.waitForTimeout(300);
+    await expect(actionsMenu(page, target), 'nowhere to go forward').toBeVisible();
+    await expect(menuItem(page, target, ADMIN_COPY.makeModerator)).toBeFocused();
+
+    await pressHistoryButton(page, 'back', 200, 700);
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+    await expectClosedOn(page, target);
+  });
+
+  test.describe('in a short window', () => {
+    test.use({ viewport: { width: 1280, height: 400 } });
+
+    // The second entry shows the target's row; Back lands on the first, at the top, where it is
+    // below the window.
+    test('a button Back leaves out of sight gives focus up, so Space scrolls the page and the next Tab starts where the reader is', async ({ page }) => {
+      const target = await register(page, 'menuaway');
+      await registerAdmin(page);
+      await gotoAdmin(page);
+      await page.mouse.move(5, 300);
+      await page.evaluate(() => { location.hash = 'second'; });
+      await rowOf(page, target).evaluate(el => el.scrollIntoView({ block: 'end' }));
+      await openByKeys(page, target);
+
+      await page.goBack();
+      await landsAt(page, 0);
+      await expect(actionsMenu(page, target)).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => document.activeElement === document.body), 'focus on the page').toBe(true);
+      await page.keyboard.press('Space');
+      await expect.poll(() => page.evaluate(() => window.scrollY), 'Space scrolled the page').toBeGreaterThan(0);
+      await expect(actionsMenu(page, target), 'Space opened nothing').toHaveCount(0);
+
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await landsAt(page, 0);
+      await tabStartsHere(page, actionsButton(page, target));
+    });
+  });
 });
 
 test.describe('on a phone 320px wide', () => {
