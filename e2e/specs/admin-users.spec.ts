@@ -989,6 +989,9 @@ test.describe('the actions', () => {
     await trigger.click();
     await expect(actionsMenu(page, target)).toHaveCount(0);
 
+    // The heading shows as the delete lands. The click on Delete can scroll the page while the menu
+    // slides in, and out of sight the heading wouldn't take focus.
+    await page.evaluate(() => window.scrollTo(0, 0));
     held.release();
     await expect(toast(page, ADMIN_COPY.deleted(target.username))).toBeVisible();
     await expect(rowOf(page, target)).toHaveCount(0);
@@ -1568,6 +1571,104 @@ test.describe('a row menu and history', () => {
       await landsAt(page, 0);
       await tabStartsHere(page, actionsButton(page, target));
     });
+  });
+});
+
+// Back, Forward and a typed fragment close a row's dialog (ConfirmModal), and its "…" button used to
+// take focus back wherever Back left it: out of sight, the reader's next Space opened its menu.
+test.describe('focus after a dialog that Back closes', () => {
+  // Short enough for the page to scroll a row's button away.
+  test.use({ viewport: { width: 1280, height: 400 } });
+
+  const deactivateDialog = (page: Page) => page.getByRole('alertdialog', { name: ADMIN_COPY.deactivateTitle, exact: true });
+  const deleteDialog = (page: Page) => page.getByRole('alertdialog', { name: ADMIN_COPY.deleteTitle, exact: true });
+  const navBottom = (page: Page) => page.evaluate(() => document.querySelector('nav')!.getBoundingClientRect().bottom);
+  const focusOnPage = (page: Page) => page.evaluate(() => document.activeElement === document.body);
+
+  // Older accounts first: the target's row comes second, under the admin's, with rows below it.
+  async function setUp(page: Page, name: string): Promise<Account> {
+    for (let i = 0; i < 5; i++) await register(page, `${name}pad${i}`);
+    const target = await register(page, name);
+    await registerAdmin(page);
+    await gotoAdmin(page);
+    await page.mouse.move(5, 300);
+    return target;
+  }
+  // A second entry of the page, made by a typed fragment, with the target's row in view there.
+  async function secondEntryAt(page: Page, target: Account) {
+    await page.waitForTimeout(400);
+    await page.evaluate(() => { location.hash = 'second'; });
+    await rowOf(page, target).evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(400);
+  }
+  async function openDeactivate(page: Page, target: Account) {
+    await actionsButton(page, target).focus();
+    await page.keyboard.press('Enter');
+    await expect(menuItem(page, target, ADMIN_COPY.makeModerator)).toBeFocused();
+    await menuItem(page, target, ADMIN_COPY.deactivate).click();
+    await expect(deactivateDialog(page)).toBeVisible();
+  }
+
+  test("a dialog Back closes leaves focus on the page when the row's button ends out of sight, so Space scrolls and the next Tab starts where the reader is", async ({ page }) => {
+    const target = await setUp(page, 'dlgaway');
+    await secondEntryAt(page, target);
+    await openDeactivate(page, target);
+
+    await page.goBack();
+    await expect(deactivateDialog(page)).toHaveCount(0);
+    await landsAt(page, 0);
+    await expect.poll(() => focusOnPage(page), 'focus on the page').toBe(true);
+    await page.keyboard.press('Space');
+    await expect.poll(() => page.evaluate(() => window.scrollY), 'Space scrolled the page').toBeGreaterThan(0);
+    await expect(actionsMenu(page, target), 'Space opened nothing').toHaveCount(0);
+
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await landsAt(page, 0);
+    await tabStartsHere(page, actionsButton(page, target));
+  });
+
+  test('a button Back leaves partly behind the navbar comes out from under it and takes focus', async ({ page }) => {
+    const target = await setUp(page, 'dlgunder');
+    // The first entry with the button's middle at the navbar's bottom edge.
+    const bar = await navBottom(page);
+    const y = await actionsButton(page, target).evaluate((el, bar) => {
+      const r = el.getBoundingClientRect();
+      return Math.round(window.scrollY + r.top + r.height / 2 - bar);
+    }, bar);
+    await page.evaluate(y => window.scrollTo(0, y), y);
+    await landsAt(page, y);
+    await secondEntryAt(page, target);
+    await openDeactivate(page, target);
+
+    await page.goBack();
+    await expect(deactivateDialog(page)).toHaveCount(0);
+    await expect(actionsButton(page, target)).toBeFocused();
+    const top = await actionsButton(page, target).evaluate(el => el.getBoundingClientRect().top);
+    expect(top, 'the button below the navbar').toBeGreaterThanOrEqual(bar);
+  });
+
+  test('a delete that lands after Back closed its dialog gives the Users heading focus only while it shows', async ({ page }) => {
+    const target = await setUp(page, 'dlgdel');
+    // The first entry at the foot of the list, with the heading out of sight.
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const foot = await page.evaluate(() => window.scrollY);
+    await secondEntryAt(page, target);
+    await actionsButton(page, target).click();
+    await menuItem(page, target, ADMIN_COPY.delete).click();
+    await deleteDialog(page).getByLabel(ADMIN_COPY.deleteConfirmLabel(target.username), { exact: true }).fill(target.username);
+    const held = await holdRoute(page, `**/api/admin/users/${target.id}`);
+    await deleteDialog(page).getByRole('button', { name: ADMIN_COPY.delete, exact: true }).click();
+    await held.seen;
+
+    await page.goBack();
+    await expect(deleteDialog(page)).toHaveCount(0);
+    await landsAt(page, foot);
+    held.release();
+    await expect(toast(page, ADMIN_COPY.deleted(target.username))).toBeVisible();
+    await expect(rowOf(page, target)).toHaveCount(0);
+    await page.waitForTimeout(200);
+    await expect(usersHeading(page), 'the heading, out of sight, never takes focus').not.toBeFocused();
+    expect(await focusOnPage(page), 'focus on the page').toBe(true);
   });
 });
 

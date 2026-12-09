@@ -14,7 +14,7 @@ import { ADMIN_COPY } from '../constants/adminCopy'
 import seo from '../constants/seo.json'
 import { adminErrorMessage, listStatus } from '../utils/adminUsers'
 import type { RowAction } from '../utils/adminUsers'
-import { focusLeftNowhere } from '../utils/focus'
+import { focusBelowNavbar, focusLeftNowhere, giveUpFocus, showsBelowNavbar, startTabHere } from '../utils/focus'
 import { showIfDialogClosed } from '../utils/unseenResult'
 
 type DialogKind = 'delete' | 'deactivate'
@@ -113,6 +113,9 @@ export default function AdminPage() {
   const lastDialogRef = useRef<DialogState | null>(null)
   // The account that dialog deleted, if it did.
   const deletedId = useRef<number | null>(null)
+  // Whether the browser closed that dialog (Back, Forward, a typed fragment, its close watcher):
+  // the entry Back lands on can leave the row's button, or the heading, out of sight.
+  const closedByBrowser = useRef(false)
   const afterClose = useRef<AfterClose | null>(null)
 
   const headingId = useId()
@@ -126,9 +129,17 @@ export default function AdminPage() {
 
   // After a delete, focus goes to the Users heading, but only when the delete left it
   // nowhere, or in the row it takes away: anyone who moved on meanwhile keeps their
-  // place. preventScroll: the heading can be a long way up the list.
+  // place. preventScroll: the heading can be a long way up the list. After a dialog the
+  // browser closed, it takes focus only while it shows: out of sight, focus stays on the
+  // page and the next Tab starts where the reader is.
   const focusHeadingIfLost = useCallback((id: number) => {
-    if (focusLeftNowhere(rowFor(id))) headingRef.current?.focus({ preventScroll: true })
+    const heading = headingRef.current
+    if (!heading || !focusLeftNowhere(rowFor(id))) return
+    if (!closedByBrowser.current || showsBelowNavbar(heading)) heading.focus({ preventScroll: true })
+    else {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      startTabHere()
+    }
   }, [])
 
   const onReveal = useCallback((id: number) => {
@@ -189,6 +200,7 @@ export default function AdminPage() {
     openDialogRef.current = next
     lastDialogRef.current = next
     deletedId.current = null
+    closedByBrowser.current = false
     afterClose.current = null
     setDialogError(null)
     setDialog(next)
@@ -208,6 +220,7 @@ export default function AdminPage() {
   // The browser closed the dialog on its own: its action, if one is out, carries on,
   // the row's button shows it, and the live region reads it out.
   const onForcedClose = useCallback(() => {
+    closedByBrowser.current = true
     const open = openDialogRef.current
     closeDialog()
     if (open && busyIds.current.has(open.user.id)) {
@@ -263,13 +276,18 @@ export default function AdminPage() {
   }, [closeDialog, deleteUser, focusHeadingIfLost, markBusy, onHide, setActive, setAnnouncement, showToast])
 
   // Focus follows the outcome: the Users heading after a delete, otherwise the "…"
-  // button that opened the dialog, or the heading if that row has gone meanwhile.
+  // button that opened the dialog, or the heading if that row has gone meanwhile. Back,
+  // Forward or a typed fragment can leave the button off screen or behind the navbar, where
+  // it would take the reader's next Space: focus stays on the page then, even where the
+  // dialog's close gave it, and the next Tab starts where the reader is. Partly behind the
+  // bar, it comes out from under it first.
   const onDialogClosed = useCallback(() => {
     const last = lastDialogRef.current
     if (!last) return
     const trigger = triggerFor(last.user.id)
     if (deletedId.current === last.user.id || !trigger) focusHeadingIfLost(last.user.id)
-    else trigger.focus()
+    else if (showsBelowNavbar(trigger)) focusBelowNavbar(trigger)
+    else if (focusLeftNowhere(trigger)) giveUpFocus(trigger)
   }, [focusHeadingIfLost])
 
   useEffect(() => {
