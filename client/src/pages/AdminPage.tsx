@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { Link, NavigationType, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Search, Users, UserX, X } from 'lucide-react'
@@ -16,8 +16,9 @@ import { ADMIN_COPY } from '../constants/adminCopy'
 import seo from '../constants/seo.json'
 import { adminErrorMessage, listStatus } from '../utils/adminUsers'
 import type { RowAction } from '../utils/adminUsers'
-import { adminSearchFor, parseAdminPage } from '../utils/adminView'
+import { adminSearchFor, parseAdminPage, readAdminSearch, rememberAdminSearch } from '../utils/adminView'
 import { replaceRoute } from '../utils/historyEntry'
+import { setTo } from '../utils/setTo'
 import { focusBelowNavbar, focusLeftNowhere, giveUpFocus, showsBelowNavbar, startTabHere } from '../utils/focus'
 import { showIfDialogClosed } from '../utils/unseenResult'
 
@@ -84,10 +85,23 @@ export default function AdminPage() {
   const navigate = useNavigate()
   // The page the address names.
   const requested = parseAdminPage(location.search)
-  const [search, setSearch] = useState('')
-  // The search the list answers: the box 300 ms after the last keystroke, trimmed, so "kyo"
-  // and "kyo " are one search.
-  const [term, setTerm] = useState('')
+  // The search box, and the search the list answers: the box 300 ms after the last keystroke,
+  // trimmed, so "kyo" and "kyo " are one search. Both start from the one the entry kept.
+  const [search, setSearch] = useReducer(setTo<string>, location, l => readAdminSearch(l.state, l.pathname))
+  const [term, setTerm] = useReducer(setTo<string>, location, l => readAdminSearch(l.state, l.pathname))
+  // Back and Forward bring back the search their entry kept; any other navigation keeps the one
+  // shown, which the entry then keeps. In render, so the list asks for the right search at once.
+  const [navFor, setNavFor] = useState(location)
+  if (location !== navFor) {
+    setNavFor(location)
+    if (navigationType === NavigationType.Pop) {
+      const kept = readAdminSearch(location.state, location.pathname)
+      if (kept !== term) {
+        setTerm(kept)
+        setSearch(kept)
+      }
+    }
+  }
   // The address a search settled at, which shows that search's first page until the address
   // follows it there.
   const [searchedAt, setSearchedAt] = useState<typeof location | null>(null)
@@ -105,6 +119,12 @@ export default function AdminPage() {
     const { pathname, hash } = here.current
     replaceRoute(navigate, { pathname, search: query, hash }, { state: entryState() }, 'stay')
   }, [navigate])
+
+  // The entry keeps the search shown, once per settled search and in each entry the page moves
+  // to. The router's copy of the entry's state goes stale here: never pass location.state on.
+  useEffect(() => {
+    rememberAdminSearch(window.history, location, window.location.pathname, term)
+  }, [location, term])
 
   // A search that settles starts on its first page, and so does clearing one.
   useEffect(() => {

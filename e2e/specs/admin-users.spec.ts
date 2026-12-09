@@ -11,7 +11,7 @@ import { expectBusyNow, expectBusyPattern, idleBox } from '../helpers/busy';
 import { EDGE } from '../helpers/edge';
 import { pressHistoryButton } from '../helpers/history';
 import { ACTIVATIONS, ringOn } from '../helpers/activation';
-import { landsAt, leaveAt, settle as pastTheQuiet, tabStartsHere } from '../helpers/scroll';
+import { landsAt, leaveAt, recordHistoryCalls, settle as pastTheQuiet, tabStartsHere } from '../helpers/scroll';
 import { ADMIN_COPY } from '../../client/src/constants/adminCopy';
 import { CHALLENGE_MESSAGE } from '../../client/src/constants/errorCopy';
 
@@ -2024,6 +2024,144 @@ test.describe('pages', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
     const [prev, middle, next] = await pager(page).locator(':scope > *').evaluateAll(els => els.map(el => el.getBoundingClientRect().top));
     expect([middle, next].map(t => Math.abs(t - prev) < 8), 'one row').toEqual([true, true]);
+  });
+
+  test.describe('a search kept in its history entry', () => {
+    // The answer to a search for `q` on page `n`.
+    const searchedPage = (page: Page, q: string, n: number) => page.waitForResponse(r => {
+      if (new URL(r.url()).pathname !== '/api/admin/users/search') return false;
+      const body = r.request().postDataJSON() as { q: string; page?: number };
+      return body.q === q && (body.page ?? 1) === n;
+    });
+    async function searchFor(page: Page, q: string) {
+      const answer = searchedPage(page, q, 1);
+      await searchBox(page).fill(q);
+      return (await (await answer).json()) as ListedPage;
+    }
+    const keptSearch = (page: Page) =>
+      page.evaluate(() => (history.state as { usr?: { sbAdmin?: unknown } } | null)?.usr?.sbAdmin ?? null);
+    // Every request's address, to show that none holds the search.
+    const addressesOf = (page: Page) => {
+      const seen: string[] = [];
+      page.on('request', r => seen.push(r.url()));
+      page.on('framenavigated', f => seen.push(f.url()));
+      return seen;
+    };
+
+    test('typing a search adds no history entry, writes the entry once it settles, and never puts it in an address', async ({ page }) => {
+      const calls = await recordHistoryCalls(page);
+      await setUp(page);
+      const seen = addressesOf(page);
+      const entries = await page.evaluate(() => history.length);
+      const before = (await calls()).length;
+      const q = `${fx.token}_pg`;
+      const answer = searchedPage(page, q, 1);
+      // A letter every 30 ms, in the page's own time, well inside the 300 ms the search waits.
+      await searchBox(page).evaluate(async (el, q) => {
+        const input = el as HTMLInputElement;
+        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+        input.focus();
+        for (let i = 1; i <= q.length; i++) {
+          setValue.call(input, q.slice(0, i));
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          await new Promise(r => setTimeout(r, 30));
+        }
+      }, q);
+      await answer;
+      await expect(statusLine(page)).toHaveText(ADMIN_COPY.accountsMatch(inserted.length, inserted.length.toLocaleString('en-US')));
+      await expect.poll(() => keptSearch(page)).toEqual({ v: 1, path: '/admin', q });
+      const made = (await calls()).slice(before);
+      expect(made.map(c => c.method), 'one write, in place').toEqual(['replaceState']);
+      expect(made[0].url, 'the address left as it was').toBeNull();
+      expect(await page.evaluate(() => history.length), 'no entry added').toBe(entries);
+      expect(await address(page)).toBe('/admin');
+      expect(seen.filter(u => u.includes(q)), 'no address holds the search').toEqual([]);
+    });
+
+    test("Back and Forward bring back each entry's search, in the box and the list", async ({ page }) => {
+      await setUp(page);
+      const seen = addressesOf(page);
+      const a = `${fx.token}_pg`;
+      const b = `${fx.token}_pg1`;
+      const bFinds = inserted.filter((_, i) => String(i + 1).startsWith('1')).length;
+      await searchFor(page, a);
+      // Page 2 of the search, in an entry of its own that keeps it.
+      let answer = searchedPage(page, a, 2);
+      await pagerLink(page, ADMIN_COPY.next).click();
+      await answer;
+      await expect.poll(() => address(page)).toBe('/admin?page=2');
+      expect(await keptSearch(page)).toEqual({ v: 1, path: '/admin', q: a });
+      // Another search there starts on its own first page, the address following in place.
+      const entries = await page.evaluate(() => history.length);
+      await searchFor(page, b);
+      await expect.poll(() => address(page)).toBe('/admin');
+      await expect(statusLine(page)).toHaveText(ADMIN_COPY.accountsMatch(bFinds, bFinds.toLocaleString('en-US')));
+      expect(await keptSearch(page)).toEqual({ v: 1, path: '/admin', q: b });
+      expect(await page.evaluate(() => history.length)).toBe(entries);
+
+      answer = searchedPage(page, a, 1);
+      await page.goBack();
+      await answer;
+      await expect(searchBox(page)).toHaveValue(a);
+      await expect(statusLine(page)).toHaveText(ADMIN_COPY.accountsMatch(inserted.length, inserted.length.toLocaleString('en-US')));
+      expect(await address(page)).toBe('/admin');
+
+      answer = searchedPage(page, b, 1);
+      await page.goForward();
+      await answer;
+      await expect(searchBox(page)).toHaveValue(b);
+      await expect(statusLine(page)).toHaveText(ADMIN_COPY.accountsMatch(bFinds, bFinds.toLocaleString('en-US')));
+      expect(seen.filter(u => u.includes(a)), 'no address holds a search').toEqual([]);
+    });
+
+    test('leaving the page and coming Back, or a reload, brings back the search and its page', async ({ page }) => {
+      await setUp(page);
+      const seen = addressesOf(page);
+      const a = `${fx.token}_pg`;
+      await searchFor(page, a);
+      let answer = searchedPage(page, a, 2);
+      await pagerLink(page, ADMIN_COPY.next).click();
+      await answer;
+      await expect.poll(() => address(page)).toBe('/admin?page=2');
+
+      await page.getByRole('link', { name: 'Stellar Blade Guide' }).click();
+      await expect.poll(() => address(page)).toBe('/');
+      // Gone, or Back could cancel the home page's render and leave it mounted.
+      await expect(usersHeading(page)).toHaveCount(0);
+      answer = searchedPage(page, a, 2);
+      await page.goBack();
+      await answer;
+      await expect(searchBox(page)).toHaveValue(a);
+      await expect(pager(page).getByText(ADMIN_COPY.pageOf('2', '2'), { exact: true })).toBeVisible();
+
+      answer = searchedPage(page, a, 2);
+      await page.reload();
+      await answer;
+      await expect(searchBox(page)).toHaveValue(a);
+      await expect(pager(page).getByText(ADMIN_COPY.pageOf('2', '2'), { exact: true })).toBeVisible();
+      expect(await address(page)).toBe('/admin?page=2');
+      expect(seen.filter(u => u.includes(a)), 'no address holds the search').toEqual([]);
+    });
+
+    test('a cleared search leaves the entry keeping none, and a new visit opens with none', async ({ page }) => {
+      await setUp(page);
+      const a = `${fx.token}_pg`;
+      await searchFor(page, a);
+      await expect.poll(() => keptSearch(page)).toEqual({ v: 1, path: '/admin', q: a });
+      const listed = listedPage(page, 1);
+      await page.getByRole('button', { name: ADMIN_COPY.clearSearch, exact: true }).click();
+      await listed;
+      await expect.poll(() => keptSearch(page)).toBeNull();
+
+      await searchFor(page, a);
+      await page.getByRole('link', { name: 'Stellar Blade Guide' }).click();
+      await expect(usersHeading(page)).toHaveCount(0);
+      const again = listedPage(page, 1);
+      await openAdminFromMenu(page);
+      await again;
+      await expect(searchBox(page)).toHaveValue('');
+      expect(await keptSearch(page)).toBeNull();
+    });
   });
 });
 
