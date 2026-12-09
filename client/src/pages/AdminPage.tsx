@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { Search, Users, UserX, X } from 'lucide-react'
+import type { MouseEvent } from 'react'
+import { Link, NavigationType, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
+import { ChevronLeft, ChevronRight, Search, Users, UserX, X } from 'lucide-react'
 import SEO from '../components/SEO'
 import ConfirmModal from '../components/ConfirmModal'
 import BusyLabel from '../components/BusyLabel'
@@ -7,13 +9,15 @@ import AdminUserRow from '../components/admin/AdminUserRow'
 import { useAuth } from '../hooks/useAuth'
 import { useAdminUsers } from '../hooks/useAdminUsers'
 import type { AdminUser } from '../hooks/useAdminUsers'
-import { usePageReady } from '../hooks/useScrollMemory'
+import { noteJump, usePageReady } from '../hooks/useScrollMemory'
 import { useToast } from '../context/ToastContext'
 import { ApiError } from '../services/api'
 import { ADMIN_COPY } from '../constants/adminCopy'
 import seo from '../constants/seo.json'
 import { adminErrorMessage, listStatus } from '../utils/adminUsers'
 import type { RowAction } from '../utils/adminUsers'
+import { adminSearchFor, parseAdminPage } from '../utils/adminView'
+import { replaceRoute } from '../utils/historyEntry'
 import { focusBelowNavbar, focusLeftNowhere, giveUpFocus, showsBelowNavbar, startTabHere } from '../utils/focus'
 import { showIfDialogClosed } from '../utils/unseenResult'
 
@@ -55,16 +59,105 @@ function withoutItem<T>(set: ReadonlySet<T>, item: T): ReadonlySet<T> {
 const triggerFor = (id: number) => document.querySelector<HTMLElement>(`[data-admin-actions="${id}"]`)
 const rowFor = (id: number) => document.querySelector<HTMLElement>(`[data-admin-row="${id}"]`)
 
+const SEARCH_DEBOUNCE_MS = 300
+
+// The entry's own state (React Router's usr), which the page's rewrites of its address keep.
+function entryState(): unknown {
+  const state: unknown = window.history.state
+  return state !== null && typeof state === 'object' && 'usr' in state ? state.usr : undefined
+}
+
+// Previous and Next: a 28px tap area, with a radius of its own, so the ring and the hover
+// background share it. On the first and last page each is greyed text, out of reach.
+const PAGER_LINK = 'inline-flex items-center gap-1 h-7 px-2 -mx-2 rounded text-cyan-400 hover:text-cyan-300 hover:bg-gray-800/60 transition-colors'
+const PAGER_OFF = 'inline-flex items-center gap-1 h-7 px-2 -mx-2 text-gray-600 forced-colors:text-[GrayText]'
+
 // /admin, for admins only (ProtectedRoute's adminOnly; the server checks every
-// request). Every account, newest first, searchable; addresses stay masked until
-// revealed one at a time, and a revealed one stays until Hide, leaving the page or
-// signing out, since it lives only in this component's state.
+// request). Every account, newest first, a page at a time, searchable; addresses stay
+// masked until revealed one at a time, and a revealed one stays until Hide, leaving the
+// page or signing out, since it lives only in this component's state.
 export default function AdminPage() {
   const { user: me } = useAuth()
   const { showToast } = useToast()
+  const location = useLocation()
+  const navigationType = useNavigationType()
+  const navigate = useNavigate()
+  // The page the address names.
+  const requested = parseAdminPage(location.search)
   const [search, setSearch] = useState('')
-  const { list, term, searching, setRole, setActive, deleteUser, revealEmail } = useAdminUsers(search)
-  usePageReady(list.data !== undefined)
+  // The search the list answers: the box 300 ms after the last keystroke, trimmed, so "kyo"
+  // and "kyo " are one search.
+  const [term, setTerm] = useState('')
+  // The address a search settled at, which shows that search's first page until the address
+  // follows it there.
+  const [searchedAt, setSearchedAt] = useState<typeof location | null>(null)
+  const listPage = searchedAt === location ? 1 : requested
+  const { list, setRole, setActive, deleteUser, revealEmail } = useAdminUsers(term, listPage)
+  // What shows answers the search and the page asked for, not ones before them.
+  const fresh = list.data !== undefined && !list.isPlaceholderData
+  usePageReady(fresh)
+
+  // The page's own rewrites of its address keep the entry's state, and a refused one leaves
+  // the address as it was.
+  const here = useRef(location)
+  useLayoutEffect(() => { here.current = location })
+  const rewriteAddress = useCallback((query: string) => {
+    const { pathname, hash } = here.current
+    replaceRoute(navigate, { pathname, search: query, hash }, { state: entryState() }, 'stay')
+  }, [navigate])
+
+  // A search that settles starts on its first page, and so does clearing one.
+  useEffect(() => {
+    const id = setTimeout(() => {
+      const next = search.trim()
+      if (next === term) return
+      setTerm(next)
+      setSearchedAt(here.current)
+    }, SEARCH_DEBOUNCE_MS)
+    return () => clearTimeout(id)
+  }, [search, term])
+
+  // The address names the page shown: the first with no query, and the last for one past it.
+  const shownPage = fresh && list.data ? list.data.page : null
+  useEffect(() => {
+    if (shownPage === null) return
+    const query = adminSearchFor(shownPage)
+    if (location.search !== query) rewriteAddress(query)
+  }, [shownPage, location.search, rewriteAddress])
+
+  // Another page of the list, by Previous or Next, opens at its top, as another page of the
+  // site does; Back and Forward leave the place to the browser and the scroll memory, and a
+  // replace keeps it.
+  const pageBefore = useRef(requested)
+  useLayoutEffect(() => {
+    const before = pageBefore.current
+    pageBefore.current = requested
+    if (before === requested || navigationType !== NavigationType.Push) return
+    window.scrollTo(0, 0)
+    noteJump()
+  }, [location, requested, navigationType])
+
+  // Pressed Previous or Next gives the Users heading focus once that page shows, unless the
+  // reader moved focus on meanwhile: the link pressed may have gone with the page before.
+  const pagerRef = useRef<HTMLElement>(null)
+  const pagerTarget = useRef<number | null>(null)
+  const followPager = (e: MouseEvent, page: number) => {
+    if (e.button !== 0 || e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || e.defaultPrevented) return
+    pagerTarget.current = page
+  }
+  useLayoutEffect(() => {
+    const target = pagerTarget.current
+    if (target === null) return
+    if (navigationType === NavigationType.Pop || requested !== target) {
+      pagerTarget.current = null
+      return
+    }
+    if (!fresh) return
+    pagerTarget.current = null
+    if (focusLeftNowhere() || pagerRef.current?.contains(document.activeElement)) {
+      headingRef.current?.focus({ preventScroll: true })
+    }
+  }, [fresh, location, navigationType, requested])
 
   const [revealed, setRevealed] = useState<ReadonlyMap<number, string>>(() => new Map())
   const [revealing, setRevealing] = useState<ReadonlySet<number>>(() => new Set())
@@ -355,9 +448,16 @@ export default function AdminPage() {
     if (focusLeftNowhere(tryAgainRef.current)) headingRef.current?.focus({ preventScroll: true })
   }
 
-  const users = list.data
+  const data = list.data
+  const users = data?.users
   const loadError = list.isError ? list.error : retryingAfter
-  const status = listStatus({ loaded: users !== undefined, searching, term, count: users?.length ?? 0 })
+  // Over the list for another search, the status says searching; over another page of
+  // this one, loading.
+  const searching = search.trim() !== term || (list.isPlaceholderData && data?.term !== term)
+  const loaded = data !== undefined && !(list.isPlaceholderData && data.term === term)
+  const status = listStatus({ loaded, searching, term, count: data?.total ?? 0 })
+  const pageCount = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1
+  const pagerPage = Math.min(shownPage ?? listPage, pageCount)
   const [confirmBefore, confirmAfter] = ADMIN_COPY.deleteConfirmAround
 
   return (
@@ -461,6 +561,45 @@ export default function AdminPage() {
                     />
                   ))}
                 </div>
+              )}
+
+              {pageCount > 1 && (
+                <nav ref={pagerRef} aria-label={ADMIN_COPY.pages} className="mt-4 flex items-center justify-between gap-3 text-sm">
+                  {pagerPage > 1 ? (
+                    <Link
+                      to={{ pathname: location.pathname, search: adminSearchFor(pagerPage - 1) }}
+                      onClick={e => followPager(e, pagerPage - 1)}
+                      className={PAGER_LINK}
+                    >
+                      <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                      {ADMIN_COPY.previous}
+                    </Link>
+                  ) : (
+                    // Not a link on the first page, so nothing reads it out or tabs to it.
+                    <span aria-hidden="true" className={PAGER_OFF}>
+                      <ChevronLeft className="w-4 h-4" />
+                      {ADMIN_COPY.previous}
+                    </span>
+                  )}
+                  <span className="text-gray-400">
+                    {ADMIN_COPY.pageOf(pagerPage.toLocaleString(), pageCount.toLocaleString())}
+                  </span>
+                  {pagerPage < pageCount ? (
+                    <Link
+                      to={{ pathname: location.pathname, search: adminSearchFor(pagerPage + 1) }}
+                      onClick={e => followPager(e, pagerPage + 1)}
+                      className={PAGER_LINK}
+                    >
+                      {ADMIN_COPY.next}
+                      <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                    </Link>
+                  ) : (
+                    <span aria-hidden="true" className={PAGER_OFF}>
+                      {ADMIN_COPY.next}
+                      <ChevronRight className="w-4 h-4" />
+                    </span>
+                  )}
+                </nav>
               )}
             </>
           )}

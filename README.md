@@ -91,7 +91,7 @@ Content is versioned JSON in its own repository, and a content deploy lands in o
 - OAuth binds a single-use `state` to an HttpOnly cookie and a 10-minute Redis record against login CSRF, and links or creates an account only for a provider-verified email, never linking into an account with a password
 - Refresh tokens rotate on every use, a superseded token reused after a 60-second grace ends its session, and a 90-day cap ends every session however often it refreshes
 - Account settings: username, avatar from an image URL (fetched once, moderated by OpenAI, and re-hosted on Cloudinary), password change for password accounts, sign out of all devices, account deletion
-- An admin page: every account with its email masked until one is revealed (each reveal logged by account number), moderator promotion and demotion, deactivation, and deletion through the same function as Settings; admin accounts can't be changed there
+- An admin page: every account, 50 to a page, with its email masked until one is revealed (each reveal logged by account number), moderator promotion and demotion, deactivation, and deletion through the same function as Settings; admin accounts can't be changed there
 
 **Comments**
 - Threaded comments (one level of nesting) on walkthrough, level, and type pages

@@ -37,6 +37,17 @@ if _ENVIRONMENT == 'production':
         raise RuntimeError(f"Missing environment variables: {', '.join(_missing)}")
 
 
+def _admin_page_size() -> int:
+    # Accounts per page of the admin list. Production always takes 50; development may set
+    # fewer, to page through a few accounts.
+    if _ENVIRONMENT != 'development':
+        return 50
+    size = int(_env('ADMIN_PAGE_SIZE', '50'))
+    if not 1 <= size <= 100:
+        raise RuntimeError('ADMIN_PAGE_SIZE must be from 1 to 100')
+    return size
+
+
 def _allowed_hosts() -> list[str]:
     # The site's two hosts and the Host Railway's health checks send; development adds
     # loopback. ALLOWED_HOSTS replaces the whole list.
@@ -74,6 +85,9 @@ class Settings:
     
     # Rate Limiting
     RATE_LIMIT_PER_MINUTE: str = "100/minute"
+
+    # The admin list's page (routers/admin.py).
+    ADMIN_PAGE_SIZE: int = _admin_page_size()
     
     # API
     API_PREFIX: str = "/api"

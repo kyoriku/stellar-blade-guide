@@ -27,6 +27,12 @@ describe('ADMIN_COPY', () => {
     expect(ADMIN_COPY.accountsMatch(3, '3')).toBe('3 accounts match')
   })
 
+  it('names the page shown out of how many, as passed in', () => {
+    expect(ADMIN_COPY.pageOf('2', '3')).toBe('Page 2 of 3')
+    expect(ADMIN_COPY.pageOf('1,200', '1,201')).toBe('Page 1,200 of 1,201')
+    expect([ADMIN_COPY.pages, ADMIN_COPY.previous, ADMIN_COPY.next]).toEqual(['Pages', 'Previous', 'Next'])
+  })
+
   it('names the account in every sentence about one', () => {
     expect(ADMIN_COPY.revealFor('newplayer_22')).toBe('Reveal email for newplayer_22')
     expect(ADMIN_COPY.hideFor('newplayer_22')).toBe('Hide email for newplayer_22')

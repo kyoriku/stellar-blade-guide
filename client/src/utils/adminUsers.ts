@@ -36,17 +36,19 @@ export function rowActions(row: { role: string; is_active: boolean }): RowAction
   return [row.role === 'moderator' ? 'demote' : 'promote', row.is_active ? 'deactivate' : 'reactivate', 'delete']
 }
 
-// A changed row replaces its old self in place. A row the list doesn't hold is
-// left out rather than added: it may not match the current search. The same array
-// comes back when nothing changed, so TanStack has nothing to notify.
-export function replaceRow<T extends { id: number }>(rows: T[] | undefined, row: T): T[] | undefined {
-  if (!rows || !rows.some(r => r.id === row.id)) return rows
-  return rows.map(r => (r.id === row.id ? row : r))
+// A changed row replaces its old self in place on a page of the list. A row the page
+// doesn't hold is left out rather than added: it may not match the current search, or
+// belong on another page. The same page comes back when nothing changed, so TanStack has
+// nothing to notify.
+export function replaceRow<T extends { id: number }, P extends { users: T[] }>(page: P | undefined, row: T): P | undefined {
+  if (!page || !page.users.some(r => r.id === row.id)) return page
+  return { ...page, users: page.users.map(r => (r.id === row.id ? row : r)) }
 }
 
-export function removeRow<T extends { id: number }>(rows: T[] | undefined, id: number): T[] | undefined {
-  if (!rows || !rows.some(r => r.id === id)) return rows
-  return rows.filter(r => r.id !== id)
+// The count of them all goes down with it.
+export function removeRow<T extends { id: number }, P extends { users: T[]; total: number }>(page: P | undefined, id: number): P | undefined {
+  if (!page || !page.users.some(r => r.id === id)) return page
+  return { ...page, users: page.users.filter(r => r.id !== id), total: page.total - 1 }
 }
 
 // The join date in the viewer's own locale and time zone, as the Progress page's

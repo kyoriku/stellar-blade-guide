@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from './useAuth'
 import { NOTIFICATIONS_KEY } from './useNotifications'
 import { API_BASE_URL, ApiError, apiError } from '../services/api'
 import { ADMIN_COPY } from '../constants/adminCopy'
 import { removeRow, replaceRow, searchTooLong } from '../utils/adminUsers'
+import { adminSearchFor } from '../utils/adminView'
 
 // Mirrors AdminUser in server/app/schemas/admin.py: every list, role and active
 // answer is this row. No answer but the reveal ever holds a full address.
@@ -17,6 +18,20 @@ export interface AdminUser {
   role: string
   is_active: boolean
   created_at: string // ISO 8601, with its offset
+}
+
+// Mirrors AdminUserPage: one page of the list or a search, newest first. `page` is the page
+// sent, the last for one asked for past it.
+export interface AdminUserPage {
+  users: AdminUser[]
+  total: number
+  page: number
+  page_size: number
+}
+
+// A page, and the search it answers.
+export interface AdminList extends AdminUserPage {
+  term: string
 }
 
 // What the role route takes: no route can make or unmake an admin.
@@ -32,7 +47,6 @@ interface RevealedEmail {
 // Under ['admin'], which clearUserQueries (AuthContext) drops at every sign-out.
 export const ADMIN_USERS_KEY = ['admin', 'users'] as const
 
-const SEARCH_DEBOUNCE_MS = 300
 // Each covers the whole call: a token refresh inside authFetch, and the body.
 const LIST_TIMEOUT_MS = 15_000
 const REVEAL_TIMEOUT_MS = 15_000
@@ -69,23 +83,15 @@ function eitherSignal(a: AbortSignal, b: AbortSignal): AbortSignal {
 }
 
 /**
- * The admin page's accounts: the list (every account, or a search), and each action
- * on one. `search` is the box as typed; the list follows it 300 ms later, trimmed.
- * Enabled only for an admin. Every call is no-store and has a deadline,
- * and the API's own 403 from any of them refreshes the session once, so a role lost since sign-in
- * ends at the 404 the route guard (ProtectedRoute's adminOnly) shows non-admins.
+ * The admin page's accounts: a page of the list (every account, or a search for `term`,
+ * trimmed), and each action on one. Enabled only for an admin. Every call is no-store and
+ * has a deadline, and the API's own 403 from any of them refreshes the session once, so a
+ * role lost since sign-in ends at the 404 the route guard (ProtectedRoute's adminOnly)
+ * shows non-admins.
  */
-export function useAdminUsers(search: string) {
+export function useAdminUsers(term: string, page: number) {
   const { user, isAuthenticated, isLoading: authLoading, authFetch, refreshToken } = useAuth()
   const queryClient = useQueryClient()
-
-  const [debounced, setDebounced] = useState(search)
-  useEffect(() => {
-    const id = setTimeout(() => setDebounced(search), SEARCH_DEBOUNCE_MS)
-    return () => clearTimeout(id)
-  }, [search])
-  // Trimmed before the key and the request, so "kyo" and "kyo " are one search.
-  const term = debounced.trim()
 
   const request = useCallback(
     (path: string, init: RequestInit, timeoutMs: number, fallback: string, cancel?: AbortSignal): Promise<unknown> => {
@@ -111,22 +117,23 @@ export function useAdminUsers(search: string) {
   useEffect(() => { requestRef.current = request })
 
   const list = useQuery({
-    queryKey: [...ADMIN_USERS_KEY, user?.id, term],
-    queryFn: async ({ signal }) => {
-      // Nothing that long can match, and the server would answer it with a 422.
-      if (searchTooLong(term)) return []
+    queryKey: [...ADMIN_USERS_KEY, user?.id, term, page],
+    queryFn: async ({ signal }): Promise<AdminList> => {
+      // Nothing that long can match, and the server would answer it with a 422. With
+      // nothing found, the page size shows nowhere.
+      if (searchTooLong(term)) return { users: [], total: 0, page: 1, page_size: 50, term }
       // A POST keeps a typed address out of the URL, and so out of every request log.
       const body = term
-        ? await request('/users/search', { method: 'POST', body: JSON.stringify({ q: term }) }, LIST_TIMEOUT_MS, ADMIN_COPY.loadError, signal)
-        : await request('/users', {}, LIST_TIMEOUT_MS, ADMIN_COPY.loadError, signal)
-      return body as AdminUser[]
+        ? await request('/users/search', { method: 'POST', body: JSON.stringify({ q: term, page }) }, LIST_TIMEOUT_MS, ADMIN_COPY.loadError, signal)
+        : await request(`/users${adminSearchFor(page)}`, {}, LIST_TIMEOUT_MS, ADMIN_COPY.loadError, signal)
+      return { ...(body as AdminUserPage), term }
     },
     // The admin role, as the route guard renders nothing else. Not gated on holding a
     // token, unlike useUserStats: after a refresh that failed for a moment, a new
     // search would sit on "Searching…" for good. authFetch refreshes first when it
     // holds no token, and a refresh that fails again lands in the error with Try again.
     enabled: user?.role === 'admin' && isAuthenticated && !authLoading,
-    // The last list stays up while the next search loads.
+    // The last page stays up while the next search or page loads.
     placeholderData: keepPreviousData,
     // Always asked again: roles and statuses change, and nothing invalidates them for
     // us. Kept for no time, so no account list outlives the page.
@@ -142,10 +149,10 @@ export function useAdminUsers(search: string) {
     void queryClient.invalidateQueries({ queryKey: ADMIN_USERS_KEY })
   }, [queryClient])
 
-  // A changed row replaces its old self in every cached list. setQueriesData only
+  // A changed row replaces its old self in every cached page. setQueriesData only
   // touches queries that exist, so a write landing after a sign-out recreates nothing.
   const putRow = useCallback((row: AdminUser) => {
-    queryClient.setQueriesData<AdminUser[]>({ queryKey: ADMIN_USERS_KEY }, old => replaceRow(old, row))
+    queryClient.setQueriesData<AdminList>({ queryKey: ADMIN_USERS_KEY }, old => replaceRow(old, row))
   }, [queryClient])
 
   const roleMutation = useMutation<AdminUser, Error, { id: number; role: AdminRole }>({
@@ -176,7 +183,9 @@ export function useAdminUsers(search: string) {
     networkMode: 'always',
     mutationFn: id => requestRef.current(`/users/${id}`, { method: 'DELETE' }, DELETE_TIMEOUT_MS, ADMIN_COPY.deleteError),
     onSuccess: (_data, id) => {
-      queryClient.setQueriesData<AdminUser[]>({ queryKey: ADMIN_USERS_KEY }, old => removeRow(old, id))
+      queryClient.setQueriesData<AdminList>({ queryKey: ADMIN_USERS_KEY }, old => removeRow(old, id))
+      // The next page's first account moves up into the gap.
+      refreshList()
       // The account's comments are erased now, but this tab may still hold them as they
       // were, text and all. Drop them so the next thread asks again, as Settings does.
       queryClient.removeQueries({ queryKey: ['comments'] })
@@ -207,10 +216,6 @@ export function useAdminUsers(search: string) {
 
   return {
     list,
-    // The search the list answers.
-    term,
-    // A newer search is waiting out the debounce or loading over the last list.
-    searching: search.trim() !== term || list.isPlaceholderData,
     setRole,
     setActive,
     deleteUser,

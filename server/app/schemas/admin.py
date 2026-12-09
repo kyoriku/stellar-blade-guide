@@ -1,6 +1,8 @@
-from typing import Literal, Optional
+from typing import List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, StrictBool, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+
+from app.core.ids import INT4_MAX
 
 
 class AdminUser(BaseModel):
@@ -16,6 +18,15 @@ class AdminUser(BaseModel):
     role: str
     is_active: bool
     created_at: str
+
+
+class AdminUserPage(BaseModel):
+    """One page of the list or a search, newest first. `page` is the page sent: one asked
+    for past the last is answered with the last."""
+    users: List[AdminUser]
+    total: int
+    page: int
+    page_size: int
 
 
 class RevealedEmail(BaseModel):
@@ -34,6 +45,8 @@ class AdminSearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     q: str
+    # A JSON whole number only, as the list's ?page= takes.
+    page: int = Field(1, ge=1, le=INT4_MAX, strict=True)
 
     @field_validator("q")
     @classmethod

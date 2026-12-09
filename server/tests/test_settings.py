@@ -125,6 +125,40 @@ def test_frontend_url_drops_a_trailing_slash(tmp_path):
     assert values["FRONTEND_URL"] == "http://localhost:3000"
 
 
+PAGE_SIZE_PROBE = "from app.config.settings import settings; print(settings.ADMIN_PAGE_SIZE)"
+
+
+def _page_size(tmp_path, env):
+    return subprocess.run(
+        [sys.executable, "-c", PAGE_SIZE_PROBE],
+        cwd=tmp_path,
+        env={"PATH": os.environ["PATH"], "PYTHONPATH": str(SERVER), "PYTHON_DOTENV_DISABLED": "1", **env},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+def test_production_pages_the_admin_list_by_50_whatever_is_set(tmp_path):
+    for value in (None, "", "5", "0", "abc"):
+        env = SECRETS if value is None else {**SECRETS, "ADMIN_PAGE_SIZE": value}
+        result = _page_size(tmp_path, env)
+        assert (result.returncode, result.stdout.strip()) == (0, "50"), (value, result.stderr)
+
+
+def test_development_may_set_a_smaller_admin_page(tmp_path):
+    dev = {"ENVIRONMENT": "development", "DEBUG": "true"}
+    for value, size in ((None, "50"), ("", "50"), ("5", "5"), ("1", "1"), ("100", "100")):
+        env = dev if value is None else {**dev, "ADMIN_PAGE_SIZE": value}
+        result = _page_size(tmp_path, env)
+        assert (result.returncode, result.stdout.strip()) == (0, size), (value, result.stderr)
+    for value in ("0", "101", "-3"):
+        result = _page_size(tmp_path, {**dev, "ADMIN_PAGE_SIZE": value})
+        assert result.returncode != 0
+        assert "ADMIN_PAGE_SIZE must be from 1 to 100" in result.stderr
+    assert _page_size(tmp_path, {**dev, "ADMIN_PAGE_SIZE": "abc"}).returncode != 0
+
+
 def test_production_cookies_carry_the_site_domain_and_secure(monkeypatch):
     # What an unset ENVIRONMENT now gets. The cookie helpers read it at call time.
     monkeypatch.setattr(settings, "ENVIRONMENT", "production")

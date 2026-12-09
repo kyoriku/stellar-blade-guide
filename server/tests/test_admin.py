@@ -49,6 +49,7 @@ import app.core.auth as core_auth
 import app.routers.admin as admin_routes
 import app.routers.users as users_routes
 import app.services.users as users_service
+from app.config.settings import settings
 from app.core.auth import create_access_token
 from app.core.colours import CYAN, RESET
 from app.db.database import Base, get_db
@@ -289,6 +290,8 @@ def _stub_destroy(monkeypatch) -> list:
 @pytest_asyncio.fixture
 async def world(fake_redis, monkeypatch):
     monkeypatch.setattr(core_auth, "redis_client", fake_redis)
+    # Production's page, whatever server/.env sets for development.
+    monkeypatch.setattr(settings, "ADMIN_PAGE_SIZE", 50)
     built = await _build_world(fake_redis)
     built.destroyed = _stub_destroy(monkeypatch)
     yield built
@@ -770,9 +773,9 @@ async def test_a_role_set_by_hand_outside_the_three_still_lists_and_can_be_put_r
 
     r = await world.call("GET", "/api/admin/users", who="site_admin")
     assert r.status_code == 200
-    assert {row["username"]: row["role"] for row in r.json()}["lilyfan"] == "mod"
+    assert {row["username"]: row["role"] for row in r.json()["users"]}["lilyfan"] == "mod"
     r = await world.call("POST", "/api/admin/users/search", who="site_admin", json={"q": "lily"})
-    assert (r.status_code, [row["role"] for row in r.json()]) == (200, ["mod"])
+    assert (r.status_code, [row["role"] for row in r.json()["users"]]) == (200, ["mod"])
 
     r = await world.call("PUT", f"/api/admin/users/{lily}/role", who="site_admin", json={"role": "moderator"})
     assert (r.status_code, r.json()["role"]) == (200, "moderator")
@@ -839,7 +842,7 @@ async def test_no_answer_but_the_reveal_holds_an_address(world):
     answers.append(await world.call("POST", f"/api/admin/users/{world.ids['second_admin']}/email", who="site_admin"))
     answers.append(await world.call("POST", f"/api/admin/users/{UNKNOWN_ID}/email", who="site_admin"))
     assert [r.status_code for r in answers] == [200] * 11 + [403, 404]
-    assert len(answers[0].json()) == len(ACCOUNTS)
+    assert len(answers[0].json()["users"]) == len(ACCOUNTS)
     for r in answers:
         assert _leaks(r.text) == [], r.request.url
 
@@ -850,7 +853,7 @@ async def test_no_answer_but_the_reveal_holds_an_address(world):
 async def test_each_row_holds_the_masked_address_and_the_accounts_state(world):
     r = await world.call("GET", "/api/admin/users", who="site_admin")
     assert r.status_code == 200
-    rows = {row["username"]: row for row in r.json()}
+    rows = {row["username"]: row for row in r.json()["users"]}
     assert rows["newplayer_22"] == {
         "id": world.ids["newplayer_22"],
         "username": "newplayer_22",
@@ -879,13 +882,13 @@ async def _add_accounts(world, *names: str, joined: datetime | None = None) -> N
 async def _list(world) -> list[str]:
     r = await world.call("GET", "/api/admin/users", who="site_admin")
     assert r.status_code == 200
-    return [row["username"] for row in r.json()]
+    return [row["username"] for row in r.json()["users"]]
 
 
 async def _search(world, q) -> list[str]:
     r = await world.call("POST", "/api/admin/users/search", who="site_admin", json={"q": q})
     assert r.status_code == 200, r.text
-    return [row["username"] for row in r.json()]
+    return [row["username"] for row in r.json()["users"]]
 
 
 async def test_the_list_is_every_account_newest_first_ties_broken_by_id(world):
@@ -922,7 +925,7 @@ async def test_like_wildcards_match_literally(world):
 
 async def test_a_blank_search_is_the_whole_list(world):
     whole = (await world.call("GET", "/api/admin/users", who="site_admin")).json()
-    assert len(whole) == len(ACCOUNTS)
+    assert len(whole["users"]) == whole["total"] == len(ACCOUNTS)
     for q in ("", "   ", "\t\n "):
         r = await world.call("POST", "/api/admin/users/search", who="site_admin", json={"q": q})
         assert (r.status_code, r.json()) == (200, whole), repr(q)
@@ -935,7 +938,7 @@ async def test_a_search_the_database_cant_take_finds_nothing_without_a_query(wor
     with _statements(world.engine) as sent:
         r = await world.call("POST", "/api/admin/users/search", who="site_admin",
                              content=json.dumps({"q": q}), headers={"content-type": "application/json"})
-    assert (r.status_code, r.json()) == (200, [])
+    assert (r.status_code, r.json()) == (200, {"users": [], "total": 0, "page": 1, "page_size": 50})
     # The one statement is the admin check's read of the caller.
     assert len(sent) == 1, sent
     assert "users.is_active" in sent[0][0]
@@ -948,6 +951,12 @@ async def test_a_search_the_database_cant_take_finds_nothing_without_a_query(wor
     ({}, "Field required"),
     ({"q": None}, "Input should be a valid string"),
     ({"q": 5}, "Input should be a valid string"),
+    ({"q": "new", "page": 0}, "Input should be greater than or equal to 1"),
+    ({"q": "new", "page": 2**31}, "Input should be less than or equal to 2147483647"),
+    ({"q": "new", "page": "2"}, "Input should be a valid integer"),
+    ({"q": "new", "page": 2.0}, "Input should be a valid integer"),
+    ({"q": "new", "page": True}, "Input should be a valid integer"),
+    ({"q": "new", "page": None}, "Input should be a valid integer"),
 ])
 async def test_a_search_body_the_route_doesnt_take_is_a_422(world, body, detail):
     r = await world.call("POST", "/api/admin/users/search", who="site_admin",
@@ -957,6 +966,69 @@ async def test_a_search_body_the_route_doesnt_take_is_a_422(world, body, detail)
 
 async def test_a_search_of_255_characters_is_taken(world):
     assert await _search(world, "a" * 255) == []
+
+
+async def _page(world, page: int | None = None, q: str | None = None) -> dict:
+    if q is None:
+        r = await world.call("GET", "/api/admin/users" + ("" if page is None else f"?page={page}"), who="site_admin")
+    else:
+        r = await world.call("POST", "/api/admin/users/search", who="site_admin",
+                             json={"q": q} if page is None else {"q": q, "page": page})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    return {**body, "users": [row["username"] for row in body["users"]]}
+
+
+async def test_the_list_comes_a_page_at_a_time_newest_first(world, monkeypatch):
+    monkeypatch.setattr(settings, "ADMIN_PAGE_SIZE", 3)
+    pages = [await _page(world, n) for n in (1, 2, 3)]
+    assert [p["users"] for p in pages] == [NEWEST_FIRST[:3], NEWEST_FIRST[3:6], NEWEST_FIRST[6:]]
+    assert [(p["total"], p["page"], p["page_size"]) for p in pages] == [(7, 1, 3), (7, 2, 3), (7, 3, 3)]
+    # No page asked for is the first.
+    assert await _page(world) == pages[0]
+
+
+async def test_a_search_comes_a_page_at_a_time_in_the_lists_order(world, monkeypatch):
+    monkeypatch.setattr(settings, "ADMIN_PAGE_SIZE", 2)
+    first, second = await _page(world, 1, "admin"), await _page(world, 2, "admin")
+    assert (first["users"], second["users"]) == (["retired_admin", "second_admin"], ["site_admin"])
+    assert [(p["total"], p["page"]) for p in (first, second)] == [(3, 1), (3, 2)]
+    assert await _page(world, q="admin") == first
+
+
+async def test_a_page_past_the_last_is_answered_with_the_last(world, monkeypatch):
+    monkeypatch.setattr(settings, "ADMIN_PAGE_SIZE", 3)
+    for n in (4, 99, 2**31 - 1):
+        last = await _page(world, n)
+        assert (last["users"], last["total"], last["page"]) == ([NEWEST_FIRST[6]], 7, 3), n
+    last = await _page(world, 2, "admin")
+    assert (last["users"], last["total"], last["page"]) == (["retired_admin", "second_admin", "site_admin"], 3, 1)
+    # Nothing found is an empty first page.
+    assert await _page(world, 5, "nobody here") == {"users": [], "total": 0, "page": 1, "page_size": 3}
+
+
+@pytest.mark.parametrize("page", ["0", "-1", "abc", "1.5", str(2**31), ""])
+async def test_a_page_the_list_doesnt_take_is_a_422(world, page):
+    r = await world.call("GET", f"/api/admin/users?page={page}", who="site_admin")
+    assert r.status_code == 422, page
+    assert isinstance(r.json()["detail"], str)
+
+
+async def test_only_the_accounts_a_page_sends_are_logged_as_found_by_address(world, monkeypatch, app_log):
+    # Addresses are unique only as stored, so two accounts can hold one in different cases.
+    monkeypatch.setattr(settings, "ADMIN_PAGE_SIZE", 1)
+    async with world.factory() as s:
+        s.add(User(email="JO.READER@mailhost.example", username="jo_again", password_hash="x",
+                   created_at=T0 + timedelta(days=30), updated_at=T0 + timedelta(days=30)))
+        await s.commit()
+    admin, np = world.ids["site_admin"], world.ids["newplayer_22"]
+    async with world.factory() as s:
+        again = (await s.execute(select(User.id).where(User.username == "jo_again"))).scalar_one()
+    assert (await _page(world, 1, "jo.reader@mailhost.example"))["users"] == ["jo_again"]
+    assert _lines(app_log) == [f"{CYAN}Admin {admin} found user {again} by email address{RESET}"]
+    app_log.clear()
+    assert (await _page(world, 2, "jo.reader@mailhost.example"))["users"] == ["newplayer_22"]
+    assert _lines(app_log) == [f"{CYAN}Admin {admin} found user {np} by email address{RESET}"]
 
 
 async def test_a_search_that_finds_an_account_by_its_whole_address_is_logged(world, app_log):

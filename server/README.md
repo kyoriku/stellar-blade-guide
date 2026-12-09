@@ -110,6 +110,7 @@ Configuration is read from the environment. Locally, `server/.env` (gitignored) 
 | `REFRESH_GRACE_SECONDS` | optional (default 60): how long a just-rotated refresh token is still accepted, so a refresh whose response was lost recovers |
 | `SESSION_MAX_AGE_DAYS` | optional (default 90, and at least 1): absolute session lifetime, counted from sign-in however often the token rotates |
 | `LOG_LEVEL` | optional (default `INFO`): logging level |
+| `ADMIN_PAGE_SIZE` | optional, development only (default 50, from 1 to 100): accounts per page of the admin list, smaller to page through a few accounts; production always takes 50 |
 
 Production refuses to start unless each of these is set and non-empty: `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET_KEY`, `ORIGIN_SECRET`, `OPENAI_API_KEY`, `RESEND_API_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` (`REQUIRED_IN_PRODUCTION` in `app/config/settings.py`). The error names the missing variables and never prints a value. Production sets nothing else: every other variable the app reads defaults to production's value, and Railway supplies the `PORT` the start command listens on.
 
@@ -131,7 +132,7 @@ Every API route is mounted under `/api`, and every one but `/api/health` has its
 | `/api/search` | one ranked search across collectibles, walkthroughs and their sections, and the type, walkthrough category, and level pages (stored, weighted `tsvector` columns and `pg_trgm` similarity in one statement, plus an edit-distance fallback for typos) |
 | `/api/auth` | register / login / logout (one session or all), token refresh, OAuth (Google, Discord), password change and reset |
 | `/api/users` | account settings (username, an avatar fetched from a submitted URL and moderated, account deletion) and completion stats for the Progress page |
-| `/api/admin` | the admin dashboard, admin only: every account with its email masked, one whole address at a time on request (each reveal logged by account number, as is each account a search finds by its whole address), moderator promotion and demotion, deactivation and reactivation (both end the account's sessions), and deletion through the same function as Settings. Admin accounts, the caller's own included, can't be changed here, and these limits count per admin account rather than per address |
+| `/api/admin` | the admin dashboard, admin only: every account, 50 to a page, with its email masked, one whole address at a time on request (each reveal logged by account number, as is each account a search finds by its whole address), moderator promotion and demotion, deactivation and reactivation (both end the account's sessions), and deletion through the same function as Settings. Admin accounts, the caller's own included, can't be changed here, and these limits count per admin account rather than per address |
 | `/api/comments` | threaded comments with AI moderation and soft delete |
 | `/api/progress` | per-user collectible completion (PUT to mark, DELETE to clear), guest-progress sync on login, and bulk clear or mark found for everything, a level, or a type, optionally narrowed to one cycle |
 | `/api/notifications` | reply notifications |
