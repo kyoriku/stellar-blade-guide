@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import ErrorPage from '../pages/ErrorPage'
+import { CRASH_MESSAGE, CRASH_TITLE } from '../constants/errorCopy'
 
 interface Props {
   children: ReactNode;
@@ -45,8 +46,8 @@ class ErrorBoundary extends Component<Props, State> {
       return (
         <ErrorPage
           code={null}
-          title="Something went wrong"
-          message="This page hit an error it couldn't recover from. Try again, or head back home."
+          title={CRASH_TITLE}
+          message={CRASH_MESSAGE}
           onRetry={() => window.location.reload()}
         />
       );

@@ -3,6 +3,7 @@ import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type 
 import { readFixtures, type Fixtures } from '../helpers/db';
 import { holdRoute } from '../helpers/route';
 import { BULK_COPY } from '../../client/src/constants/bulkProgressCopy';
+import { CRASH_TITLE } from '../../client/src/constants/errorCopy';
 
 // Past its limit a browser refuses history calls: Safari throws a SecurityError after 100 in
 // 10 seconds, the router's own included. A Contents jump and Back to top rewrite the address
@@ -14,7 +15,7 @@ import { BULK_COPY } from '../../client/src/constants/bulkProgressCopy';
 const LEVEL = '/levels/eidos-7';
 const SECTION = 'parking-tower';
 
-const crashPage = (page: Page) => page.getByRole('heading', { name: 'Something went wrong', exact: true });
+const crashPage = (page: Page) => page.getByRole('heading', { name: CRASH_TITLE, exact: true });
 
 // Uncaught errors, and the error boundary's console line, from here on.
 function watchErrors(page: Page): string[] {

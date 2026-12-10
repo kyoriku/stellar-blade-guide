@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
+import { CRASH_MESSAGE, CRASH_TITLE } from '../../client/src/constants/errorCopy';
 
 // A page that throws while it renders shows the error page inside the layout: the navbar and
 // footer stay, and the next navigation, Back and Forward included, clears it (the page's error
@@ -9,7 +10,7 @@ import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 
 const LEVEL = '/levels/eidos-7';
 
-const crashPage = (page: Page) => page.getByRole('heading', { name: 'Something went wrong', exact: true });
+const crashPage = (page: Page) => page.getByRole('heading', { name: CRASH_TITLE, exact: true });
 const footer = (page: Page) => page.getByRole('navigation', { name: 'Footer' });
 const path = (page: Page) => new URL(page.url()).pathname;
 
@@ -20,6 +21,7 @@ async function breakLevelPage(page: Page) {
 // The error page, with the layout around it still on screen.
 async function expectCrashInLayout(page: Page) {
   await expect(crashPage(page)).toBeVisible();
+  await expect(page.getByText(CRASH_MESSAGE)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Search (Ctrl+K)' })).toBeVisible();
   await expect(footer(page)).toBeVisible();
 }

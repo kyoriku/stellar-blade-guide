@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
+import { CRASH_MESSAGE, CRASH_TITLE } from '../../client/src/constants/errorCopy';
 
 // A crash outside the page's error boundary, here in the navbar, takes the whole site to the
 // root error page, above the router. With no router to answer them, Back and Forward reload
@@ -12,7 +13,8 @@ const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 async function crashTheNavbar(page: Page) {
   await page.getByRole('button', { name: 'Search (Ctrl+K)' }).click();
   await page.getByPlaceholder('Search…').fill('e2e');
-  await expect(heading(page)).toHaveText('Something went wrong');
+  await expect(heading(page)).toHaveText(CRASH_TITLE);
+  await expect(page.getByText(CRASH_MESSAGE)).toBeVisible();
   await expect(page.locator('nav')).toHaveCount(0);
 }
 

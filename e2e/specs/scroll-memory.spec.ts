@@ -4,6 +4,7 @@ import { readFixtures } from '../helpers/db';
 import { defaultFontSize } from '../helpers/font';
 import { holdRoute } from '../helpers/route';
 import { cardsShow, entryKeyHere, fileInstead, landsAt, leaveAt, rebuild, recordHistoryCalls, savedPlaces, savedY, scrollAndWait, sectionsShow, settle, tabStartsHere } from '../helpers/scroll';
+import { CRASH_MESSAGE, CRASH_TITLE } from '../../client/src/constants/errorCopy';
 
 // The scroll memory keeps each history entry's place in the tab's session storage, filed under
 // the entry: React Router's key, or an id the visit's first entry gets in the one history call a
@@ -511,7 +512,8 @@ test.describe('the error screen', () => {
     // An answer the page can't read crashes it, as page-error-boundary.spec.ts does.
     await page.route('**/api/levels/xion', route => route.fulfill({ json: null }));
     await nextLink(page).click();
-    await expect(page.getByRole('heading', { name: 'Something went wrong', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: CRASH_TITLE, exact: true })).toBeVisible();
+    await expect(page.getByText(CRASH_MESSAGE)).toBeVisible();
     const key = await entryKeyHere(page);
     expect(await scrollAndWait(page, 300), 'the error screen scrolls').toBeGreaterThan(0);
     await page.waitForTimeout(400);
@@ -531,7 +533,8 @@ test.describe('the root error page', () => {
     await page.route('**/api/search/**', route => route.fulfill({ json: { query: 'e2e', total: 1, results: null } }));
     await page.getByRole('button', { name: 'Search (Ctrl+K)', exact: true }).click();
     await page.getByPlaceholder('Search…').fill('e2e');
-    await expect(page.getByRole('heading', { name: 'Something went wrong', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: CRASH_TITLE, exact: true })).toBeVisible();
+    await expect(page.getByText(CRASH_MESSAGE)).toBeVisible();
     await expect(page.locator('nav')).toHaveCount(0);
     expect(await scrollAndWait(page, 0)).toBe(0);
     await page.waitForTimeout(400);

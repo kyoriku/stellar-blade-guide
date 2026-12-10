@@ -6,6 +6,7 @@ import { cardsShow, landsAt, rebuild, scrollAndWait, settle } from '../helpers/s
 import { oauthErrorNotice } from '../../client/src/utils/oauthError';
 import { STORAGE_COPY } from '../../client/src/constants/storageCopy';
 import { COLLECTIBLES, UPGRADES, COSMETICS } from '../../client/src/constants/navigation';
+import { CRASH_TITLE } from '../../client/src/constants/errorCopy';
 
 let fx: Fixtures;
 let ip: string;
@@ -21,7 +22,7 @@ let crashes: Crashes;
 async function watchForCrashes(page: Page): Promise<Crashes> {
   const seen: Crashes = { errorPages: [], pageErrors: [], boundaryLines: [] };
   await page.exposeBinding('__sbErrorPage', (_source, href: string) => { seen.errorPages.push(href); });
-  await page.addInitScript(() => {
+  await page.addInitScript((crashTitle) => {
     const w = window as unknown as { __sbErrorPage?: (href: string) => void; __sbErrorPages?: string[] };
     w.__sbErrorPages = [];
     new MutationObserver((records) => {
@@ -29,13 +30,13 @@ async function watchForCrashes(page: Page): Promise<Crashes> {
         for (const node of record.addedNodes) {
           if (!(node instanceof Element)) continue;
           const headings = node.matches('h1') ? [node] : [...node.querySelectorAll('h1')];
-          if (!headings.some((h) => h.textContent?.trim() === 'Something went wrong')) continue;
+          if (!headings.some((h) => h.textContent?.trim() === crashTitle)) continue;
           w.__sbErrorPages?.push(location.href);
           w.__sbErrorPage?.(location.href);
         }
       }
     }).observe(document, { childList: true, subtree: true });
-  });
+  }, CRASH_TITLE);
   page.on('pageerror', (e) => seen.pageErrors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error' && m.text().startsWith('Uncaught error:')) seen.boundaryLines.push(m.text());
