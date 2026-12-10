@@ -1,11 +1,12 @@
 import { test, expect, type APIRequestContext, type Page, type Request } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
+import { API_ORIGIN } from '../helpers/guard';
 
 // A page from an older build, rebuilt by a browser from its own cache, names entry files this
 // build doesn't have: a request for its script gets a script that reloads the page once, and one
-// for its stylesheet a 302 to this build's. These reach :8000 (uvicorn serving the built dist), as
+// for its stylesheet a 302 to this build's. These reach uvicorn, serving the built dist, as
 // server-meta.spec.ts does.
-const ORIGIN = 'http://localhost:8000';
+const ORIGIN = API_ORIGIN;
 
 const PAGE = `${ORIGIN}/levels/eidos-7`;
 // Entry file names no build has.

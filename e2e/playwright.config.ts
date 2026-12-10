@@ -1,5 +1,9 @@
 import { defineConfig } from '@playwright/test';
 import * as path from 'path';
+import { API_ORIGIN, APP_ORIGIN, assertLocalTargets } from './helpers/guard';
+
+// Before anything is started or asked: the origins may come from the environment.
+assertLocalTargets();
 
 // Browsers use Playwright's default cache (~/.cache/ms-playwright) — the same
 // location `npx playwright install` writes to, and what CI caching expects.
@@ -18,21 +22,21 @@ export default defineConfig({
   globalSetup: './global-setup',
   globalTeardown: './global-teardown',
   use: {
-    baseURL: 'http://localhost:3000', // Vite dev server (live source; :8000 serves a stale dist)
+    baseURL: APP_ORIGIN, // Vite dev server (live source; uvicorn serves the last build of client/dist)
     trace: 'retain-on-failure',
   },
   webServer: [
     {
-      command: 'uv run uvicorn app.main:app --host 127.0.0.1 --port 8000',
+      command: `uv run uvicorn app.main:app --host 127.0.0.1 --port ${new URL(API_ORIGIN).port}`,
       cwd: `${REPO}/server`,
-      url: 'http://localhost:8000/api/health',
+      url: `${API_ORIGIN}/api/health`,
       reuseExistingServer: true,
       timeout: 60_000,
     },
     {
       command: 'npm run dev',
       cwd: `${REPO}/client`,
-      url: 'http://localhost:3000',
+      url: APP_ORIGIN,
       reuseExistingServer: true,
       timeout: 120_000,
     },
