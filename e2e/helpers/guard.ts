@@ -1,15 +1,22 @@
 // Hard safety rail: every target this suite touches must be the local
-// devcontainer stack. Values are HARDCODED on purpose — never read from env
-// or any .env file (server/.env contains live PROD_* connection strings).
+// devcontainer stack. The database and Redis targets are HARDCODED on purpose —
+// never read from env or any .env file (server/.env contains live PROD_*
+// connection strings). Only the two dev servers' origins may move, and only to
+// another localhost port (a private copy's servers): E2E_APP_ORIGIN and E2E_API_ORIGIN.
 
-export const BASE_URL = 'http://localhost:3000';
+// Vite: the app, from live source.
+export const APP_ORIGIN = process.env.E2E_APP_ORIGIN || 'http://localhost:3000';
+// uvicorn: the API, and the built client in client/dist.
+export const API_ORIGIN = process.env.E2E_API_ORIGIN || 'http://localhost:8000';
 export const PG_URL = 'postgresql://postgres:postgres@postgres:5432/stellarblade';
 export const REDIS_HOST = 'redis';
 export const REDIS_PORT = 6379;
 
 export function assertLocalTargets(): void {
-  if (!/^http:\/\/localhost(:\d+)?$/.test(BASE_URL)) {
-    throw new Error(`Refusing to run: baseURL is not localhost: ${BASE_URL}`);
+  for (const [name, origin] of [['E2E_APP_ORIGIN', APP_ORIGIN], ['E2E_API_ORIGIN', API_ORIGIN]]) {
+    if (!/^http:\/\/localhost:\d+$/.test(origin)) {
+      throw new Error(`Refusing to run: ${name} is not http://localhost:<port>: ${origin}`);
+    }
   }
   const pg = new URL(PG_URL);
   if (pg.hostname !== 'postgres' || pg.port !== '5432') {

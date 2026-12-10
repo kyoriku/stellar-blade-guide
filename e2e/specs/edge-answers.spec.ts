@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFixtures, createCommentThread, deleteFixtureComments, type Fixtures } from '../helpers/db';
 import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { EDGE, type Answer } from '../helpers/edge';
-import { CHALLENGE_MESSAGE, COMMENT_CHALLENGE_MESSAGE } from '../../client/src/constants/errorCopy';
+import { CHALLENGE_MESSAGE, COMMENT_CHALLENGE_MESSAGE, CRASH_MESSAGE } from '../../client/src/constants/errorCopy';
 
 // Answers the API never sends, read for what they are (apiError in client/src/services/api.ts):
 // a Cloudflare challenge says to reload, and only Try Again reloads; a body that isn't JSON gets
@@ -93,6 +93,7 @@ test.describe("a page whose data the API didn't answer", () => {
       await page.clock.fastForward(1000);
       return heading(page, 'Something Went Wrong').count();
     }, { intervals: [100], timeout: 15_000 }).toBe(1);
+    await expect(page.getByText(CRASH_MESSAGE), 'the error page, not a crash').toHaveCount(0);
     await expect(heading(page, 'Connection problem')).toHaveCount(0);
     await expect(parserText(page)).toHaveCount(0);
     expect(level.asked, 'three retries, then it stops').toBe(4);
@@ -122,6 +123,7 @@ test.describe("a page whose data the API didn't answer", () => {
     const level = await stubLevel(page, EDGE.html404);
     await page.goto(LEVEL);
     await expect(heading(page, 'Something Went Wrong')).toBeVisible();
+    await expect(page.getByText(CRASH_MESSAGE), 'the error page, not a crash').toHaveCount(0);
     await expect(heading(page, 'Page Not Found')).toHaveCount(0);
     expect(level.asked, 'a 4xx, so not retried').toBe(1);
     level.pass = true;

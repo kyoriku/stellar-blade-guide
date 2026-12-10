@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { chromeTree, type AXNode } from '../helpers/accessibility';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
+import { CRASH_MESSAGE, CRASH_TITLE } from '../../client/src/constants/errorCopy';
 
 // The landmarks a screen reader lists, from Chrome's own tree: the navbar's navigation, then the
 // page's main, then the footer, a content info landmark holding the Footer navigation. The page's
@@ -60,7 +61,8 @@ test('the root error page, above the layout, has a main of its own', async ({ pa
   await page.goto('/levels');
   await page.getByRole('button', { name: 'Search (Ctrl+K)' }).click();
   await page.getByPlaceholder('Search…').fill('e2e');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Something went wrong');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(CRASH_TITLE);
+  await expect(page.getByText(CRASH_MESSAGE)).toBeVisible();
   const tree = await chromeTree(page);
   expect(landmarks(tree)).toEqual([{ role: 'main', name: '', within: [] }]);
   expect(tree.filter((n) => n.role === 'heading' && !n.path.includes('main')).map((n) => n.name)).toEqual([]);

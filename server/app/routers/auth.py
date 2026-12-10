@@ -291,7 +291,7 @@ async def change_password(
     if not current_user.password_hash:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Account uses OAuth login — no password to change"
+            detail="This account signs in with Google or Discord, so there's no password to change."
         )
 
     if not verify_password(body.current_password, current_user.password_hash):

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
+import { CRASH_MESSAGE, CRASH_TITLE } from '../../client/src/constants/errorCopy';
 
 // A page's head names that page for as long as it is on screen. A link moves the address
 // bar at once, but React renders the next page later, as a transition, and a press
@@ -89,7 +90,8 @@ test.describe('the head during a navigation', () => {
     await page.route('**/api/levels/eidos-7', route =>
       route.fulfill({ json: [{ location_name: 'Broken', collectibles: null }] }));
     await page.goto('/levels/eidos-7');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Something went wrong');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(CRASH_TITLE);
+    await expect(page.getByText(CRASH_MESSAGE)).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Footer' })).toBeVisible();
     await expect(page.locator('head link[rel="canonical"]')).toHaveAttribute('href', `${SITE}/levels/eidos-7`);
     await expect(page.locator('head meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');
@@ -104,7 +106,8 @@ test.describe('the head during a navigation', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Eidos 7');
     await page.getByRole('button', { name: 'Search (Ctrl+K)' }).click();
     await page.getByPlaceholder('Search…').fill('e2e');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Something went wrong');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(CRASH_TITLE);
+    await expect(page.getByText(CRASH_MESSAGE)).toBeVisible();
     await expect(page.locator('nav')).toHaveCount(0);
     await expect(page.locator('head link[rel="canonical"]')).toHaveAttribute('href', `${SITE}/levels/eidos-7`);
     await expect(page.locator('head meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');

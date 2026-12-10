@@ -335,6 +335,20 @@ function whenLoaded(fn: () => void): void {
   else window.addEventListener('load', fn, { once: true })
 }
 
+// Chromium holds a reloaded or rebuilt page's offset until the page can reach it, and applies it to
+// whatever page shows by then, one the reader opened during the load included. So a first load the
+// app restores turns the browser's restore off while the load is out. It comes back one task after
+// load, since Chromium checks the mode when it applies the offset, not when it saves it. An entry
+// opened during the load copies the mode, so it is the app's to restore on its next Back or Forward,
+// and its mode goes back a task after that, since WebKit reads it after popstate, where the commit runs.
+function holdBrowserRestore(): void {
+  if (document.readyState === 'complete') return
+  window.history.scrollRestoration = 'manual'
+  window.addEventListener('load', () => window.setTimeout(() => safely(() => {
+    window.history.scrollRestoration = 'auto'
+  }), 0), { once: true })
+}
+
 function armGuard(r: Restore, y: number): void {
   const raw = Math.abs(r.at.y - y) > 1 ? r.at.y : null
   const armed: Guard = { location: r.location, y, raw, start: r.start, timer: undefined }
@@ -446,14 +460,20 @@ function arrive(location: Location, type: NavigationType): void {
   quietUntil = type === NavigationType.Pop ? performance.now() + QUIET_MS : 0
   waitsForReady = type === NavigationType.Pop && !isReady()
   // A first load (a reload, a rebuilt Back or Forward, a restored tab), a Back or Forward whose
-  // content left memory, or one whose place waits for late content (a thread fetched again). Any
-  // other Back or Forward is the browser's to restore.
+  // content left memory, one whose place waits for late content (a thread fetched again), or one to
+  // an entry opened during a load. Any other Back or Forward is the browser's to restore.
   const firstLoad = leaving === null
-  const saved = restoredFor(location, type) ? savedAt(onScreen) : null
+  // An entry opened during a load the app restores (holdBrowserRestore): its place, else its top.
+  const leftOff = type === NavigationType.Pop && !firstLoad && window.history.scrollRestoration === 'manual'
+  if (leftOff) window.setTimeout(() => safely(() => {
+    if (document.readyState === 'complete') window.history.scrollRestoration = 'auto'
+  }), 0)
+  const saved = restoredFor(location, type) ? savedAt(onScreen) : leftOff ? savedAt(onScreen) ?? { y: 0, a: null } : null
   tabFromPlace = saved ? location : null
   const target = hashTarget(location.hash)
   awaiting = !saved && target !== null && isCommentId(target) && !document.getElementById(target) ? location : null
-  if (saved && (firstLoad || !isReady() || lateFor(saved).length > 0)) {
+  if (saved && firstLoad) holdBrowserRestore()
+  if (saved && (firstLoad || leftOff || !isReady() || lateFor(saved).length > 0)) {
     restore = { location, at: saved, start: firstLoad ? 0 : popAt, firstLoad, readyAt: null, observer: null, timer: undefined }
     tryLand()
   }

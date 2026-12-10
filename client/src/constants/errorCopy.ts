@@ -7,3 +7,6 @@ export const SERVER_ERROR_MESSAGE = 'Something went wrong on our end. Please try
 export const CHALLENGE_MESSAGE = 'Your browser needs to pass a quick security check. Reload the page, then try again.'
 // The same, where a reload would lose typed text.
 export const COMMENT_CHALLENGE_MESSAGE = 'Your browser needs to pass a quick security check. Copy your text, reload the page, then try again.'
+// The page's error boundary: a crash in the browser, which a reload retries.
+export const CRASH_TITLE = 'Something Went Wrong'
+export const CRASH_MESSAGE = "This page hit an error it couldn't recover from. Try again, or head back home."

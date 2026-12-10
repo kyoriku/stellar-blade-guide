@@ -2323,7 +2323,7 @@ async def test_a_provider_only_account_cannot_get_a_password(oauth, provider, re
         headers={"Authorization": f"Bearer {access_token}"},
     )
     assert changed.status_code == 400
-    assert "no password" in changed.json()["detail"]
+    assert changed.json()["detail"] == "This account signs in with Google or Discord, so there's no password to change."
 
     await _forgot(oauth, "oauth@example.com")
     assert await oauth.redis.keys("password_reset:*") == []

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
+import { CRASH_TITLE } from '../../client/src/constants/errorCopy';
 
 // A hash that doesn't decode names nothing, so the page opens as it would with no hash
 // (utils/hashTarget.ts).
@@ -13,7 +14,7 @@ const TYPE = { path: '/cosmetics/nano-suits', ready: CARD };
 const PASSCODES = { path: '/collectibles/passcodes', ready: CARD };
 const WALKTHROUGH = { path: '/walkthroughs/main-story/eye-of-the-hurricane', ready: 'section > div.walkthrough-content[id]' };
 
-const crashPage = (page: Page) => page.getByRole('heading', { name: 'Something went wrong', exact: true });
+const crashPage = (page: Page) => page.getByRole('heading', { name: CRASH_TITLE, exact: true });
 const hashNow = (page: Page) => page.evaluate(() => location.hash);
 
 // The page's content or the crash page, whichever the data's arrival brings.

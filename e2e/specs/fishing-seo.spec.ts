@@ -3,6 +3,8 @@ import fs from 'fs';
 import path from 'path';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
+import { expectCurrentBuild } from '../helpers/build';
+import { API_ORIGIN } from '../helpers/guard';
 
 // The hand-written head copy for the Fishing category and its four pages lives
 // in seo.json, which both the server's head injection (seo_head.py) and the
@@ -32,12 +34,15 @@ const escapeHtml = (s: string) => s
   .replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
 
 test.describe('fishing head copy', () => {
+  // The raw reads come from uvicorn's last build of client/dist.
+  test.beforeAll(expectCurrentBuild);
+
   test.beforeEach(async ({ context }) => {
     await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: nextTestIp() });
   });
 
   test('the list page serves its seo.json copy raw and hydrated', async ({ page, request }) => {
-    const body = await (await request.get('http://localhost:8000/walkthroughs/fishing')).text();
+    const body = await (await request.get(`${API_ORIGIN}/walkthroughs/fishing`)).text();
     expect(body).toContain(`<title data-seo="server">${escapeHtml(FISHING.title)}${SUFFIX}</title>`);
     expect(body).toContain(`name="description" content="${escapeHtml(FISHING.description)}"`);
 
@@ -51,7 +56,7 @@ test.describe('fishing head copy', () => {
   for (const [slug, heading] of PAGES) {
     test(`${slug} serves its own copy raw and hydrated`, async ({ page, request }) => {
       const copy = FISHING.pages[slug];
-      const body = await (await request.get(`http://localhost:8000/walkthroughs/fishing/${slug}`)).text();
+      const body = await (await request.get(`${API_ORIGIN}/walkthroughs/fishing/${slug}`)).text();
       expect(body).toContain(`<title data-seo="server">${escapeHtml(copy.title)}${SUFFIX}</title>`);
       expect(body).toContain(`name="description" content="${escapeHtml(copy.description)}"`);
       expect(body).not.toContain(`${heading} Walkthrough`);
@@ -76,7 +81,7 @@ test.describe('fishing head copy', () => {
   });
 
   test('a category without copy keeps the generated head', async ({ page, request }) => {
-    const body = await (await request.get('http://localhost:8000/walkthroughs/side-quests')).text();
+    const body = await (await request.get(`${API_ORIGIN}/walkthroughs/side-quests`)).text();
     expect(body).toContain(`<title data-seo="server">Side Quests Walkthroughs${SUFFIX}</title>`);
     await page.goto('/walkthroughs/side-quests');
     await expect(page).toHaveTitle(`Side Quests Walkthroughs${SUFFIX}`);
