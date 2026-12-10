@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
+import { expectCurrentBuild } from '../helpers/build';
 import { API_ORIGIN } from '../helpers/guard';
 
 // The hand-written head copy for the Fishing category and its four pages lives
@@ -33,6 +34,9 @@ const escapeHtml = (s: string) => s
   .replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
 
 test.describe('fishing head copy', () => {
+  // The raw reads come from uvicorn's last build of client/dist.
+  test.beforeAll(expectCurrentBuild);
+
   test.beforeEach(async ({ context }) => {
     await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: nextTestIp() });
   });

@@ -1,18 +1,20 @@
 import { test, expect } from '@playwright/test';
 import { readFixtures, type Fixtures } from '../helpers/db';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
+import { expectCurrentBuild } from '../helpers/build';
 import { API_ORIGIN } from '../helpers/guard';
 
 // Raw-HTML proofs for the server-injected head tags: these fetch uvicorn
 // directly (serving the built dist with heads spliced at the <!--seo-->
-// marker), never Vite, whose dev shell has no injection. global-setup
-// rebuilds the dist when the marker is missing, and the server re-reads the
-// shell per request in DEBUG, so these never race a stale build.
+// marker), never Vite, whose dev shell has no injection. A build older than
+// the client's sources fails them first; the server re-reads the shell per
+// request in DEBUG, so a fresh build needs no restart.
 
 let fx: Fixtures;
 
 test.describe('server-injected head tags', () => {
   test.beforeAll(() => {
+    expectCurrentBuild();
     fx = readFixtures();
   });
 

@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext, type Page, type Request } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
+import { expectCurrentBuild } from '../helpers/build';
 import { API_ORIGIN } from '../helpers/guard';
 
 // A page from an older build, rebuilt by a browser from its own cache, names entry files this
@@ -112,6 +113,8 @@ async function watchNavigations(page: Page): Promise<{ settled: Promise<string[]
 }
 
 test.describe('pages from an older build', () => {
+  test.beforeAll(expectCurrentBuild);
+
   test.beforeEach(async ({ page }) => {
     ip = nextTestIp();
     // The page's, not the context's: those would replace any headers the config sets.
