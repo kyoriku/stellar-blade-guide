@@ -794,6 +794,82 @@ test.describe('restoring', () => {
     expect({ y: kept.y, a: kept.a }, "the walkthrough's place as it was").toEqual({ y: savedAtFirst, a });
   });
 
+  // The walkthrough reloaded with its place in the thread and its load still out (an image the test
+  // adds stands in for anything slow, such as its eager images on a slow connection); the reader
+  // opens another page from the navbar before the thread is in. Chromium held the walkthrough's
+  // offset for the end of its load and applied it to the page then on screen.
+  async function leaveBeforeLoad(page: Page, open: () => Promise<void>) {
+    const hold = await stubThread(page);
+    await openWalkthrough(page);
+    const y = await page.locator(`#comment-${COMMENTS + 11}`).evaluate(el => Math.round(el.getBoundingClientRect().top + window.scrollY - 120));
+    const key = await leaveAt(page, y);
+    const saved = (await savedPlaces(page))[key];
+    const thread = hold();
+    let endLoad!: () => void;
+    const held = new Promise<void>(resolve => { endLoad = resolve; });
+    await page.route('**/e2e-held-load.png', async route => { await held; await route.fulfill({ status: 404, body: '' }); });
+    await page.addInitScript(() => {
+      (window as unknown as { held: HTMLImageElement }).held = Object.assign(document.createElement('img'), { src: '/e2e-held-load.png' });
+    });
+    await page.reload({ waitUntil: 'commit' });
+    await thread.seen;
+    await sectionsShow(page);
+    await expect(page.locator('main a').filter({ hasText: /^Next/ })).toBeAttached();
+    await page.mouse.move(5, 700);
+    await open();
+    expect(await page.evaluate(() => document.readyState !== 'complete'), 'the reloaded page is still loading').toBe(true);
+    return { saved, thread, endLoad };
+  }
+  const openMainStory = async (page: Page) => {
+    await page.locator('nav').getByRole('link', { name: 'Walkthroughs', exact: true }).hover();
+    await page.locator('nav').getByRole('link', { name: 'Main Story', exact: true }).click();
+    await expect(page).toHaveURL(/\/walkthroughs\/main-story$/);
+    await expect(page.locator('main a[href^="/walkthroughs/main-story/"]').first()).toBeVisible();
+  };
+  const loadEnds = async (page: Page) => {
+    await page.waitForFunction(() => document.readyState === 'complete');
+    await page.waitForTimeout(400);
+  };
+  const offset = (page: Page) => page.evaluate(() => Math.round(window.scrollY));
+
+  test("a page opened before a reloaded page's load ends opens at its top, and stays there once it ends", async ({ page }) => {
+    const { thread, endLoad } = await leaveBeforeLoad(page, () => openMainStory(page));
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), 'a list long enough to scroll').toBeGreaterThan(500);
+    expect(await offset(page), 'the list opens at its top').toBe(0);
+    endLoad();
+    await loadEnds(page);
+    expect(await offset(page), 'still at its top once the load ends').toBe(0);
+    thread.release();
+  });
+
+  test("a long page opened before a reloaded page's load ends stays at its top", async ({ page }) => {
+    const { thread, endLoad } = await leaveBeforeLoad(page, async () => {
+      await page.locator('nav').getByRole('link', { name: 'Collectibles', exact: true }).hover();
+      await page.locator('nav').getByRole('link', { name: 'Documents', exact: true }).click();
+      await expect(page).toHaveURL(/\/collectibles\/documents$/);
+      await expect(page.locator('main article').first()).toBeVisible();
+    });
+    // Long enough to reach the walkthrough's offset, which Chromium applied as soon as it could.
+    await page.waitForTimeout(600);
+    expect(await offset(page), 'at its top while the load is out').toBe(0);
+    endLoad();
+    await loadEnds(page);
+    expect(await offset(page), 'still at its top once the load ends').toBe(0);
+    thread.release();
+  });
+
+  test("Back to a reloaded page left before its load ended returns to the reader's place", async ({ page }) => {
+    const { saved, thread, endLoad } = await leaveBeforeLoad(page, () => openMainStory(page));
+    endLoad();
+    thread.release();
+    await loadEnds(page);
+    await page.goBack();
+    await expect(heading(page, 'Eye of the Hurricane')).toBeVisible();
+    await landsAt(page, saved.y);
+    await page.waitForTimeout(500);
+    expect(await offset(page), 'still there').toBe(saved.y);
+  });
+
   test("a rebuild at another width lands on the element the place names, not the old offset", async ({ page }) => {
     await openWalkthrough(page);
     const key = await leaveAt(page, 4000);
