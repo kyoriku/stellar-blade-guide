@@ -167,6 +167,13 @@ async function visuallyHidden(locator: Locator): Promise<boolean> {
   return b !== null && b.width <= 1 && b.height <= 1;
 }
 
+// Space scrolls the page smoothly, and a scrollTo made while that scroll still runs doesn't stop
+// it: the page has left the top and stays put for two frames.
+const scrolledAndStill = (page: Page) => page.evaluate(() => new Promise<boolean>(resolve => {
+  const y = window.scrollY;
+  requestAnimationFrame(() => requestAnimationFrame(() => resolve(y > 0 && window.scrollY === y)));
+}));
+
 // The row ids the table shows, in its order.
 const tableIds = (page: Page) =>
   usersTable(page).locator('[data-admin-row]').evaluateAll(rows => rows.map(r => Number(r.getAttribute('data-admin-row'))));
@@ -1575,7 +1582,7 @@ test.describe('a row menu and history', () => {
       await expect(actionsMenu(page, target)).toHaveCount(0);
       await expect.poll(() => page.evaluate(() => document.activeElement === document.body), 'focus on the page').toBe(true);
       await page.keyboard.press('Space');
-      await expect.poll(() => page.evaluate(() => window.scrollY), 'Space scrolled the page').toBeGreaterThan(0);
+      await expect.poll(() => scrolledAndStill(page), 'Space scrolled the page').toBe(true);
       await expect(actionsMenu(page, target), 'Space opened nothing').toHaveCount(0);
 
       await page.evaluate(() => window.scrollTo(0, 0));
@@ -1630,7 +1637,7 @@ test.describe('focus after a dialog that Back closes', () => {
     await landsAt(page, 0);
     await expect.poll(() => focusOnPage(page), 'focus on the page').toBe(true);
     await page.keyboard.press('Space');
-    await expect.poll(() => page.evaluate(() => window.scrollY), 'Space scrolled the page').toBeGreaterThan(0);
+    await expect.poll(() => scrolledAndStill(page), 'Space scrolled the page').toBe(true);
     await expect(actionsMenu(page, target), 'Space opened nothing').toHaveCount(0);
 
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -1919,10 +1926,10 @@ test.describe('pages', () => {
     // The DOM's click, which scrolls nothing into view first.
     let answer = listedPage(page, 2);
     await pagerLink(page, ADMIN_COPY.next).evaluate(el => (el as HTMLElement).click());
-    await answer;
+    const second = ((await (await answer).json()) as ListedPage).users.map(r => r.id);
     await expect.poll(() => address(page)).toBe('/admin?page=2');
     await landsAt(page, 0);
-    const second = await tableIds(page);
+    await expect.poll(() => tableIds(page), 'the second page shows').toEqual(second);
     await leaveAt(page, 300);
 
     answer = listedPage(page, 1);
@@ -2034,9 +2041,9 @@ test.describe('pages', () => {
       const first = await tableIds(page);
       let answer = listedPage(page, 2);
       await pagerLink(page, ADMIN_COPY.next).evaluate(el => (el as HTMLElement).click());
-      await answer;
+      const second = ((await (await answer).json()) as ListedPage).users.map(r => r.id);
       await expect.poll(() => address(page)).toBe('/admin?page=2');
-      const second = await tableIds(page);
+      await expect.poll(() => tableIds(page), 'the second page shows').toEqual(second);
       await leaveAt(page, 300);
 
       const held = await holdRoute(page, '**/api/admin/users');
