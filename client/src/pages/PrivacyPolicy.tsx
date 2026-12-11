@@ -77,6 +77,7 @@ export default function PrivacyPolicy() {
             <ul className="list-disc list-inside mt-2 ml-4 space-y-1">
               <li><strong>Cloudflare</strong>: sits in front of the whole site, protects it from attacks and bots, keeps copies of the guide's public content so pages load faster, stores and serves the guide's images, and runs our web analytics</li>
               <li><strong>Railway</strong>: keeps our server logs and its own log of requests, and hosts our server, database, and cache, which hold your account, progress, comments, notifications, and sign-in sessions</li>
+              <li><strong>Sentry</strong>: receives a report when something on the site breaks in your browser. A report includes the error, the lines of the site's code involved, your browser and operating system, and the page address without anything after a ? or #. Sentry is set not to store your IP address or location.</li>
               <li><strong>OpenAI</strong>: checks comment text and the avatar images you set in Settings</li>
               <li><strong>Cloudinary</strong>: stores the avatars you set in Settings and delivers them to visitors' browsers</li>
               <li><strong>Resend</strong>: sends password reset emails, so it receives your email address and the email, including its one-time reset link, which expires after an hour</li>
@@ -124,6 +125,7 @@ export default function PrivacyPolicy() {
             <SectionHeader icon={Clock} id="retention">How Long We Keep It</SectionHeader>
             <ul className="list-disc list-inside mt-2 ml-4 space-y-1">
               <li><strong>Server logs</strong>: Railway, our host, keeps our server logs, and its own log of the requests that reach our server (page loads included), for 90 days. They can't be deleted or changed before then, even if you delete your account.</li>
+              <li><strong>Error reports</strong>: deleted by Sentry after 30 days.</li>
               <li><strong>Your account and its data</strong>: until the account is deleted. Nothing deletes an account automatically, however long it goes unused. If we remove an item from the guide, it also disappears from your progress.</li>
               <li><strong>Deactivated accounts</strong>: if we deactivate an account, it can no longer sign in, but its data is kept and its comments stay visible. Its owner can ask us to delete it.</li>
               <li><strong>Comments</strong>: until you or a moderator delete them, or you delete your account. Deleting a comment erases its text, but we keep a record that you posted a comment on that page and when. A deleted comment disappears from the page, or, while a reply to it is still up, shows as "[deleted]" without your username or avatar.</li>
@@ -139,6 +141,7 @@ export default function PrivacyPolicy() {
               <li><strong>Your comments</strong>: deleting your account erases their text, but we keep a record of where and when each was posted, no longer linked to any account. Each one disappears from its page, or, while a reply to it is still up, shows as "[deleted]" without your username or avatar.</li>
               <li><strong>Notifications you sent</strong>: the ones your replies sent to other people stay, showing "Someone" in place of your username.</li>
               <li><strong>Server logs</strong>: entries already written stay until their 90 days are up.</li>
+              <li><strong>Error reports</strong> don't include any account details, so there's nothing in them tied to your account.</li>
             </ul>
           </section>
 
@@ -166,7 +169,7 @@ export default function PrivacyPolicy() {
           </section>
 
           <div className="text-sm text-gray-400 text-center pt-6 border-t border-gray-700">
-            Last Updated: December 8, 2026
+            Last Updated: December 11, 2026
           </div>
         </div>
       </div>
