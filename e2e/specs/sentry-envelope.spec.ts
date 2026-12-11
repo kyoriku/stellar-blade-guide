@@ -22,8 +22,8 @@ const LEVEL = '/levels/eidos-7';
 // arriving alone shows the case sent nothing.
 const SENTINEL = 'e2e-sentinel';
 
-// Production's policy (server/app/middleware/security_headers.py) with the fake ingest host in
-// connect-src, so a request the real policy would block fails here too.
+// Production's policy with the fake ingest host; server/tests/test_csp.py compares this line with
+// security_headers.py, so a request the real policy would block fails here too.
 const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://res.cloudinary.com https://img.stellarbladeguide.com https://lh3.googleusercontent.com https://cdn.discordapp.com; connect-src 'self' https://cloudflareinsights.com https://o0.ingest.us.invalid; font-src 'self'; base-uri 'self'; form-action 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none';";
 
 interface SentFrame { filename?: string }

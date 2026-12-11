@@ -179,7 +179,7 @@ An outage degrades the service rather than breaking it:
 Starlette prepends middleware, so registration order in `app/main.py` is the reverse of execution order. The request-processing order below (outer to inner) is load-bearing and documented in the code:
 
 1. `logging`: times every request, including rejected ones, sets `X-Process-Time`, and writes an access line for each `/api/` request and, outside `/api/`, only for a page path refused under `trailing-punctuation` (below); OPTIONS requests skip it entirely.
-2. `security_headers`: CSP, HSTS, nosniff, frame denial, and per-path Cache-Control policy.
+2. `security_headers`: CSP (its `connect-src` names the Sentry ingest host the client reports errors to), HSTS, nosniff, frame denial, and per-path Cache-Control policy.
 3. `TrustedHost`: validates the Host header against `ALLOWED_HOSTS`.
 4. `error_handler`: uniform JSON error responses; maps `RedisError` to 503 + Retry-After, and a request value the database refuses (most of SQLSTATE class 22) to a 400.
 5. `GZip`: compresses responses of 1000 bytes or more.

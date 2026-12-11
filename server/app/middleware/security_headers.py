@@ -13,13 +13,18 @@ def add_trusted_host_middleware(app: FastAPI):
     )
 
 
+# The ingest host from the client's Sentry DSN, the one place a reported error is sent: one
+# organization's host, never a wildcard (tests/test_csp.py).
+SENTRY_INGEST_ORIGIN = "https://o4511836633432064.ingest.us.sentry.io"
+
+
 def add_security_headers_middleware(app: FastAPI):
     CSP = (
         "default-src 'self'; "
         "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; "
         "style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: https://res.cloudinary.com https://img.stellarbladeguide.com https://lh3.googleusercontent.com https://cdn.discordapp.com; "
-        "connect-src 'self' https://cloudflareinsights.com; "
+        f"connect-src 'self' https://cloudflareinsights.com {SENTRY_INGEST_ORIGIN}; "
         "font-src 'self'; "
         "base-uri 'self'; "
         "form-action 'self'; "
