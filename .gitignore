@@ -17,6 +17,8 @@ build/
 .env.test.local
 .env.production.local
 .env.prod
+# Any other env file, such as the Sentry plugin's .env.sentry-build-plugin
+.env.*
 
 # IDE and editor files
 .vscode/
