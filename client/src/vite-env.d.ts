@@ -2,6 +2,8 @@
 
 interface ImportMetaEnv {
   readonly VITE_API_BASE_URL?: string
+  // Set only for the Railway build; with it unset the SDK stays out of the bundle (src/sentry.ts).
+  readonly VITE_SENTRY_DSN?: string
 }
 
 interface ImportMeta {

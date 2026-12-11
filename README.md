@@ -49,6 +49,7 @@ An unofficial game guide for *Stellar Blade*: 1,086 collectibles across 21 types
 - Progress tracking with localStorage for guests and API persistence for authenticated users
 - A Progress page for authenticated users, with completion by level, type, and cycle, and bulk actions that clear or mark found a whole level, type, or cycle after a preview counts the change
 - Optimistic progress checkmarks with automatic rollback on failure
+- Client error reporting through Sentry: errors only, no personal data, no IP addresses stored
 
 **Backend**
 - FastAPI with async endpoints

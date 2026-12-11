@@ -6,7 +6,14 @@ RUN npm install -g npm@11.21.1
 COPY client/package*.json ./
 RUN npm ci
 COPY client/ ./
-RUN npm run build
+# Optional Sentry inputs; with none set the build is today's. Railway passes a service variable to a
+# build only through an ARG of its name. No RUN line names the token, so the build log can't print it.
+ARG VITE_SENTRY_DSN
+ARG SENTRY_AUTH_TOKEN
+ARG SENTRY_PROJECT
+ARG RAILWAY_GIT_COMMIT_SHA
+# /assets would serve a source map with a year's cache, so a build that leaves one fails here.
+RUN npm run build && if find dist -name '*.map' | grep -q .; then echo 'client/dist holds a source map' >&2; exit 1; fi
 
 # Stage 2: Run the server
 FROM python:3.14-slim

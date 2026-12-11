@@ -20,6 +20,9 @@ const HISTORY_MESSAGE = 'Write history through utils/historyEntry.ts: a browser 
 const REPLACE_MESSAGE = 'Replace through replaceRoute (utils/historyEntry.ts) or <ReplaceRoute>: React Router lets a refused replace throw.'
 const HISTORY_FILES = ['src/utils/historyEntry.ts', 'src/utils/historyEntry.test.ts']
 const historyProperties = ['pushState', 'replaceState'].map(property => ({ property, message: HISTORY_MESSAGE }))
+// The SDK and every decision about what it reports stay in src/sentry.ts: a value import anywhere
+// else would pull SDK code into a build with no DSN. Type-only imports add nothing to a build.
+const SENTRY_MESSAGE = 'Report errors through src/sentry.ts: a value import here puts the Sentry SDK into every build.'
 const routerReplace = [
   { selector: "ObjectExpression > Property:matches([key.name='replace'], [key.value='replace']):not([value.raw='false'])", message: REPLACE_MESSAGE },
   { selector: "JSXAttribute[name.name='replace']:not([value.expression.raw='false'])", message: REPLACE_MESSAGE },
@@ -66,6 +69,15 @@ export default defineConfig([
     rules: {
       'no-restricted-properties': ['error', ...historyProperties],
       'no-restricted-syntax': ['error', ...routerReplace],
+    },
+  },
+  {
+    files: ['**/*.{ts,tsx}'],
+    ignores: ['src/sentry.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': ['error', {
+        patterns: [{ group: ['@sentry/*'], allowTypeImports: true, message: SENTRY_MESSAGE }],
+      }],
     },
   },
 ])

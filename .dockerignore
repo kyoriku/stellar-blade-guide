@@ -6,6 +6,8 @@ client/public/assets/images
 
 # load_dotenv() would fill unset vars from a baked-in .env, DEBUG and prod credentials included
 **/.env
+# The Sentry plugin reads .env.sentry-build-plugin, which would carry its token into the build
+**/.env.*
 
 # Local installs, caches, and build output; the image builds its own
 **/node_modules

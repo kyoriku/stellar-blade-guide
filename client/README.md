@@ -10,6 +10,7 @@ The React single-page app for [Stellar Blade Guide](../README.md). See the root 
 - **React Router v7** for routing
 - **TanStack Query** for server state (content reads, search, progress and stats, comments, notifications, the admin page's accounts)
 - `yet-another-react-lightbox` for the full-size image viewer, `lucide-react` for icons
+- **Sentry** (`@sentry/react`) reports errors from production builds that have a DSN; `@sentry/vite-plugin` uploads their source maps from a build that holds the token
 - **Vitest** for unit tests
 
 ## Running
@@ -20,7 +21,7 @@ From the repo root, `npm run dev` starts the backend and this client together. T
 npm run dev          # Vite on http://localhost:3000
 ```
 
-The dev server proxies `/api` to the backend on `:8000` (see `vite.config.ts`), so the FastAPI server must be running for content to load. `VITE_API_BASE_URL` overrides the API base URL (defaults to `/api`).
+The dev server proxies `/api` to the backend on `:8000` (see `vite.config.ts`), so the FastAPI server must be running for content to load. `VITE_API_BASE_URL` overrides the API base URL (defaults to `/api`). `VITE_SENTRY_DSN` turns on error reporting, in production builds only: nothing sets it in dev, tests or CI, and with it unset the Sentry SDK isn't in the bundle.
 
 ## Scripts
 
@@ -38,6 +39,8 @@ The dev server proxies `/api` to the backend on `:8000` (see `vite.config.ts`), 
 ```
 src/
   main.tsx           entry: provider stack (ErrorBoundary > QueryClientProvider > Toast > Auth)
+  sentry.ts          error reporting, which main.tsx imports first; only a production build with
+                     a DSN includes it, and utils/sentryScrub.ts decides what each report holds
   App.tsx            all routes (BrowserRouter), inside RootLayout; an address whose path
                      isn't printable text gets the 404 page there instead
   index.css          Tailwind import, the navbar height and jump offset (scroll-anchor),

@@ -112,7 +112,18 @@ Configuration is read from the environment. Locally, `server/.env` (gitignored) 
 | `LOG_LEVEL` | optional (default `INFO`): logging level |
 | `ADMIN_PAGE_SIZE` | optional, development only (default 50, from 1 to 100): accounts per page of the admin list, smaller to page through a few accounts; production always takes 50 |
 
-Production refuses to start unless each of these is set and non-empty: `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET_KEY`, `ORIGIN_SECRET`, `OPENAI_API_KEY`, `RESEND_API_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` (`REQUIRED_IN_PRODUCTION` in `app/config/settings.py`). The error names the missing variables and never prints a value. Production sets nothing else: every other variable the app reads defaults to production's value, and Railway supplies the `PORT` the start command listens on.
+Production refuses to start unless each of these is set and non-empty: `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET_KEY`, `ORIGIN_SECRET`, `OPENAI_API_KEY`, `RESEND_API_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` (`REQUIRED_IN_PRODUCTION` in `app/config/settings.py`). The error names the missing variables and never prints a value. Production sets nothing else at runtime: every other variable the app reads defaults to production's value, and Railway supplies the `PORT` the start command listens on. The client build reads variables of its own, below.
+
+The client build (the Dockerfile's first stage) reads these, each through an `ARG` of its name, which is how Railway passes a service variable to a build. All are optional: with none set, the build is the same as without them. Seal them on Railway, so a PR environment never gets them.
+
+| Variable | Purpose |
+|---|---|
+| `VITE_SENTRY_DSN` | the Sentry project's DSN (Project Settings, Client Keys): a production build with it reports the client's errors to Sentry. It ships in the bundle, so it isn't a secret |
+| `SENTRY_AUTH_TOKEN` | a Sentry organization token (`sntrys_...`, scope `org:ci`): with it, the build uploads its source maps to Sentry and removes them from `dist`. The build fails if it is set without `VITE_SENTRY_DSN` or `SENTRY_PROJECT`, or isn't an organization token |
+| `SENTRY_PROJECT` | the Sentry project's slug, for the upload |
+| `RAILWAY_GIT_COMMIT_SHA` | set by Railway for a deploy from GitHub, never by hand: the release that events and source maps are filed under. Without it the build still reports, with no release, and its log says so |
+
+To turn reporting off, remove `VITE_SENTRY_DSN` and `SENTRY_AUTH_TOKEN` in one change: a token left without the DSN fails the build, and the previous deployment keeps serving.
 
 `ORIGIN_SECRET` and `JWT_SECRET_KEY` are read directly from the environment (in `app/middleware/origin_check.py` and `app/core/auth.py`) rather than through `settings.py`. In production, uvicorn trusts no proxy headers: the Dockerfile's start command passes `--no-proxy-headers`, so the client's address comes only from `CF-Connecting-IP`.
 
@@ -168,7 +179,7 @@ An outage degrades the service rather than breaking it:
 Starlette prepends middleware, so registration order in `app/main.py` is the reverse of execution order. The request-processing order below (outer to inner) is load-bearing and documented in the code:
 
 1. `logging`: times every request, including rejected ones, sets `X-Process-Time`, and writes an access line for each `/api/` request and, outside `/api/`, only for a page path refused under `trailing-punctuation` (below); OPTIONS requests skip it entirely.
-2. `security_headers`: CSP, HSTS, nosniff, frame denial, and per-path Cache-Control policy.
+2. `security_headers`: CSP (its `connect-src` names the Sentry ingest host the client reports errors to), HSTS, nosniff, frame denial, and per-path Cache-Control policy.
 3. `TrustedHost`: validates the Host header against `ALLOWED_HOSTS`.
 4. `error_handler`: uniform JSON error responses; maps `RedisError` to 503 + Retry-After, and a request value the database refuses (most of SQLSTATE class 22) to a 400.
 5. `GZip`: compresses responses of 1000 bytes or more.
@@ -208,7 +219,7 @@ Each content type is written in one transaction, so a run that stops before its 
 
 Schema changes are one-off manual scripts written into `scripts/migrations/` as needed (there is no Alembic). Each runs with `uv run python scripts/migrations/<script>.py` alongside an update to the matching SQLAlchemy model; the directory is gitignored, so the repo holds the model change and never the script. The exception is the two stored generated `search_vector` columns, which sit outside the ORM because nothing writes them: their expressions live in `app/services/search_text.py`, and each column's comment holds a hash of its expression, so `seed_db.py` and the migration can spot a stale one and rebuild it.
 
-Production runs from the repo's multi-stage Dockerfile: Node 22 builds the React app, then a Python 3.14 image runs uvicorn with two workers, serving the API and the built SPA from a single origin as a non-root user. Its start command passes `--no-proxy-headers`: nothing in the app reads the request scheme, and the client's address comes only from Cloudflare's `CF-Connecting-IP`. It also passes `--ws none`: no route takes a WebSocket, and uvicorn's handshake line would log a request's query string as sent. It passes `--no-access-log` too: the app writes its own access line, and uvicorn's would do the same. A custom start command set in Railway would replace this one. The service's variables are exactly the production-required list under Environment Variables.
+Production runs from the repo's multi-stage Dockerfile: Node 22 builds the React app, then a Python 3.14 image runs uvicorn with two workers, serving the API and the built SPA from a single origin as a non-root user. Its start command passes `--no-proxy-headers`: nothing in the app reads the request scheme, and the client's address comes only from Cloudflare's `CF-Connecting-IP`. It also passes `--ws none`: no route takes a WebSocket, and uvicorn's handshake line would log a request's query string as sent. It passes `--no-access-log` too: the app writes its own access line, and uvicorn's would do the same. A custom start command set in Railway would replace this one. The service's variables are the production-required list under Environment Variables, plus the optional client build variables there, sealed. The client stage fails the build if a source map is left in `dist`, since `/assets` would serve it.
 
 ## Testing
 

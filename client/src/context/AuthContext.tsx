@@ -386,6 +386,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           credentials: 'include',
         }),
       )
+    } catch {
+      // The tab signs out below either way, and three callers don't await this, so a failed request mustn't reject.
     } finally {
       setUser(null)
       setAccessToken(null)
