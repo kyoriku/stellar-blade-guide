@@ -1,3 +1,5 @@
+// First, so the SDK is listening before the app's own modules run; a build with no DSN drops it.
+import { SENTRY_ON, rootOptions } from './sentry'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -50,7 +52,11 @@ captureServerHead();
 // the DOM and the tab title never updates on client-side navigation.
 document.querySelectorAll('head [data-seo="server"]').forEach(el => el.remove());
 
-createRoot(document.getElementById('root')!).render(
+// Two calls rather than one with rootOptions, so a build with no DSN folds to today's call, byte for byte.
+const root = SENTRY_ON
+  ? createRoot(document.getElementById('root')!, rootOptions)
+  : createRoot(document.getElementById('root')!)
+root.render(
   <StrictMode>
     {/* The last resort, above the router; a page's crash stops at its error boundary in RootLayout. */}
     <ErrorBoundary>
