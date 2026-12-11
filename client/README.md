@@ -10,7 +10,7 @@ The React single-page app for [Stellar Blade Guide](../README.md). See the root 
 - **React Router v7** for routing
 - **TanStack Query** for server state (content reads, search, progress and stats, comments, notifications, the admin page's accounts)
 - `yet-another-react-lightbox` for the full-size image viewer, `lucide-react` for icons
-- **Sentry** (`@sentry/react`) reports errors from production builds that have a DSN
+- **Sentry** (`@sentry/react`) reports errors from production builds that have a DSN; `@sentry/vite-plugin` uploads their source maps from a build that holds the token
 - **Vitest** for unit tests
 
 ## Running
