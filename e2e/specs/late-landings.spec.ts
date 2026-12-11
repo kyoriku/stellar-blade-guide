@@ -223,6 +223,22 @@ test.describe('Settings', () => {
     await expect(page).toHaveURL(/\/$/);
   });
 
+  test('signing out of all devices still signs this tab out quietly when the sign-out request fails', async ({ page }) => {
+    await newUser(page, 'll_all_offline', true);
+    const pageErrors: string[] = [];
+    page.on('pageerror', e => pageErrors.push(e.message));
+    await page.route('**/api/auth/logout', route => route.abort());
+    await openSettings(page);
+    const failed = page.waitForEvent('requestfailed', request => new URL(request.url()).pathname === '/api/auth/logout');
+    await signOutAll(page).click();
+    await failed;
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(signInLink(page)).toBeVisible();
+    // An unhandled rejection is reported in a task queued after the one that rejected, so two tasks on it has been.
+    await page.evaluate(() => new Promise(resolve => setTimeout(() => setTimeout(resolve, 0), 0)));
+    expect(pageErrors).toEqual([]);
+  });
+
   test('signing out of all devices after the reader has moved on signs out and leaves them there', async ({ page }) => {
     await newUser(page, 'll_all_moved', true);
     await openSettings(page);
