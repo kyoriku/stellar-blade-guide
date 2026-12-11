@@ -4,6 +4,7 @@ import { readFixtures, type Fixtures } from '../helpers/db';
 import { holdRoute } from '../helpers/route';
 import { BULK_COPY } from '../../client/src/constants/bulkProgressCopy';
 import { CRASH_TITLE } from '../../client/src/constants/errorCopy';
+import { isCaughtCrashLine } from '../helpers/crash';
 
 // Past its limit a browser refuses history calls: Safari throws a SecurityError after 100 in
 // 10 seconds, the router's own included. A Contents jump and Back to top rewrite the address
@@ -17,12 +18,12 @@ const SECTION = 'parking-tower';
 
 const crashPage = (page: Page) => page.getByRole('heading', { name: CRASH_TITLE, exact: true });
 
-// Uncaught errors, and the error boundary's console line, from here on.
+// Uncaught errors, and React's console line for a caught crash, from here on.
 function watchErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
-    if (m.type() === 'error' && m.text().startsWith('Uncaught error:')) errors.push(m.text());
+    if (isCaughtCrashLine(m)) errors.push(m.text());
   });
   return errors;
 }

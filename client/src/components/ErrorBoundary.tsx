@@ -1,4 +1,4 @@
-import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { Component, type ReactNode } from 'react'
 import ErrorPage from '../pages/ErrorPage'
 import { CRASH_MESSAGE, CRASH_TITLE } from '../constants/errorCopy'
 
@@ -33,9 +33,8 @@ class ErrorBoundary extends Component<Props, State> {
     return { hasError: false, error: undefined, resetKey: props.resetKey };
   }
 
-  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    // In production this could be sent to an error tracking service like Sentry
-    console.error('Uncaught error:', error, errorInfo);
+  // React's onCaughtError has already logged the error; logging it here too printed every caught crash twice.
+  componentDidCatch() {
     this.props.onCatch?.();
   }
 

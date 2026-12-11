@@ -7,15 +7,16 @@ import { oauthErrorNotice } from '../../client/src/utils/oauthError';
 import { STORAGE_COPY } from '../../client/src/constants/storageCopy';
 import { COLLECTIBLES, UPGRADES, COSMETICS } from '../../client/src/constants/navigation';
 import { CRASH_TITLE } from '../../client/src/constants/errorCopy';
+import { isCaughtCrashLine } from '../helpers/crash';
 
 let fx: Fixtures;
 let ip: string;
 
 // Every test here fails on a crash, seen three ways: an error page ever added to the
 // page (a crash an error boundary catches raises no pageerror, and a later navigation
-// can clear the error page), an uncaught error or rejection, and the error boundary's
-// console line. The first depends on ErrorBoundary's title, the third on its log line's
-// 'Uncaught error:' prefix: both only check for absence, so mirror any change.
+// can clear the error page), an uncaught error or rejection, and React's console line
+// for a caught crash. The first depends on ErrorBoundary's title, the third on React's
+// wording (helpers/crash.ts): both only check for absence, so mirror any change.
 interface Crashes { errorPages: string[]; pageErrors: string[]; boundaryLines: string[] }
 let crashes: Crashes;
 
@@ -39,7 +40,7 @@ async function watchForCrashes(page: Page): Promise<Crashes> {
   }, CRASH_TITLE);
   page.on('pageerror', (e) => seen.pageErrors.push(e.message));
   page.on('console', (m) => {
-    if (m.type() === 'error' && m.text().startsWith('Uncaught error:')) seen.boundaryLines.push(m.text());
+    if (isCaughtCrashLine(m)) seen.boundaryLines.push(m.text());
   });
   return seen;
 }
@@ -274,7 +275,7 @@ test.afterEach(async ({ page }) => {
     .catch(() => []);
   expect([...crashes.errorPages, ...inPage], 'an error page was shown').toEqual([]);
   expect(crashes.pageErrors, 'uncaught errors').toEqual([]);
-  expect(crashes.boundaryLines, "the error boundary's console line").toEqual([]);
+  expect(crashes.boundaryLines, "React's line for a caught crash").toEqual([]);
 });
 
 /**
