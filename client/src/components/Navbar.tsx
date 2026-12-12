@@ -78,8 +78,8 @@ function Navbar() {
   // so guests fire nothing. Rendered only when both have resolved — no
   // fabricated 0% during loading.
   const { data: userStats } = useUserStats();
-  const { completedIds, isLoading: progressLoading } = useProgress();
-  const ringReady = isAuthenticated && !progressLoading && !!userStats && userStats.total.total > 0;
+  const { completedIds, awaiting: progressAwaiting } = useProgress();
+  const ringReady = isAuthenticated && !progressAwaiting && !!userStats && userStats.total.total > 0;
   const ringFound = ringReady ? weightedFound(completedIds, userStats.quantity_overrides) : 0;
   const overallPct = ringReady ? Math.floor((ringFound / userStats.total.total) * 100) : 0;
   const { data: mobileSearchData, isPending: mobileSearchPending, isError: mobileSearchError, error: mobileSearchErrorObj } = useSearch(searchQuery);

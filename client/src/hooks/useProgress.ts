@@ -8,6 +8,7 @@ import type { ProgressWriteResponse } from '../services/api'
 import { STORAGE_COPY } from '../constants/storageCopy'
 import { createGuestMemory, dropGuestIds, guestIds as readGuestIds, markGuest } from '../utils/guestProgress'
 import { setTo } from '../utils/setTo'
+import { awaitingData } from '../utils/queryState'
 
 const PROGRESS_WRITE_KEY = ['progress', 'write']
 
@@ -89,7 +90,7 @@ export function useProgress() {
   const [pendingIds, setPendingIds] = useState<Set<number>>(() => new Set())
 
   // Authenticated state via TanStack Query
-  const { data: serverIds, isLoading: queryLoading, isError: loadFailed, error: loadErr } = useQuery({
+  const progressQuery = useQuery({
     queryKey: ['progress'],
     queryFn: async () => {
       const res = await authFetch(`${API_BASE_URL}/progress`)
@@ -112,6 +113,7 @@ export function useProgress() {
     // entry with pre-commit server state.
     refetchOnWindowFocus: () => queryClient.isMutating({ mutationKey: PROGRESS_WRITE_KEY }) === 0,
   })
+  const { data: serverIds, isLoading: queryLoading, isError: loadFailed, error: loadErr } = progressQuery
 
   // Surface a load failure instead of silently showing zero progress.
   useEffect(() => {
@@ -124,6 +126,10 @@ export function useProgress() {
   )
 
   const isLoading = authLoading || (isAuthenticated && queryLoading)
+  // isLoading plus a fetch held with no progress yet (offline, or a retry in a hidden tab), so a
+  // count waits rather than shows 0. isLoading alone feeds useLateContent, so a restore never
+  // waits on a held fetch.
+  const awaiting = authLoading || (isAuthenticated && awaitingData(progressQuery))
 
   // driftPending (module scope, above) is set when a write's no-op status or a
   // write error reveals the cache was stale. The re-sync invalidation is
@@ -244,5 +250,6 @@ export function useProgress() {
     isToggling,
     toggle,
     isLoading,
+    awaiting,
   }
 }

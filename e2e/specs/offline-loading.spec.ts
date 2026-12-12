@@ -1,12 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
-import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
+import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
+import { readFixtures, type Fixtures } from '../helpers/db';
 import { NETWORK_ERROR_MESSAGE } from '../../client/src/constants/errorCopy';
 
 // A fetch with no data that TanStack holds (fetchStatus 'paused': offline until the browser's
 // 'online' event, or a retry while the tab is hidden) leaves isLoading false, so a page, a thread
-// or a search has to wait with its skeleton, never a 404 or an empty answer, and fill in, in the
-// same document, once the fetch goes. context.setOffline fires 'offline' and 'online' in Chromium,
-// as a dropped connection does.
+// or a search has to wait with its skeleton, never a 404 or an empty answer, and a signed-in
+// reader's count with no number, never 0, and fill in, in the same document, once the fetch goes.
+// context.setOffline fires 'offline' and 'online' in Chromium, as a dropped connection does.
 
 const NOT_FOUND_TITLE = '404 Page Not Found | Stellar Blade Guide';
 const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
@@ -402,6 +403,266 @@ test.describe('the search, offline', () => {
       expect(seen, 'one request, in the same document').toEqual({ api: 1, documents: 0 });
       expect(await sameDocument(page)).toBe(true);
       expect(await shown(page), "never 'No results'").toEqual([]);
+    });
+  });
+});
+
+// Signed in, what counts as found waits for the progress fetch as a page waits for its data: held
+// with nothing cached, the account menu's ring and the Progress page's count show no number, never
+// 0, and fill in by themselves. Stats land first in each test, so only progress is held.
+test.describe("a signed-in reader's progress, held", () => {
+  // The account menu, and its ring, show from lg.
+  test.use({ viewport: { width: 1280, height: 800 } });
+  // The Progress page's line for nothing found, and a ring at 0% as body text reads it: the menu
+  // item's label then its figure, or the page's heading then its ring's.
+  const START_TRACKING = 'Mark collectibles as found on any level or type page to start tracking.';
+  const RING_AT_ZERO = 'Progress0%';
+  let fx: Fixtures;
+  let seq = 0;
+  let ip: string;
+  let user: TestUser;
+  let found: { completed: number; total: number; ids: number[] };
+
+  const progressItem = (page: Page) => page.locator('a[role="menuitem"][href="/progress"]');
+  const openAccountMenu = (page: Page) => page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  const hero = (page: Page) => page.locator('main section').first();
+  const heroCount = (page: Page) => hero(page).getByText(/ collectibles found$/);
+  const heroLine = (page: Page) => page.evaluate(([c, t]) =>
+    `${c.toLocaleString()} of ${t.toLocaleString()} collectibles found`, [found.completed, found.total]);
+  // The Levels card's figures come from stats alone: Eidos 7's is the only level with any found.
+  const eidos7Stat = (page: Page) => page.locator('main section')
+    .filter({ has: page.getByRole('heading', { level: 2, name: 'Levels', exact: true }) })
+    .getByText(new RegExp(`^${found.ids.length}/\\d+ · \\d+%$`));
+  const foundNote = (page: Page) => page.getByText(/^· (all )?\d+ found$/);
+  const ticked = (page: Page) => page.getByRole('button', { name: 'Mark as not found', exact: true });
+  const pct = () => Math.floor((found.completed / found.total) * 100);
+
+  // Enough of Eidos 7's single entries marked found, through the API, for the ring to read 1% or
+  // more, so 0% is never the true answer. Entries come from the live catalogue.
+  async function markOnePercent(page: Page): Promise<typeof found> {
+    const login = await page.request.post('/api/auth/login', {
+      data: { email: user.email, password: user.password },
+      headers: { [TEST_IP_HEADER]: ip },
+    });
+    expect(login.status()).toBe(200);
+    const { access_token } = (await login.json()) as { access_token: string };
+    const headers = { Authorization: `Bearer ${access_token}`, [TEST_IP_HEADER]: ip };
+    const totals = async () => {
+      const r = await page.request.get('/api/users/me/stats', { headers });
+      expect(r.status()).toBe(200);
+      return ((await r.json()) as { total: { completed: number; total: number } }).total;
+    };
+    const level = await page.request.get('/api/levels/eidos-7');
+    expect(level.status()).toBe(200);
+    const singles = ((await level.json()) as { collectibles: { id: number; quantity: number }[] }[])
+      .flatMap(l => l.collectibles).filter(c => c.quantity === 1);
+    const ids = singles.slice(0, Math.ceil((await totals()).total / 100)).map(c => c.id);
+    for (const id of ids) expect((await page.request.put(`/api/progress/${id}`, { headers })).status()).toBe(200);
+    const after = await totals();
+    expect(after.completed, 'each entry counted once').toBe(ids.length);
+    expect(Math.floor((after.completed / after.total) * 100), 'Eidos 7 holds enough single entries')
+      .toBeGreaterThanOrEqual(1);
+    return { ...after, ids };
+  }
+
+  // The progress GET fails as the connection drops, once the listed answers have landed; TanStack
+  // retries it a second later, finds the browser offline and holds it. Later asks go through.
+  async function dropOnProgress(page: Page, first: string[]) {
+    const asked = { n: 0 };
+    const waiting = new Set(first);
+    const landed = new Promise<void>(resolve => {
+      const done = (r: { url(): string }) => {
+        waiting.delete(new URL(r.url()).pathname);
+        if (waiting.size === 0) {
+          page.off('requestfinished', done);
+          resolve();
+        }
+      };
+      page.on('requestfinished', done);
+    });
+    await page.route('**/api/progress', async route => {
+      if (++asked.n > 1) return route.fallback();
+      await landed;
+      await page.context().setOffline(true);
+      return route.abort();
+    });
+    const failed = page.waitForEvent('requestfailed', r => new URL(r.url()).pathname === '/api/progress');
+    return { asked, failed };
+  }
+
+  // Three seconds on the clock: a retry that went would have been asked after one.
+  async function pastTheRetry(page: Page) {
+    for (let second = 0; second < 3; second++) {
+      await settle(page);
+      await page.clock.runFor(1000);
+    }
+    await settle(page);
+  }
+
+  // Offline once the page has heard it: TanStack's own 'offline' listener, added at start-up, runs
+  // before this one, so the next step meets a client that knows it is offline.
+  async function goOffline(page: Page) {
+    await page.evaluate(() => {
+      const w = window as unknown as { __offline: Promise<void> };
+      w.__offline = new Promise(resolve => window.addEventListener('offline', () => resolve(), { once: true }));
+    });
+    await page.context().setOffline(true);
+    await page.evaluate(() => (window as unknown as { __offline: Promise<void> }).__offline);
+  }
+
+  test.beforeAll(() => {
+    fx = readFixtures();
+  });
+
+  test.beforeEach(async ({ page, context }) => {
+    ip = nextTestIp();
+    await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: ip });
+    user = makeUser(fx.token, `progress${++seq}`);
+    await apiRegister(page, user, ip);
+    await page.addInitScript(() => localStorage.setItem('sb_has_session', '1'));
+    found = await markOnePercent(page);
+  });
+
+  test.afterEach(async ({ page }) => {
+    await apiDeleteUser(page, user, ip);
+  });
+
+  test('the Progress page and the ring wait with no count, then fill in by themselves', async ({ page, context }) => {
+    await watchFor(page, [START_TRACKING, RING_AT_ZERO]);
+    await page.clock.install();
+    const { asked, failed } = await dropOnProgress(page, ['/api/users/me/stats']);
+    await page.goto('/progress');
+    await failed;
+    const seen = countRequests(page, '/progress');
+    await mark(page);
+    await pastTheRetry(page);
+
+    await expect(heroCount(page), 'no count while progress is held').toHaveCount(0);
+    await expect(hero(page).locator('.animate-pulse').first()).toBeVisible();
+    await expect(eidos7Stat(page), 'the stats have landed').toBeVisible();
+    await openAccountMenu(page);
+    await expect(progressItem(page), 'no ring while progress is held').toHaveText('Progress');
+    expect(asked.n, 'held, not sent').toBe(1);
+
+    await context.setOffline(false);
+    await expect(hero(page).getByText(await heroLine(page), { exact: true })).toBeVisible();
+    await expect(progressItem(page)).toHaveText(`Progress${pct()}%`);
+    expect(asked.n).toBe(2);
+    expect(seen, 'one request, in the same document').toEqual({ api: 1, documents: 0 });
+    expect(await sameDocument(page)).toBe(true);
+    expect(await shown(page), 'never a count of 0').toEqual([]);
+  });
+
+  test('a level page and the ring wait, then fill in by themselves', async ({ page, context }) => {
+    await watchFor(page, [RING_AT_ZERO]);
+    await page.clock.install();
+    const { asked, failed } = await dropOnProgress(page, ['/api/users/me/stats', '/api/levels/eidos-7']);
+    await page.goto('/levels/eidos-7');
+    await failed;
+    const seen = countRequests(page, '/progress');
+    await mark(page);
+    await pastTheRetry(page);
+
+    await openAccountMenu(page);
+    await expect(progressItem(page), 'no ring while progress is held').toHaveText('Progress');
+    await expect(cards(page).first()).toBeVisible();
+    // As while progress loads online: no found line, every box unticked.
+    await expect(foundNote(page)).toHaveCount(0);
+    await expect(ticked(page)).toHaveCount(0);
+    expect(asked.n, 'held, not sent').toBe(1);
+
+    await context.setOffline(false);
+    await expect(foundNote(page)).toHaveText(`· ${found.completed} found`);
+    await expect(ticked(page)).toHaveCount(found.ids.length);
+    await expect(progressItem(page)).toHaveText(`Progress${pct()}%`);
+    expect(asked.n).toBe(2);
+    expect(seen, 'one request, in the same document').toEqual({ api: 1, documents: 0 });
+    expect(await sameDocument(page)).toBe(true);
+    expect(await shown(page), 'never the ring at 0%').toEqual([]);
+  });
+
+  test('a retry held while the tab is hidden waits with no count, then fills in once the tab shows', async ({ page }) => {
+    await watchFor(page, [START_TRACKING, RING_AT_ZERO]);
+    // The tab reads as hidden until the test shows it: TanStack holds a retry in a hidden tab.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __hidden: boolean };
+      w.__hidden = true;
+      Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => (w.__hidden ? 'hidden' : 'visible') });
+      Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: () => w.__hidden });
+    });
+    await page.clock.install();
+    const asked = { n: 0 };
+    await page.route('**/api/progress', route => (++asked.n === 1
+      ? route.fulfill({ status: 500, json: { detail: 'E2E server error' } })
+      : route.fallback()));
+    const failed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/progress');
+    const stats = page.waitForResponse(r => new URL(r.url()).pathname === '/api/users/me/stats');
+    await page.goto('/progress');
+    await (await failed).finished();
+    await (await stats).finished();
+    const seen = countRequests(page, '/progress');
+    await mark(page);
+    // Past the 1 s retry wait, and the 2 s and 4 s waits that would follow had the retry gone.
+    for (let second = 0; second < 8; second++) {
+      await settle(page);
+      await page.clock.runFor(1000);
+    }
+    await settle(page);
+
+    await expect(heroCount(page), 'no count while progress is held').toHaveCount(0);
+    await expect(hero(page).locator('.animate-pulse').first()).toBeVisible();
+    await expect(eidos7Stat(page), 'the stats have landed').toBeVisible();
+    // The menu stays shut in a hidden tab; its panel is in the page either way.
+    await expect(progressItem(page), 'no ring while progress is held').toHaveText('Progress');
+    expect(asked.n, 'the retry held, not sent').toBe(1);
+
+    await page.evaluate(() => {
+      (window as unknown as { __hidden: boolean }).__hidden = false;
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    });
+    await expect(hero(page).getByText(await heroLine(page), { exact: true })).toBeVisible();
+    await expect(progressItem(page)).toHaveText(`Progress${pct()}%`);
+    expect(asked.n).toBe(2);
+    expect(seen, 'one request, in the same document').toEqual({ api: 1, documents: 0 });
+    expect(await sameDocument(page)).toBe(true);
+    expect(await shown(page), 'never a count of 0').toEqual([]);
+  });
+
+  test.describe('what stays as it was', () => {
+    test('a count already loaded stays while its refetch is held offline, then the refetch goes by itself', async ({ page, context }) => {
+      await watchFor(page, [START_TRACKING, RING_AT_ZERO]);
+      await page.clock.install();
+      await page.goto('/progress');
+      await expect(hero(page).getByText(await heroLine(page), { exact: true })).toBeVisible();
+      await expect(progressItem(page)).toHaveText(`Progress${pct()}%`);
+      const seen = countRequests(page, '/progress');
+      await mark(page);
+      // Past progress's 5-minute staleTime, and inside the 10 minutes after which a tab shown again
+      // refreshes the session (AuthContext), so the token stays and the query stays enabled.
+      await page.clock.fastForward('06:00');
+
+      await goOffline(page);
+      // A tab shown again refetches stale progress (refetchOnWindowFocus); offline, TanStack holds
+      // that refetch with the cached list kept. The page clock then lets TanStack's notify, a
+      // zero-delay timer, reach React before anything is read.
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+      await settle(page);
+      await page.clock.runFor(100);
+      await settle(page);
+
+      await expect(hero(page).getByText(await heroLine(page), { exact: true }), 'the cached count stays').toBeVisible();
+      await expect(progressItem(page), 'the ring stays').toHaveText(`Progress${pct()}%`);
+      expect(seen.api, 'held, not sent').toBe(0);
+
+      const refetched = page.waitForResponse(r => new URL(r.url()).pathname === '/api/progress');
+      await context.setOffline(false);
+      await (await refetched).finished();
+      await settle(page);
+      await expect(hero(page).getByText(await heroLine(page), { exact: true })).toBeVisible();
+      await expect(progressItem(page)).toHaveText(`Progress${pct()}%`);
+      expect(seen, 'one request, in the same document').toEqual({ api: 1, documents: 0 });
+      expect(await sameDocument(page)).toBe(true);
+      expect(await shown(page), 'never a count of 0').toEqual([]);
     });
   });
 });
