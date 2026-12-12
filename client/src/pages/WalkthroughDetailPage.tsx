@@ -260,7 +260,7 @@ function WalkthroughDetailPage() {
             className="hidden lg:block w-64 shrink-0"
           >
             {/* Clears the fixed navbar — see the note in LevelDetailPage. */}
-            <div className="sticky top-[calc(var(--nav-height)+2rem)] pb-4">
+            <div className="sticky top-[calc(var(--nav-height)+2rem)] pb-4 [@media(height<27rem)]:max-h-[calc(100vh-var(--nav-height)-2rem)] [@media(height<27rem)]:overflow-y-auto [@media(height<27rem)]:focus-inset custom-scrollbar">
               <TableOfContents
                 links={tocLinks}
                 activeSection={activeSection}

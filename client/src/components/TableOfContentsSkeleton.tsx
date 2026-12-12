@@ -15,7 +15,8 @@ function TableOfContentsSkeleton() {
       // The caps stay 4rem SMALLER than TableOfContents', which is not drift:
       // the loaded panel has a Back to top button under it (12px mt-3 + 42px
       // button) plus the wrapper's pb-4, about 70px this never has to reserve.
-      className="sticky top-[calc(var(--nav-height)+2rem)] bg-secondary rounded-lg p-3 max-h-[calc(100vh-3rem-var(--nav-height))] overflow-hidden border border-gray-800 shadow-xl"
+      // Below 27rem tall the panel scrolls as one, as the pages' column does.
+      className="sticky top-[calc(var(--nav-height)+2rem)] bg-secondary rounded-lg p-3 max-h-[calc(100vh-3rem-var(--nav-height))] overflow-hidden [@media(height<27rem)]:overflow-y-auto border border-gray-800 shadow-xl"
     >
       <div className="flex items-center gap-3 mb-4 pb-4 border-b border-gray-700">
         <div className="p-2 bg-cyan-500/10 rounded-lg">
@@ -24,7 +25,7 @@ function TableOfContentsSkeleton() {
         <h2 id={headingId} className="text-xl font-bold text-white">Contents</h2>
       </div>
 
-      <div className="overflow-y-auto max-h-[calc(100vh-11rem-var(--nav-height))] custom-scrollbar pr-2">
+      <div className="overflow-y-auto max-h-[calc(100vh-11rem-var(--nav-height))] [@media(height<27rem)]:max-h-none custom-scrollbar pr-2">
         <ul className="space-y-1">
           {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (
             <li key={i} className="group">

@@ -555,7 +555,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
                 original 32px. This is the page where the budgets bind: at a
                 700px window the TOC's scroller actually scrolls and only ~26px
                 sits below the Back to top button. */}
-            <div className="sticky top-[calc(var(--nav-height)+2rem)] pb-4">
+            <div className="sticky top-[calc(var(--nav-height)+2rem)] pb-4 [@media(height<27rem)]:max-h-[calc(100vh-var(--nav-height)-2rem)] [@media(height<27rem)]:overflow-y-auto [@media(height<27rem)]:focus-inset custom-scrollbar">
               <TableOfContents
                 links={tocLinks}
                 currentLevel={typeName}
