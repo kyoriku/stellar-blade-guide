@@ -3,6 +3,8 @@ import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
 import { defaultFontSize, navbarBottom } from '../helpers/font';
 import { chromeTree } from '../helpers/accessibility';
+import { CRASH_TITLE } from '../../client/src/constants/errorCopy';
+import { isCaughtCrashLine } from '../helpers/crash';
 
 // The Contents list lights the section in the active band (useActiveSection), on level,
 // type and walkthrough pages. Above the first section nothing is lit, after a load, a
@@ -252,5 +254,138 @@ test.describe('scroll-spy', () => {
     const current = page.locator('a[aria-current="location"]').filter({ visible: true });
     await expect(current).toHaveCount(1);
     await expect(current).toHaveAttribute('href', '#parking-tower');
+  });
+});
+
+// On iOS, pinch zoom can report the fixed bar far above the window, and a band built from that, such
+// as "--220px 0px -80% 0px", was refused, showing the error screen. The first four tests fake that
+// reading once the page has rendered, or while a walkthrough's answer is held, and rebuild the
+// observer at sync priority (a press, a data landing, a Forward), whose effects run in the same task,
+// as in the report.
+test.describe('a navbar measured above the window', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  interface Spy {
+    __sbShift: number;
+    __sbBuilt: { margin: string; shifted: boolean }[];
+    __sbCrashes: number;
+  }
+  let crashLines: string[];
+  let pageErrors: string[];
+
+  test.beforeEach(async ({ page, context }) => {
+    await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: nextTestIp() });
+    crashLines = [];
+    pageErrors = [];
+    page.on('console', (m) => { if (isCaughtCrashLine(m)) crashLines.push(m.text()); });
+    page.on('pageerror', (e) => pageErrors.push(e.message));
+    await page.addInitScript((crashTitle) => {
+      const w = window as unknown as Spy;
+      w.__sbShift = 0;
+      w.__sbBuilt = [];
+      w.__sbCrashes = 0;
+      const measure = Element.prototype.getBoundingClientRect;
+      Element.prototype.getBoundingClientRect = function (this: Element) {
+        const r = measure.call(this);
+        return w.__sbShift && this === document.querySelector('nav') ? new DOMRect(r.x, r.y + w.__sbShift, r.width, r.height) : r;
+      };
+      // The hook's band is the app's only observer, so every construction is recorded as one.
+      const Native = window.IntersectionObserver;
+      window.IntersectionObserver = class extends Native {
+        constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+          w.__sbBuilt.push({ margin: options?.rootMargin ?? '', shifted: w.__sbShift !== 0 });
+          super(callback, options);
+        }
+      };
+      new MutationObserver(() => {
+        if ([...document.querySelectorAll('h1')].some((h) => h.textContent?.trim() === crashTitle)) w.__sbCrashes++;
+      }).observe(document, { childList: true, subtree: true, characterData: true });
+    }, CRASH_TITLE);
+  });
+
+  // The error screen ever shown, React's line for a crash its boundary caught, or an uncaught error.
+  test.afterEach(async ({ page }) => {
+    expect(await page.evaluate(() => (window as unknown as Spy).__sbCrashes), 'an error screen was shown').toBe(0);
+    expect(crashLines, "React's line for a caught crash").toEqual([]);
+    expect(pageErrors, 'an uncaught error').toEqual([]);
+  });
+
+  const built = (page: Page) => page.evaluate(() => (window as unknown as Spy).__sbBuilt);
+  // As pinch zoom can report it: the bar's bottom 235px above the window.
+  const barReadsAbove = (page: Page) => page.evaluate(() => { (window as unknown as Spy).__sbShift = -300; });
+  const barReadsRight = (page: Page) => page.evaluate(() => { (window as unknown as Spy).__sbShift = 0; });
+  // Every observer, those built while the bar read above the window included, starts its band at 5rem.
+  const expectBandsBelowBar = async (page: Page) => {
+    const all = await built(page);
+    expect(all.filter((b) => b.shifted), 'an observer built while the bar read above the window').not.toEqual([]);
+    expect(new Set(all.map((b) => b.margin))).toEqual(new Set(['-80px 0px -80% 0px']));
+  };
+  // A section's top at its scroll-anchor line, where a Contents jump lands it.
+  const landAtAnchorLine = (page: Page, id: string) => page.evaluate((id) => {
+    const el = document.getElementById(id)!;
+    window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - parseFloat(getComputedStyle(el).scrollMarginTop));
+  }, id);
+
+  for (const { name, path } of [{ name: 'type', path: TYPE }, { name: 'level', path: LEVEL }]) {
+    test(`a ${name} page's filter press builds the band below the bar, which then follows a scroll back up`, async ({ page }) => {
+      await page.goto(path);
+      await expect(sections(page).nth(2)).toBeVisible();
+      await barReadsAbove(page);
+      await pill(page, 'NG+').dispatchEvent('click');
+      await expect.poll(async () => (await built(page)).some((b) => b.shifted)).toBe(true);
+      await expectBandsBelowBar(page);
+
+      // Back up from a landing, the section above enters the band: one that started at the
+      // window's top would already hold it, and the light would stay on the landed section.
+      await barReadsRight(page);
+      const [above, landed] = [await sections(page).nth(0).getAttribute('id'), await sections(page).nth(1).getAttribute('id')];
+      await landAtAnchorLine(page, landed!);
+      await expect.poll(() => lit(page)).toEqual([landed]);
+      await page.evaluate(() => window.scrollBy(0, -100));
+      await expect.poll(() => lit(page)).toEqual([above]);
+    });
+  }
+
+  test("a walkthrough's data landing builds the band below the bar", async ({ page }) => {
+    const held = await holdRoute(page, '**/api/walkthroughs/main-story/eye-of-the-hurricane');
+    await page.goto(WALKTHROUGH);
+    await held.seen;
+    await barReadsAbove(page);
+    held.release();
+    await expect(page.locator('section > .walkthrough-content[id]').first()).toBeVisible();
+    await expect.poll(async () => (await built(page)).some((b) => b.shifted)).toBe(true);
+    await expectBandsBelowBar(page);
+    await barReadsRight(page);
+  });
+
+  test('Forward into a type page already loaded builds the band below the bar', async ({ page }) => {
+    await page.goto('/cosmetics');
+    await page.locator(`main a[href="${TYPE}"]`).first().click();
+    await expect(sections(page).first()).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/cosmetics$/);
+    await barReadsAbove(page);
+    await page.goForward();
+    await expect(sections(page).first()).toBeVisible();
+    await expect.poll(async () => (await built(page)).some((b) => b.shifted)).toBe(true);
+    await expectBandsBelowBar(page);
+    await barReadsRight(page);
+  });
+
+  test('a band measured with the bar in place keeps 5rem, in whole pixels, measured at each build', async ({ page }) => {
+    await page.goto(TYPE);
+    await expect(sections(page).first()).toBeVisible();
+    expect(new Set((await built(page)).map((b) => b.margin))).toEqual(new Set(['-80px 0px -80% 0px']));
+
+    await defaultFontSize(page, 20);
+    await page.reload();
+    await expect(sections(page).first()).toBeVisible();
+    expect(new Set((await built(page)).map((b) => b.margin))).toEqual(new Set(['-100px 0px -80% 0px']));
+
+    // The root's size changed on the page: the next build measures 5rem as 62.5px, and rounds it up.
+    const before = (await built(page)).length;
+    await page.evaluate(() => { document.documentElement.style.fontSize = '12.5px'; });
+    await pill(page, 'NG+').dispatchEvent('click');
+    await expect.poll(async () => new Set((await built(page)).slice(before).map((b) => b.margin))).toEqual(new Set(['-63px 0px -80% 0px']));
   });
 });

@@ -1,16 +1,25 @@
 import { useEffect, useReducer } from 'react';
 import type { DependencyList } from 'react';
 import { setTo } from '../utils/setTo';
-import { bandTop } from '../utils/navbar';
+import { bandTop, navbar } from '../utils/navbar';
 
 // Active band: from just below the navbar (bandTop: 80px at the default font size) to the top fifth
 // of the viewport. Jumps land at bar + 1rem or 2rem (scroll-anchor), just inside it. rootMargin takes
 // only px or %, so the band is measured each time the observer is built.
 const observerOptions = (): IntersectionObserverInit => ({
   root: null,
-  rootMargin: `-${bandTop()}px 0px -80% 0px`,
+  // From the bar's own top: iOS measures from the visual viewport, which pinch zoom and the keyboard
+  // move, while the fixed bar and the observer's root stay in the layout viewport.
+  rootMargin: bandRootMargin(bandTop() - (navbar()?.getBoundingClientRect().top ?? 0)),
   threshold: 0,
 });
+
+// Whole px from 0 up: a negative top prints as "--20px", which every engine refuses, and Chromium
+// already applies a fraction as the next whole pixel.
+export function bandRootMargin(top: number): string {
+  const px = Number.isFinite(top) && top > 0 ? Math.ceil(top) : 0;
+  return `${-px}px 0px -80% 0px`;
+}
 
 // The element the band is on: the last whose top has reached the band's lower edge, a tie
 // going to the later, inner one (an A-Z card over its wrapper). '' while the band is above
