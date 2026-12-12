@@ -48,7 +48,8 @@ function WalkthroughDetailPage() {
   const { data: allWalkthroughs = [], isLoading: navLoading, isError: navError } = useWalkthroughsByType(type!);
   const { prefetchWalkthroughBySlug } = usePrefetch();
   const { showToast } = useToast();
-  const [activeSection] = useActiveSection('.walkthrough-content', [walkthrough]);
+  const [activeSection, setActiveSection] = useActiveSection('.walkthrough-content', [walkthrough]);
+  const resetActiveSection = () => setActiveSection('');
   // The lightbox holds every section's images, in page order, keyed by section index.
   const { onImageClick, lightbox } = usePageLightbox(walkthrough?.content, walkthroughGalleries);
 
@@ -259,13 +260,13 @@ function WalkthroughDetailPage() {
             className="hidden lg:block w-64 shrink-0"
           >
             {/* Clears the fixed navbar — see the note in LevelDetailPage. */}
-            <div className="sticky top-[calc(var(--nav-height)+2rem)] pb-4">
+            <div className="sticky top-[calc(var(--nav-height)+2rem)] pb-4 [@media(height<27rem)]:max-h-[calc(100vh-var(--nav-height)-2rem)] [@media(height<27rem)]:overflow-y-auto [@media(height<27rem)]:focus-inset custom-scrollbar">
               <TableOfContents
                 links={tocLinks}
                 activeSection={activeSection}
               />
               <div className="mt-3">
-                <BackToTop headingRef={headingRef} />
+                <BackToTop onScrollToTop={resetActiveSection} headingRef={headingRef} />
               </div>
             </div>
           </aside>
@@ -315,7 +316,7 @@ function WalkthroughDetailPage() {
                 links={tocLinks}
                 activeSection={activeSection}
               />
-              <MobileBackToTop headingRef={headingRef} />
+              <MobileBackToTop onScrollToTop={resetActiveSection} headingRef={headingRef} />
             </div>
 
             {/* Content sections, in the order usePageLightbox walks them (walkthroughGalleries) and

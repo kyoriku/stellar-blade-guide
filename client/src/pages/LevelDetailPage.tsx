@@ -336,8 +336,11 @@ function LevelDetailPage() {
                 --nav-height so it cannot drift, and so print (where that
                 variable is 0) keeps the original 32px.
                 TableOfContents' two max-h budgets give back what this gains
-                (81px at the default font size), or the panel runs off the bottom. */}
-            <div className="sticky top-[calc(var(--nav-height)+2rem)] pb-4">
+                (81px at the default font size), or the panel runs off the bottom.
+                Below 27rem tall those budgets leave the list under 10rem (none at
+                273px), so the whole column scrolls instead, in the window below
+                this pin. */}
+            <div className="sticky top-[calc(var(--nav-height)+2rem)] pb-4 [@media(height<27rem)]:max-h-[calc(100vh-var(--nav-height)-2rem)] [@media(height<27rem)]:overflow-y-auto [@media(height<27rem)]:focus-inset custom-scrollbar">
               <TableOfContents
                 links={tocLinks}
                 currentLevel={levelName}
