@@ -1,6 +1,5 @@
 import { useEffect, useReducer } from 'react';
 import type { DependencyList } from 'react';
-import { setTo } from '../utils/setTo';
 import { bandTop, navbar } from '../utils/navbar';
 
 // Active band: from just below the navbar (bandTop: 80px at the default font size) to the top fifth
@@ -43,20 +42,45 @@ export function bandRootMargin(top: number, height = Infinity, rem = 16): string
 // Once per page load: a browser that refuses every observer would otherwise report on every page.
 let refusalReported = false;
 
+// A band that touches no element sits in the gap between these two: '' below the last.
+interface Gap {
+  above: string;
+  below: string;
+}
+
+// The light after an id, as it is, or after a gap: a light on either element beside it stays, as
+// past a section's end or back up past its top, and any other, left from far away by a Back or a
+// jump, moves to the element above.
+export function nextLight(lit: string, next: string | Gap): string {
+  if (typeof next === 'string') return next;
+  return lit !== '' && lit === next.below ? lit : next.above;
+}
+
 // The element the band is on: the last whose top has reached the band's lower edge, a tie
 // going to the later, inner one (an A-Z card over its wrapper). '' while the band is above
-// them all. Unrendered elements don't count.
-function idAtBand(elements: Element[], lowerEdge: number): string {
-  let found = '';
-  let foundTop = -Infinity;
+// them all. Unrendered elements don't count. While the band touches none of them, edges
+// counting as the observer counts them, also the gap it sits in.
+export function bandPlace(elements: Element[], top: number, bottom: number): { at: string; gap: Gap | null } {
+  let at = '';
+  let atTop = -Infinity;
+  let below = '';
+  let belowTop = Infinity;
+  let touches = false;
   for (const el of elements) {
-    const { top, height } = el.getBoundingClientRect();
-    if (height > 0 && top < lowerEdge && top >= foundTop) {
-      found = el.id;
-      foundTop = top;
+    const rect = el.getBoundingClientRect();
+    if (rect.height <= 0) continue;
+    if (rect.top <= bottom && rect.bottom >= top) touches = true;
+    if (rect.top < bottom) {
+      if (rect.top >= atTop) {
+        at = el.id;
+        atTop = rect.top;
+      }
+    } else if (rect.top <= belowTop) {
+      below = el.id;
+      belowTop = rect.top;
     }
   }
-  return found;
+  return { at, gap: touches ? null : { above: at, below } };
 }
 
 /**
@@ -73,8 +97,9 @@ export function useActiveSection(
   deps: DependencyList
 ): [string, (id: string) => void] {
   // A reducer, so a clear always applies (utils/setTo.ts): the level and type pages also clear
-  // it during render on a navigation.
-  const [activeSection, setActiveSection] = useReducer(setTo<string>, '');
+  // it during render on a navigation. A gap is judged against the light as it stands, a call
+  // site's included.
+  const [activeSection, setActiveSection] = useReducer(nextLight, '');
 
   useEffect(() => {
     const list = typeof selectors === 'string' ? [selectors] : selectors;
@@ -90,12 +115,14 @@ export function useActiveSection(
         }
       });
       if (!inBand) {
-        const lowerEdge = entries[0]?.rootBounds?.bottom ?? window.innerHeight * 0.2;
-        const here = idAtBand(elements, lowerEdge);
+        const bounds = entries[0]?.rootBounds;
+        const { at, gap } = bandPlace(elements, bounds?.top ?? 0, bounds?.bottom ?? window.innerHeight * 0.2);
         // Above the first element nothing is lit, however the reader got there. Below it,
         // the first batch, which reports every element, puts a light left from before a
         // filter or sort where the band is.
-        if (here === '' || firstBatch) setActiveSection(here);
+        if (at === '' || firstBatch) setActiveSection(at);
+        // A band left wholly in a gap keeps a light beside it (nextLight).
+        else if (gap) setActiveSection(gap);
       }
       firstBatch = false;
     };

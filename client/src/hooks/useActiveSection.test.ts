@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bandRootMargin, shortBelow } from './useActiveSection';
+import { bandPlace, bandRootMargin, nextLight, shortBelow } from './useActiveSection';
 
 // A margin every engine accepts: whole px from 0 up, then the fixed sides.
 const ACCEPTED = /^(0|-[1-9]\d*)px 0px -80% 0px$/;
@@ -149,5 +149,64 @@ describe('shortBelow', () => {
       expect(bandRootMargin(top, threshold - 1, rem)).not.toMatch(/ -80% 0px$/);
       expect(bandRootMargin(top, threshold - 1, rem)).toMatch(ACCEPTED_SHORT);
     }
+  });
+});
+
+describe('nextLight', () => {
+  it('takes an id as it is, a clear included', () => {
+    expect(nextLight('a', 'b')).toBe('b');
+    expect(nextLight('a', 'a')).toBe('a');
+    expect(nextLight('a', '')).toBe('');
+    expect(nextLight('', 'a')).toBe('a');
+  });
+
+  it('keeps a light on either element beside a gap', () => {
+    // Scrolled past the end of the one above, or back up past the top of the one below.
+    expect(nextLight('a', { above: 'a', below: 'b' })).toBe('a');
+    expect(nextLight('b', { above: 'a', below: 'b' })).toBe('b');
+  });
+
+  it('moves any other light to the element above the gap', () => {
+    expect(nextLight('z', { above: 'a', below: 'b' })).toBe('a');
+    expect(nextLight('c', { above: 'b', below: 'd' })).toBe('b');
+    expect(nextLight('', { above: 'a', below: 'b' })).toBe('a');
+  });
+
+  it('below the last element lights the last, never nothing', () => {
+    expect(nextLight('z', { above: 'z', below: '' })).toBe('z');
+    expect(nextLight('y', { above: 'z', below: '' })).toBe('z');
+    expect(nextLight('', { above: 'z', below: '' })).toBe('z');
+  });
+});
+
+describe('bandPlace', () => {
+  // As the hook reads an element: its id and its box, from the window's top.
+  const el = (id: string, top: number, bottom: number) =>
+    ({ id, getBoundingClientRect: () => ({ top, bottom, height: bottom - top }) }) as unknown as Element;
+
+  it('names the gap the band rests in, and the element above it', () => {
+    expect(bandPlace([el('a', -400, 72), el('b', 120, 700)], 80, 112)).toEqual({ at: 'a', gap: { above: 'a', below: 'b' } });
+  });
+
+  it('finds no gap while an element touches the band, an edge counting as the observer counts it', () => {
+    expect(bandPlace([el('a', -400, 80), el('b', 128, 700)], 80, 112)).toEqual({ at: 'a', gap: null });
+    expect(bandPlace([el('a', -400, 40), el('b', 112, 700)], 80, 112)).toEqual({ at: 'a', gap: null });
+    // A tall band left with only the lower of two sections in it, so a light on the upper one stays.
+    expect(bandPlace([el('a', -400, 70), el('b', 148, 700)], 80, 180)).toEqual({ at: 'b', gap: null });
+  });
+
+  it('past the last element, finds a gap with nothing below it', () => {
+    expect(bandPlace([el('a', -900, -400), el('b', -352, 40)], 80, 112)).toEqual({ at: 'b', gap: { above: 'b', below: '' } });
+  });
+
+  it('above the first element, finds nothing at the band', () => {
+    expect(bandPlace([el('a', 200, 700), el('b', 748, 1200)], 80, 112)).toEqual({ at: '', gap: { above: '', below: 'a' } });
+  });
+
+  it('leaves out an element with no height, and gives a tie to the later one', () => {
+    expect(bandPlace([el('a', -400, 72), el('hidden', 90, 90), el('b', 120, 700)], 80, 112))
+      .toEqual({ at: 'a', gap: { above: 'a', below: 'b' } });
+    // An A-Z card over the wrapper that starts with it.
+    expect(bandPlace([el('wrap', 90, 2000), el('card', 90, 400)], 80, 112)).toEqual({ at: 'card', gap: null });
   });
 });

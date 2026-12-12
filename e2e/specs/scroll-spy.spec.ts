@@ -651,6 +651,213 @@ test.describe('a window too short for a fifth', () => {
   });
 });
 
+// Sections are 3rem apart, so a band shorter than that can rest wholly between two: a short window's
+// 2rem, or what a fifth leaves in a window under 640px. Scrolled into, the gap keeps the light on the
+// section the band left: the one above going down, the one below coming back up. A Back, or a scroll
+// past whole sections in one frame, leaves a light from elsewhere, which moves to the section above.
+test.describe('a band left in the gap between two sections', () => {
+  interface Band {
+    __sbBand: [number, number];
+  }
+
+  test.beforeEach(async ({ page, context }) => {
+    await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: nextTestIp() });
+    // The band as the observer reports it, from 80px down to 112 in a 390px window, to 118 in a 590px one.
+    await page.addInitScript(() => {
+      const Native = window.IntersectionObserver;
+      window.IntersectionObserver = class extends Native {
+        constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+          super((entries, observer) => {
+            const bounds = entries[0]?.rootBounds;
+            if (bounds) (window as unknown as Band).__sbBand = [bounds.top, bounds.bottom];
+            callback(entries, observer);
+          }, options);
+        }
+      };
+    });
+  });
+
+  const band = async (page: Page) => {
+    await expect.poll(() => page.evaluate(() => Boolean((window as unknown as Band).__sbBand))).toBe(true);
+    return page.evaluate(() => (window as unknown as Band).__sbBand);
+  };
+  const scrollTo = (page: Page, y: number) => page.evaluate((y) => window.scrollTo(0, y), y);
+  // An absence can't be polled for: two frames and a task for the observer to report first.
+  const settle = (page: Page) => page.evaluate(() => new Promise((done) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100)))));
+  // The scroll that rests the band's top 8px below an element's bottom, short of the next one.
+  const gapAfter = async (page: Page, id: string) => {
+    const [top] = await band(page);
+    return page.evaluate(({ id, top }) =>
+      Math.round(document.getElementById(id)!.getBoundingClientRect().bottom + window.scrollY - (top - 8)), { id, top });
+  };
+  // Comes to rest in the gap from inside the section above it, as a scroll down does.
+  const restInGapAfter = async (page: Page, id: string) => {
+    const rest = await gapAfter(page, id);
+    await scrollTo(page, rest - 40);
+    await expect.poll(() => lit(page)).toEqual([id]);
+    await scrollTo(page, rest);
+    await settle(page);
+    expect(await lit(page)).toEqual([id]);
+    return rest;
+  };
+  // Back restores the place, within the pixel a browser rounds it to.
+  const backTo = async (page: Page, rest: number) => {
+    await page.goBack();
+    await expect.poll(() => page.evaluate((rest) => Math.abs(window.scrollY - rest) < 1, rest),
+      { message: `Back to ${rest}` }).toBe(true);
+  };
+  const neighbours = (page: Page, from: number) => page.evaluate((from) =>
+    [...document.querySelectorAll('section[id]:has(article[id])')].slice(from, from + 2).map((el) => el.id), from);
+
+  for (const height of [390, 590]) {
+    test(`at 1280x${height}, Back from a link far down to a place in a gap lights the section above it`, async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height });
+      await page.goto(TYPE);
+      await expect(sections(page).nth(2)).toBeVisible();
+      const [above] = await neighbours(page, 1);
+      const rest = await restInGapAfter(page, above);
+
+      // A link in a card's text to a card on this page, at least 3000px further down.
+      const target = await page.evaluate(({ path, beyond }) => {
+        for (const a of document.querySelectorAll<HTMLAnchorElement>(`main a[href^="${path}#"]`)) {
+          const card = document.getElementById(decodeURIComponent(a.hash.slice(1)));
+          if (card && card.getBoundingClientRect().top + window.scrollY > beyond) {
+            return { href: a.getAttribute('href')!, section: card.closest('section[id]')!.id };
+          }
+        }
+        return null;
+      }, { path: TYPE, beyond: rest + 3000 });
+      expect(target, 'a link to a card further down this page').not.toBeNull();
+      // The DOM's click, since Playwright's would scroll the link into view first and move the place.
+      await page.locator(`main a[href="${target!.href}"]`).first().evaluate((a) => (a as HTMLElement).click());
+      await expect.poll(() => lit(page)).toEqual([target!.section]);
+
+      await backTo(page, rest);
+      await expect.poll(() => lit(page)).toEqual([above]);
+    });
+
+    // Eidos 7's text links no section of its own page, and a typed fragment adds an entry as a link does.
+    test(`at 1280x${height}, Back from a fragment far down to a place in a gap lights the section above it`, async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height });
+      await page.goto(LEVEL);
+      await expect(sections(page).nth(4)).toBeVisible();
+      const rest = await restInGapAfter(page, 'parking-tower');
+
+      await page.evaluate(() => { location.hash = 'memory-tower'; });
+      await expect.poll(() => lit(page)).toEqual(['memory-tower']);
+      await backTo(page, rest);
+      await expect.poll(() => lit(page)).toEqual(['parking-tower']);
+    });
+
+    test(`at 1280x${height}, a scroll through a gap keeps the section above lit going down, and the one below coming up`, async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height });
+      await page.goto(LEVEL);
+      await expect(sections(page).nth(3)).toBeVisible();
+      const [above, below] = ['parking-tower', 'abandoned-station'];
+      await restInGapAfter(page, above);
+      const [top, bottom] = await band(page);
+      // From the band 16px inside the section above to 16px inside the one below, 4px a step, and
+      // back. The light is checked where neither edge sits within a pixel of the band's.
+      const [first, last] = await page.evaluate(({ above, below, top, bottom }) => [
+        document.getElementById(above)!.getBoundingClientRect().bottom - (top + 16),
+        document.getElementById(below)!.getBoundingClientRect().top - (bottom - 16),
+      ].map((d) => Math.round(d + window.scrollY)), { above, below, top, bottom });
+      const ys: number[] = [];
+      for (let y = first; y <= last; y += 4) ys.push(y);
+      for (const [label, steps, lead, trail] of [['down', ys, below, above], ['up', [...ys].reverse(), above, below]] as const) {
+        for (const y of steps) {
+          await scrollTo(page, y);
+          await settle(page);
+          const [aboveBottom, belowTop] = await page.evaluate(([a, b]) =>
+            [document.getElementById(a)!.getBoundingClientRect().bottom, document.getElementById(b)!.getBoundingClientRect().top], [above, below]);
+          if (Math.abs(aboveBottom - top) < 1 || Math.abs(belowTop - bottom) < 1) continue;
+          // Going down the light moves once the section below reaches the band, going up once the one
+          // above does.
+          const reached = label === 'down' ? belowTop <= bottom : aboveBottom >= top;
+          await expect.poll(() => lit(page), `${label} at ${y}`).toEqual([reached ? lead : trail]);
+        }
+      }
+    });
+  }
+
+  // Forward, like Back, can carry the band from a section to a gap with a light that isn't beside it.
+  test('at 1280x390, Forward from a section to a place in a gap lights the section above it', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 390 });
+    await page.goto(LEVEL);
+    await expect(sections(page).nth(4)).toBeVisible();
+    await intoBand(page, '#silent-street');
+    await expect.poll(() => lit(page)).toEqual(['silent-street']);
+    await page.evaluate(() => { location.hash = 'memory-tower'; });
+    await expect.poll(() => lit(page)).toEqual(['memory-tower']);
+    const rest = await restInGapAfter(page, 'parking-tower');
+
+    await page.goBack();
+    await expect.poll(() => lit(page)).toEqual(['silent-street']);
+    await page.goForward();
+    await expect.poll(() => page.evaluate((rest) => Math.abs(window.scrollY - rest) < 1, rest),
+      { message: `Forward to ${rest}` }).toBe(true);
+    await expect.poll(() => lit(page)).toEqual(['parking-tower']);
+  });
+
+  // The objectives are observed but have no Contents entry, and the 49px after the last one is the
+  // page's one gap wider than the band: between sections it is 32px, the band's own height.
+  test("at 1280x390, Back into the gap after a walkthrough's objectives leaves no section lit", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 390 });
+    await page.goto(WALKTHROUGH);
+    await expect(page.locator('.walkthrough-content[id^="objective-"]').last()).toBeVisible();
+    const last = (await page.locator('.walkthrough-content[id^="objective-"]').last().getAttribute('id'))!;
+    const rest = await gapAfter(page, last);
+    await scrollTo(page, rest);
+    await settle(page);
+    await expectNothingLit(page);
+
+    const far = (await page.locator('section > .walkthrough-content[id]').nth(8).getAttribute('id'))!;
+    await page.evaluate((far) => { location.hash = far; }, far);
+    await expect.poll(() => lit(page)).toEqual([far]);
+    await backTo(page, rest);
+    await settle(page);
+    await expectNothingLit(page);
+  });
+
+  test('one scroll from the first section into a gap far below lights the section above the gap', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 390 });
+    await page.goto(LEVEL);
+    await expect(sections(page).nth(5)).toBeVisible();
+    await intoBand(page, '#silent-street');
+    await expect.poll(() => lit(page)).toEqual(['silent-street']);
+    await scrollTo(page, await gapAfter(page, 'memory-tower'));
+    await expect.poll(() => lit(page)).toEqual(['memory-tower']);
+  });
+
+  // As End does, or a link to a comment: past the last section is a gap with nothing below.
+  test('one scroll from the first section to the end of the page lights the last section', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 390 });
+    await page.goto(LEVEL);
+    await expect(sections(page).nth(5)).toBeVisible();
+    await intoBand(page, '#silent-street');
+    await expect.poll(() => lit(page)).toEqual(['silent-street']);
+    const last = (await sections(page).last().getAttribute('id'))!;
+    await scrollTo(page, await page.evaluate(() => document.documentElement.scrollHeight));
+    const [top] = await band(page);
+    expect(await page.locator(`#${last}`).evaluate((el) => el.getBoundingClientRect().bottom),
+      'the band past the last section').toBeLessThan(top);
+    await expect.poll(() => lit(page)).toEqual([last]);
+  });
+
+  // As a scrollbar drag can, between two frames.
+  test('a scroll that passes a whole section in one frame lights it, above the gap the band lands in', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 590 });
+    await page.goto(TYPE);
+    await expect(sections(page).nth(3)).toBeVisible();
+    const [from, passed] = await neighbours(page, 1);
+    await intoBand(page, `#${from}`);
+    await expect.poll(() => lit(page)).toEqual([from]);
+    await scrollTo(page, await gapAfter(page, passed));
+    await expect.poll(() => lit(page)).toEqual([passed]);
+  });
+});
+
 // On iOS, pinch zoom can report the fixed bar far above the window, and a band built from that, such
 // as "--220px 0px -80% 0px", was refused, showing the error screen. The first four tests fake that
 // reading once the page has rendered, or while a walkthrough's answer is held, and rebuild the
