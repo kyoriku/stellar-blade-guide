@@ -41,12 +41,28 @@ const sections = (page: Page) => page.locator('section[id]:has(article[id])');
 const firstSection = async (page: Page) => (await sections(page).first().getAttribute('id'))!;
 
 // Puts an element's top 90px down: inside the band, which runs from just below the navbar (80px
-// at the default font size) to a fifth of the viewport.
+// at the default font size) to a fifth of the viewport, or to 112px where a fifth is less.
 const intoBand = (page: Page, selector: string) => page.evaluate((selector) => {
   const el = document.querySelector(selector)!;
   window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90);
 }, selector);
 const toTop = (page: Page) => page.evaluate(() => window.scrollTo(0, 0));
+// A section's top at its scroll-anchor line, where a Contents jump lands it.
+const landAtAnchorLine = (page: Page, id: string) => page.evaluate((id) => {
+  const el = document.getElementById(id)!;
+  window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - parseFloat(getComputedStyle(el).scrollMarginTop));
+}, id);
+// The scroll-anchor line an element's top sits on, within the pixel a browser rounds or floors a
+// jump's scroll to; NaN while it sits elsewhere.
+const landedAt = (page: Page, id: string) => page.evaluate((id) => {
+  const el = document.getElementById(id)!;
+  const line = parseFloat(getComputedStyle(el).scrollMarginTop);
+  return Math.abs(el.getBoundingClientRect().top - line) < 1 ? line : NaN;
+}, id);
+// A short window's band as the hook prints it: the bottom is the share of the height that ends the
+// band at the edge, 2rem below its top.
+const shortBand = (height: number, edge = 112, top = 80) =>
+  `-${top}px 0px ${(100 * edge) / height - 100}% 0px`;
 
 test.describe('scroll-spy', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
@@ -257,6 +273,384 @@ test.describe('scroll-spy', () => {
   });
 });
 
+// A jump lands a section 1rem below the navbar, or 2rem from md (scroll-anchor): 81 or 97px at the
+// default font size. A band ending at a fifth of the window missed the md line below about 485px, and
+// below 400 ended above its own top: Chromium shrank it to a line at 80, and WebKit and Firefox
+// reported nothing after the first batch. Below 560px (35rem) it ends 2rem below its top instead,
+// 112px, as a share of the window's height, built again as the window resizes.
+test.describe('a window too short for a fifth', () => {
+  interface Bands {
+    __sbBands: string[];
+    __sbBounds: ({ top: number; bottom: number } | undefined)[];
+    __sbResize: Set<unknown>;
+  }
+
+  test.beforeEach(async ({ page, context }) => {
+    await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: nextTestIp() });
+    // The hook's band is the app's only observer, so every construction is recorded as one, with
+    // where its band starts and ends at its latest report.
+    await page.addInitScript(() => {
+      const w = window as unknown as Bands;
+      w.__sbBands = [];
+      w.__sbBounds = [];
+      const Native = window.IntersectionObserver;
+      window.IntersectionObserver = class extends Native {
+        constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+          const at = w.__sbBands.push(options?.rootMargin ?? '') - 1;
+          super((entries, observer) => {
+            const bounds = entries[0]?.rootBounds;
+            if (bounds) w.__sbBounds[at] = { top: bounds.top, bottom: bounds.bottom };
+            callback(entries, observer);
+          }, options);
+        }
+      };
+    });
+  });
+
+  const bands = (page: Page) => page.evaluate(() => (window as unknown as Bands).__sbBands);
+  const lastBand = async (page: Page) => (await bands(page)).at(-1);
+  // Where the newest observer's band starts and ends, as it last reported.
+  const newestBounds = (page: Page) => page.evaluate(() => {
+    const w = window as unknown as Bands;
+    return w.__sbBounds[w.__sbBands.length - 1];
+  });
+  // Within a pixel: Chromium ends a share a pixel long at some heights, and WebKit 3e-5px short.
+  const expectBandRuns = async (page: Page, top: number, bottom: number) => {
+    await expect.poll(async () => {
+      const at = await newestBounds(page);
+      const there = at && Math.abs(at.top - top) <= 1 && Math.abs(at.bottom - bottom) <= 1;
+      return there ? 'there' : `${at?.top}..${at?.bottom}`;
+    }, { message: `the band runs from ${top}px to ${bottom}` }).toBe('there');
+  };
+  // An absence can't be polled for: two frames and a task for a resize to build anything first.
+  const settle = (page: Page) => page.evaluate(() => new Promise((done) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100)))));
+  // Every resize listener on the window, from document start.
+  const spyOnResizeListeners = (page: Page) => page.addInitScript(() => {
+    const w = window as unknown as Bands;
+    w.__sbResize = new Set();
+    const add = EventTarget.prototype.addEventListener;
+    const remove = EventTarget.prototype.removeEventListener;
+    EventTarget.prototype.addEventListener = function (
+      this: EventTarget, type: string, listener: EventListenerOrEventListenerObject | null,
+      options?: boolean | AddEventListenerOptions,
+    ) {
+      if (this === window && type === 'resize') w.__sbResize.add(listener);
+      add.call(this, type, listener, options);
+    };
+    EventTarget.prototype.removeEventListener = function (
+      this: EventTarget, type: string, listener: EventListenerOrEventListenerObject | null,
+      options?: boolean | EventListenerOptions,
+    ) {
+      if (this === window && type === 'resize') w.__sbResize.delete(listener);
+      remove.call(this, type, listener, options);
+    };
+  });
+  const resizeListeners = (page: Page) => page.evaluate(() => (window as unknown as Bands).__sbResize.size);
+
+  // A phone held sideways is an md width, where a jump lands 97px down; below md one lands at 81.
+  for (const { width, height, line } of [{ width: 844, height: 390, line: 97 }, { width: 667, height: 375, line: 81 }]) {
+    test(`at ${width}x${height} a section landed at its anchor line is lit, and the one above once it shows`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto(LEVEL);
+      await expect(sections(page).nth(3)).toBeVisible();
+      await expectNothingLit(page);
+
+      await landAtAnchorLine(page, 'abandoned-station');
+      expect(await landedAt(page, 'abandoned-station')).toBe(line);
+      await expect.poll(() => lit(page)).toEqual(['abandoned-station']);
+      await page.evaluate(() => window.scrollBy(0, -100));
+      await expect.poll(() => lit(page)).toEqual(['parking-tower']);
+      expect(await lastBand(page)).toBe(shortBand(height));
+      await expectBandRuns(page, 80, 112);
+    });
+  }
+
+  // A fifth of 450px ends at 90.
+  test('a Contents jump in a 450px window lights the section it lands 97px down', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 450 });
+    await page.goto(LEVEL);
+    await expect(sections(page).nth(2)).toBeVisible();
+    const [above, landed] = await page.evaluate(() =>
+      [...document.querySelectorAll('section[id]:has(article[id])')].slice(1, 3).map((el) => el.id));
+
+    await entry(page, landed).click();
+    await expect.poll(() => landedAt(page, landed)).toBe(97);
+    await expect.poll(() => lit(page)).toEqual([landed]);
+    // A scroll back up still hands the light to the section above.
+    await page.evaluate(() => window.scrollBy(0, -100));
+    await expect.poll(() => lit(page)).toEqual([above]);
+  });
+
+  // A walkthrough lights only through the band: a type page's Contents sets the light itself.
+  test('a walkthrough section opened from the floating Contents on a phone held sideways is lit', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.goto(WALKTHROUGH);
+    await expect(page.locator('section > .walkthrough-content[id]').nth(3)).toBeVisible();
+    await expectNothingLit(page);
+
+    await page.getByRole('button', { name: 'Open table of contents' }).click();
+    await page.getByRole('navigation', { name: 'Contents', exact: true }).locator('a[href="#water-gate"]').click();
+    await expect.poll(() => landedAt(page, 'water-gate')).toBe(97);
+    await expect.poll(() => lit(page)).toEqual(['water-gate']);
+  });
+
+  // Kept from 390px, the band would end at about 95px in a 330px window, above the 97px landing.
+  test('a window made shorter after the page loaded lights the section a jump lands', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.goto(LEVEL);
+    await expect(sections(page).nth(3)).toBeVisible();
+    await expectNothingLit(page);
+    await page.setViewportSize({ width: 844, height: 330 });
+    await landAtAnchorLine(page, 'abandoned-station');
+    await expect.poll(() => lit(page)).toEqual(['abandoned-station']);
+    expect(await lastBand(page)).toBe(shortBand(330));
+  });
+
+  test('a phone turned onto its side builds the band for it, and turned back a fifth again', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(LEVEL);
+    await expect(sections(page).nth(3)).toBeVisible();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await landAtAnchorLine(page, 'abandoned-station');
+    await expect.poll(() => lit(page)).toEqual(['abandoned-station']);
+    expect(await lastBand(page)).toBe(shortBand(390));
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => lastBand(page)).toBe('-80px 0px -80% 0px');
+    await toTop(page);
+    await expect.poll(() => lit(page)).toEqual([]);
+    // Parking Tower's top 40px below a fifth: only Silent Street, above it, reaches the band. The
+    // sideways band, kept, would end at about 242px and hold Parking Tower too.
+    await page.evaluate(() => {
+      const el = document.getElementById('parking-tower')!;
+      window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - (document.documentElement.clientHeight * 0.2 + 40));
+    });
+    await expect.poll(() => lit(page)).toEqual(['silent-street']);
+  });
+
+  // A short band, 80px to 112, fits in the 3rem between two sections. The observer built for the
+  // short window reports every element, so its first batch moves the light to the section above the
+  // band, as after a filter.
+  test('a window turned short with the band between two sections lights the one above', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(LEVEL);
+    await expect(sections(page).nth(3)).toBeVisible();
+    const [above, below] = await page.evaluate(() =>
+      [...document.querySelectorAll('section[id]:has(article[id])')].slice(2, 4).map((el) => el.id));
+    await page.evaluate((id) => {
+      const el = document.getElementById(id)!;
+      window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 120);
+    }, below);
+    await expect.poll(() => lit(page)).toEqual([below]);
+    const [aboveEnds, belowStarts] = await page.evaluate(({ above, below }) => [
+      document.getElementById(above)!.getBoundingClientRect().bottom,
+      document.getElementById(below)!.getBoundingClientRect().top,
+    ], { above, below });
+    expect(aboveEnds, 'the section above ends above the band').toBeLessThanOrEqual(80);
+    expect(belowStarts, 'the section below starts past a short band').toBeGreaterThan(112);
+
+    await page.setViewportSize({ width: 1280, height: 390 });
+    await expect.poll(() => lit(page)).toEqual([above]);
+  });
+
+  // A fifth follows the window by itself, so a tall window builds nothing as it resizes and holds no
+  // resize listener for the band, and a filter press builds one band, as every effect run does. A
+  // short window builds again for a new height, never for a new width.
+  test('a tall window builds nothing on a resize and holds no resize listener; a short one does', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    // The widths stay at lg and up, so no other layout changes.
+    await spyOnResizeListeners(page);
+    const listeners = () => resizeListeners(page);
+    const since = async (from: number) => (await bands(page)).slice(from);
+    await page.goto(LEVEL);
+    await expect(sections(page).nth(3)).toBeVisible();
+    await settle(page);
+    const [atLoad, listening] = [(await bands(page)).length, await listeners()];
+    expect(new Set(await bands(page))).toEqual(new Set(['-80px 0px -80% 0px']));
+
+    // At 560px, 35rem, a fifth reaches 2rem below the band's top.
+    for (const [width, height] of [[1280, 1000], [1100, 1000], [1280, 560], [1280, 900]]) {
+      await page.setViewportSize({ width, height });
+      await settle(page);
+      expect(await since(atLoad), `bands built at ${width}x${height}`).toEqual([]);
+      expect(await listeners(), `resize listeners at ${width}x${height}`).toBe(listening);
+    }
+
+    // Dispatched, so nothing scrolls to the pills first.
+    await pill(page, 'NG+').dispatchEvent('click');
+    await expect(page.locator(`section#${BROUGHT_BACK}`)).toHaveCount(0);
+    await settle(page);
+    expect(await since(atLoad), 'bands built for NG+').toEqual(['-80px 0px -80% 0px']);
+    await pill(page, 'All').dispatchEvent('click');
+    await expect(page.locator(`section#${BROUGHT_BACK} article[id]`).first()).toBeVisible();
+    await settle(page);
+    expect(await since(atLoad), 'bands built for NG+, then All').toEqual(['-80px 0px -80% 0px', '-80px 0px -80% 0px']);
+    expect(await listeners(), 'resize listeners after the presses').toBe(listening);
+    const atPresses = (await bands(page)).length;
+
+    await page.setViewportSize({ width: 1280, height: 559 });
+    await expect.poll(listeners).toBe(listening + 1);
+    await expect.poll(() => since(atPresses)).toEqual([shortBand(559)]);
+    // Narrower keeps the band, shorter gets a new one.
+    await page.setViewportSize({ width: 1100, height: 559 });
+    await settle(page);
+    await page.setViewportSize({ width: 1100, height: 420 });
+    await expect.poll(() => since(atPresses)).toEqual([shortBand(559), shortBand(420)]);
+    expect(await listeners(), 'resize listeners at 1100x420').toBe(listening + 1);
+
+    const back = [shortBand(559), shortBand(420), '-80px 0px -80% 0px'];
+    await page.setViewportSize({ width: 1280, height: 560 });
+    await expect.poll(() => since(atPresses)).toEqual(back);
+    await expect.poll(listeners).toBe(listening);
+    for (const [width, height] of [[1280, 800], [1100, 800]]) {
+      await page.setViewportSize({ width, height });
+      await settle(page);
+      expect(await since(atPresses), `bands built at ${width}x${height}`).toEqual(back);
+    }
+    expect(await listeners()).toBe(listening);
+  });
+
+  // Each effect run takes its own resize listener away, the loading skeleton's and every filter
+  // press's: one stale listener would build an observer over its own run's elements at each height.
+  test('a short window holds one resize listener for the band through filter presses, and none once tall', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await spyOnResizeListeners(page);
+    await page.goto(LEVEL);
+    await expect(sections(page).nth(3)).toBeVisible();
+    await settle(page);
+    const atLoad = await resizeListeners(page);
+
+    for (const name of ['NG+', 'All', 'NG+', 'All']) {
+      await pill(page, name).dispatchEvent('click');
+      await expect(page.locator(`section#${BROUGHT_BACK}`)).toHaveCount(name === 'NG+' ? 0 : 1);
+      await settle(page);
+      expect(await resizeListeners(page), `resize listeners after ${name}`).toBe(atLoad);
+    }
+    await page.setViewportSize({ width: 844, height: 900 });
+    await expect.poll(() => resizeListeners(page)).toBe(atLoad - 1);
+  });
+
+  // Where a window turns short follows the root's font size, as the bar and the band do: below 700px
+  // at 20px. A query in rem reads the browser's own 16px, which would put it at 560 and leave this
+  // window a fifth.
+  test('with a larger default font, a window too short for a fifth ends the band 2rem below its top', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 560 });
+    await defaultFontSize(page, 20);
+    await page.goto(LEVEL);
+    await expect(sections(page).nth(3)).toBeVisible();
+    await expectNothingLit(page);
+
+    await landAtAnchorLine(page, 'abandoned-station');
+    expect(await landedAt(page, 'abandoned-station')).toBe(121);
+    await expect.poll(() => lit(page)).toEqual(['abandoned-station']);
+    expect(await lastBand(page)).toBe(shortBand(560, 140, 100));
+    await expectBandRuns(page, 100, 140);
+  });
+
+  // At 12.5px the band's top measures 62.5px: the edge is 63 + 25 = 88, a fifth of 440px. A query
+  // built from the unrounded top, 5 x 87.5 = 437.5, would leave 439px a fifth, ending at 87.8.
+  test('at a 12.5px default font, a 439px window ends the band 2rem below its top and a 440px one keeps a fifth', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 440 });
+    await defaultFontSize(page, 12.5);
+    await spyOnResizeListeners(page);
+    await page.goto(LEVEL);
+    await expect(sections(page).nth(3)).toBeVisible();
+    await settle(page);
+    const listening = await resizeListeners(page);
+    expect(await lastBand(page)).toBe('-63px 0px -80% 0px');
+
+    await page.setViewportSize({ width: 1280, height: 439 });
+    await expect.poll(() => lastBand(page)).toBe(shortBand(439, 88, 63));
+    await expectBandRuns(page, 63, 88);
+    expect(await resizeListeners(page), 'resize listeners at 439px').toBe(listening + 1);
+
+    await page.setViewportSize({ width: 1280, height: 440 });
+    await expect.poll(() => lastBand(page)).toBe('-63px 0px -80% 0px');
+    await expect.poll(() => resizeListeners(page)).toBe(listening);
+  });
+
+  // A short band is built only while the query matches, when a resize listener keeps it current.
+  // The query keeps its threshold until the next effect run, so after the default font size goes
+  // from 16px to 20px on the page, 650px is short at the new size but tall to the query: a band
+  // built from that height would have no listener, and would still end about 194px down once the
+  // window is 900px tall, where a fifth ends at 180.
+  test('a default font size raised on the page leaves no short band behind once the window is tall', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 650 });
+    await page.goto(LEVEL);
+    await expect(sections(page).nth(3)).toBeVisible();
+    await expectNothingLit(page);
+    await page.evaluate(() => { document.documentElement.style.fontSize = '20px'; });
+
+    // Short to the query, built again at the new size: the band runs from 100px to 140.
+    await page.setViewportSize({ width: 1280, height: 550 });
+    await landAtAnchorLine(page, 'abandoned-station');
+    expect(await landedAt(page, 'abandoned-station')).toBe(121);
+    await expect.poll(() => lit(page)).toEqual(['abandoned-station']);
+    expect(await lastBand(page)).toBe(shortBand(550, 140, 100));
+
+    for (const height of [650, 900]) {
+      await page.setViewportSize({ width: 1280, height });
+      await settle(page);
+    }
+    expect(await lastBand(page), 'the band at 900px').toBe('-100px 0px -80% 0px');
+  });
+
+  // Each build makes the query again for the band it measures. Left at 560px after a rise to 24px,
+  // where the threshold is 840, a crossing of 560 would build a fifth ending above the band's new
+  // top of 120 below 600px: an inverted band, where WebKit and Firefox light nothing.
+  test('a default font size raised to 24px on the page moves the threshold, so 580px stays short', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 550 });
+    await spyOnResizeListeners(page);
+    await page.goto(LEVEL);
+    await expect(sections(page).nth(3)).toBeVisible();
+    await settle(page);
+    expect(await lastBand(page)).toBe(shortBand(550));
+    const listening = await resizeListeners(page);
+    await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
+
+    await page.setViewportSize({ width: 1280, height: 540 });
+    await expect.poll(() => lastBand(page)).toBe(shortBand(540, 168, 120));
+    await page.setViewportSize({ width: 1280, height: 580 });
+    await expect.poll(() => lastBand(page)).toBe(shortBand(580, 168, 120));
+    await expectBandRuns(page, 120, 168);
+    expect(await resizeListeners(page), 'resize listeners at 580px').toBe(listening);
+    await landAtAnchorLine(page, 'abandoned-station');
+    expect(await landedAt(page, 'abandoned-station')).toBe(145);
+    await expect.poll(() => lit(page)).toEqual(['abandoned-station']);
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect.poll(() => lastBand(page)).toBe('-120px 0px -80% 0px');
+    await expect.poll(() => resizeListeners(page)).toBe(listening - 1);
+  });
+
+  // A fall moves the threshold down: from 20px to 16px it goes from 700 to 560, so the resize that
+  // finds the new threshold at 660px builds a fifth and lets the resize listener go.
+  test('a default font size lowered to 16px on the page moves the threshold, so 660px keeps a fifth', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 650 });
+    await defaultFontSize(page, 20);
+    await spyOnResizeListeners(page);
+    await page.goto(LEVEL);
+    await expect(sections(page).nth(3)).toBeVisible();
+    await settle(page);
+    expect(await lastBand(page)).toBe(shortBand(650, 140, 100));
+    const listening = await resizeListeners(page);
+    await page.evaluate(() => { document.documentElement.style.fontSize = '16px'; });
+
+    await page.setViewportSize({ width: 1280, height: 660 });
+    await expect.poll(() => lastBand(page)).toBe('-80px 0px -80% 0px');
+    await expect.poll(() => resizeListeners(page)).toBe(listening - 1);
+    const builtAt660 = (await bands(page)).length;
+    await page.setViewportSize({ width: 1280, height: 670 });
+    await settle(page);
+    expect((await bands(page)).length, 'observers built after 660px').toBe(builtAt660);
+
+    await page.setViewportSize({ width: 1280, height: 550 });
+    await expect.poll(() => lastBand(page)).toBe(shortBand(550));
+    await expect.poll(() => resizeListeners(page)).toBe(listening);
+  });
+});
+
 // On iOS, pinch zoom can report the fixed bar far above the window, and a band built from that, such
 // as "--220px 0px -80% 0px", was refused, showing the error screen. The first four tests fake that
 // reading once the page has rendered, or while a walkthrough's answer is held, and rebuild the
@@ -331,11 +725,6 @@ test.describe('a navbar measured above the window', () => {
     expect(all.filter((b) => b.shifted), 'an observer built while the bar read above the window').not.toEqual([]);
     expect(new Set(all.map((b) => b.margin))).toEqual(new Set(['-80px 0px -80% 0px']));
   };
-  // A section's top at its scroll-anchor line, where a Contents jump lands it.
-  const landAtAnchorLine = (page: Page, id: string) => page.evaluate((id) => {
-    const el = document.getElementById(id)!;
-    window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - parseFloat(getComputedStyle(el).scrollMarginTop));
-  }, id);
 
   for (const { name, path } of [{ name: 'type', path: TYPE }, { name: 'level', path: LEVEL }]) {
     test(`a ${name} page's filter press builds the band below the bar, which then follows a scroll back up`, async ({ page }) => {
@@ -400,6 +789,32 @@ test.describe('a navbar measured above the window', () => {
     await expect.poll(async () => new Set((await built(page)).slice(before).map((b) => b.margin))).toEqual(new Set(['-63px 0px -80% 0px']));
   });
 
+  // In a short window too the band starts 5rem down and ends 2rem below that, however the bar reads.
+  test("a short window's band built while the bar reads above the window still ends 112px down", async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.goto(TYPE);
+    await expect(sections(page).nth(2)).toBeVisible();
+    await barReadsAbove(page);
+    await pill(page, 'NG+').dispatchEvent('click');
+    await expect.poll(async () => (await built(page)).some((b) => b.shifted)).toBe(true);
+    expect(new Set((await built(page)).map((b) => b.margin))).toEqual(new Set([shortBand(390)]));
+
+    await barReadsRight(page);
+    const landed = (await sections(page).nth(1).getAttribute('id'))!;
+    await landAtAnchorLine(page, landed);
+    await expect.poll(() => lit(page)).toEqual([landed]);
+  });
+
+  test('a window turned short while the bar reads above it builds its band below the bar', async ({ page }) => {
+    await page.goto(LEVEL);
+    await expect(sections(page).nth(2)).toBeVisible();
+    await barReadsAbove(page);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(async () => (await built(page)).some((b) => b.shifted)).toBe(true);
+    expect(new Set((await built(page)).filter((b) => b.shifted).map((b) => b.margin))).toEqual(new Set([shortBand(390)]));
+    await barReadsRight(page);
+  });
+
   test('an observer the browser refuses on a rebuild turns the light off each time and keeps the page', async ({ page }) => {
     await page.goto(LEVEL);
     await expect(page.locator(`section#${KEPT} article[id]`).first()).toBeVisible();
@@ -422,6 +837,25 @@ test.describe('a navbar measured above the window', () => {
     await pill(page, 'NG+').dispatchEvent('click');
     await expect(page.locator(`section#${BROUGHT_BACK}`)).toHaveCount(0);
     await expectNothingLit(page);
+    expect(await reported(page)).toEqual(['rootMargin refused']);
+  });
+
+  // A short window's band is built again for each new height, which the browser refuses each time.
+  test('an observer the browser refuses as the window turns short turns the light off and keeps the page', async ({ page }) => {
+    await page.goto(LEVEL);
+    await expect(page.locator(`section#${KEPT} article[id]`).first()).toBeVisible();
+    await intoBand(page, `#${KEPT}`);
+    await expect.poll(() => lit(page)).toEqual([KEPT]);
+
+    await page.evaluate(() => { (window as unknown as Spy).__sbRefuse = true; });
+    const before = (await built(page)).length;
+    const since = async () => (await built(page)).slice(before).map((b) => b.margin);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(since).toEqual([shortBand(390)]);
+    await expectNothingLit(page);
+    await expect(page.locator(`section#${KEPT} article[id]`).first()).toBeVisible();
+    await page.setViewportSize({ width: 844, height: 380 });
+    await expect.poll(since).toEqual([shortBand(390), shortBand(380)]);
     expect(await reported(page)).toEqual(['rootMargin refused']);
   });
 
