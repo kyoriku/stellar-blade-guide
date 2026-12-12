@@ -21,6 +21,9 @@ export function bandRootMargin(top: number): string {
   return `${-px}px 0px -80% 0px`;
 }
 
+// Once per page load: a browser that refuses every observer would otherwise report on every page.
+let refusalReported = false;
+
 // The element the band is on: the last whose top has reached the band's lower edge, a tie
 // going to the later, inner one (an A-Z card over its wrapper). '' while the band is above
 // them all. Unrendered elements don't count.
@@ -81,9 +84,13 @@ export function useActiveSection(
     let observer: IntersectionObserver;
     try {
       observer = new IntersectionObserver(onEntries, observerOptions());
-    } catch {
+    } catch (error) {
       // A browser that refuses the observer costs the highlight, not the page.
       setActiveSection('');
+      if (!refusalReported) {
+        refusalReported = true;
+        reportError(error);
+      }
       return;
     }
 

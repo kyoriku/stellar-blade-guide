@@ -269,6 +269,7 @@ test.describe('a navbar measured above the window', () => {
     __sbShift: number;
     __sbRefuse: boolean;
     __sbBuilt: { margin: string; shifted: boolean }[];
+    __sbReported: string[];
     __sbCrashes: number;
   }
   let crashLines: string[];
@@ -279,12 +280,14 @@ test.describe('a navbar measured above the window', () => {
     crashLines = [];
     pageErrors = [];
     page.on('console', (m) => { if (isCaughtCrashLine(m)) crashLines.push(m.text()); });
-    page.on('pageerror', (e) => pageErrors.push(e.message));
+    // The hook reports a refusal as an uncaught error, by design.
+    page.on('pageerror', (e) => { if (!e.message.includes('rootMargin refused')) pageErrors.push(e.message); });
     await page.addInitScript((crashTitle) => {
       const w = window as unknown as Spy;
       w.__sbShift = 0;
       w.__sbRefuse = false;
       w.__sbBuilt = [];
+      w.__sbReported = [];
       w.__sbCrashes = 0;
       const measure = Element.prototype.getBoundingClientRect;
       Element.prototype.getBoundingClientRect = function (this: Element) {
@@ -300,6 +303,10 @@ test.describe('a navbar measured above the window', () => {
           super(callback, options);
         }
       };
+      // reportError's event, which window.onerror, Sentry's handler, receives too.
+      window.addEventListener('error', (e) => {
+        if (e.error instanceof DOMException && e.error.message === 'rootMargin refused') w.__sbReported.push(e.error.message);
+      });
       new MutationObserver(() => {
         if ([...document.querySelectorAll('h1')].some((h) => h.textContent?.trim() === crashTitle)) w.__sbCrashes++;
       }).observe(document, { childList: true, subtree: true, characterData: true });
@@ -314,6 +321,7 @@ test.describe('a navbar measured above the window', () => {
   });
 
   const built = (page: Page) => page.evaluate(() => (window as unknown as Spy).__sbBuilt);
+  const reported = (page: Page) => page.evaluate(() => (window as unknown as Spy).__sbReported);
   // As pinch zoom can report it: the bar's bottom 235px above the window.
   const barReadsAbove = (page: Page) => page.evaluate(() => { (window as unknown as Spy).__sbShift = -300; });
   const barReadsRight = (page: Page) => page.evaluate(() => { (window as unknown as Spy).__sbShift = 0; });
@@ -404,7 +412,7 @@ test.describe('a navbar measured above the window', () => {
     await expectNothingLit(page);
     await expect(page.locator(`section#${KEPT} article[id]`).first()).toBeVisible();
 
-    // Lit again by an observer the browser takes, then refused again: off again.
+    // Lit again by an observer the browser takes, then refused again: off again, with no second report.
     await page.evaluate(() => { (window as unknown as Spy).__sbRefuse = false; });
     await pill(page, 'All').dispatchEvent('click');
     await expect(page.locator(`section#${BROUGHT_BACK} article[id]`).first()).toBeVisible();
@@ -414,5 +422,33 @@ test.describe('a navbar measured above the window', () => {
     await pill(page, 'NG+').dispatchEvent('click');
     await expect(page.locator(`section#${BROUGHT_BACK}`)).toHaveCount(0);
     await expectNothingLit(page);
+    expect(await reported(page)).toEqual(['rootMargin refused']);
+  });
+
+  test('a browser that refuses every observer reports only its first refusal in a page load', async ({ page }) => {
+    await page.goto('/cosmetics');
+    await page.evaluate(() => { (window as unknown as Spy).__sbRefuse = true; });
+    // Refused from the type page's first observer, built while its answer is held.
+    const held = await holdRoute(page, '**/api/cosmetics/nano-suits');
+    await page.locator(`main a[href="${TYPE}"]`).first().click();
+    await held.seen;
+    await expect.poll(() => reported(page)).toEqual(['rootMargin refused']);
+    held.release();
+    await expect(sections(page).nth(2)).toBeVisible();
+
+    // Refused again on the page, and on another page opened after Back.
+    const builtSoFar = (await built(page)).length;
+    await pill(page, 'NG+').dispatchEvent('click');
+    await page.goBack();
+    await expect(page).toHaveURL(/\/cosmetics$/);
+    await page.locator('main a[href="/cosmetics/glasses"]').first().click();
+    await expect(sections(page).first()).toBeVisible();
+    await expect.poll(async () => (await built(page)).length).toBeGreaterThanOrEqual(builtSoFar + 2);
+    // And no refusal builds another on its own.
+    const settled = (await built(page)).length;
+    await page.evaluate(() => new Promise((done) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 300)))));
+    expect((await built(page)).length, 'an observer built after the page settled').toBe(settled);
+    expect(await reported(page)).toEqual(['rootMargin refused']);
   });
 });
