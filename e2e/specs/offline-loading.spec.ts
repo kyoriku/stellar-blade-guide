@@ -328,3 +328,80 @@ test.describe('a thread whose comments aren\'t cached, on a page that is, offlin
     expect(await shown(page), 'never an empty thread').toEqual([]);
   });
 });
+
+test.describe('the search, offline', () => {
+  const RESULT = { kind: 'level', id: 1, title: 'Eidos 7 (offline)', snippet: null, navigation_url: '/levels/eidos-7', score: 4 };
+  const NO_RESULTS = 'No results for “nano”';
+  const stubSearch = (page: Page) =>
+    page.route('**/api/search/**', route => route.fulfill({ json: { query: 'nano', total: 1, results: [RESULT] } }));
+
+  // The 300 ms debounce, then the 600 ms a list stays put before it's read out.
+  async function letItSettle(page: Page) {
+    await settle(page);
+    await page.clock.runFor(400);
+    await settle(page);
+    await page.clock.runFor(700);
+    await settle(page);
+  }
+
+  test.describe('in the bar', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+    const panel = (page: Page) => page.locator('.animate-drop-in');
+    const status = (page: Page) => panel(page).locator('xpath=following-sibling::p[@aria-live="polite" and @aria-atomic="true"]');
+
+    test("shows its skeleton and says nothing, never 'No results', then lists them once back online", async ({ page, context }) => {
+      await watchFor(page, [NO_RESULTS]);
+      await page.clock.install();
+      await stubSearch(page);
+      await page.goto('/privacy');
+      const seen = countRequests(page, '/search/');
+      await mark(page);
+
+      await context.setOffline(true);
+      await page.getByRole('button', { name: 'Search (Ctrl+K)', exact: true }).click();
+      await page.getByPlaceholder('Search…').fill('nano');
+      await letItSettle(page);
+      await expect(panel(page).locator('.animate-pulse')).toHaveCount(6);
+      await expect(status(page)).toHaveText('');
+      expect(seen.api, 'held, not sent').toBe(0);
+
+      await context.setOffline(false);
+      await expect(panel(page).getByText(RESULT.title, { exact: true })).toBeVisible();
+      await expect(status(page)).toHaveText(`1 result found. Enter opens ${RESULT.title}.`);
+      expect(seen, 'one request, in the same document').toEqual({ api: 1, documents: 0 });
+      expect(await sameDocument(page)).toBe(true);
+      expect(await shown(page), "never 'No results'").toEqual([]);
+    });
+  });
+
+  test.describe('in the phone menu', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+    const drawer = (page: Page) => page.locator('#mobile-menu');
+    const status = (page: Page) => drawer(page).locator('p[aria-live="polite"][aria-atomic="true"]');
+
+    test("says 'Searching…' over its skeleton, never 'No results', then lists them once back online", async ({ page, context }) => {
+      await watchFor(page, [NO_RESULTS]);
+      await page.clock.install();
+      await stubSearch(page);
+      await page.goto('/privacy');
+      const seen = countRequests(page, '/search/');
+      await mark(page);
+
+      await context.setOffline(true);
+      await page.getByRole('button', { name: 'Toggle menu', exact: true }).click();
+      await drawer(page).locator('input[name="text"]').fill('nano');
+      await letItSettle(page);
+      await expect(drawer(page).getByText('Searching…', { exact: true })).toBeVisible();
+      await expect(drawer(page).locator('.animate-pulse')).toHaveCount(6);
+      await expect(status(page)).toHaveText('');
+      expect(seen.api, 'held, not sent').toBe(0);
+
+      await context.setOffline(false);
+      await expect(drawer(page).getByText('1 result found', { exact: true })).toBeVisible();
+      await expect(status(page)).toHaveText(`1 result found. The first is ${RESULT.title}.`);
+      expect(seen, 'one request, in the same document').toEqual({ api: 1, documents: 0 });
+      expect(await sameDocument(page)).toBe(true);
+      expect(await shown(page), "never 'No results'").toEqual([]);
+    });
+  });
+});
