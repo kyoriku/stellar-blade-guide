@@ -121,7 +121,7 @@ function TwoColRows({ count, children }: { count: number; children: ReactNode })
 
 export default function ProgressPage() {
   const { data: stats, isError, error, refetch } = useUserStats({ refetchOnMount: 'always' })
-  const { completedIds, isLoading: progressLoading } = useProgress()
+  const { completedIds, awaiting: progressAwaiting } = useProgress()
   const { prefetchLevel, prefetchCollectiblesByType } = usePrefetch()
 
   // Live numerator: completedIds is optimistically updated on every toggle,
@@ -151,7 +151,7 @@ export default function ProgressPage() {
                   live progress set (numerator), so it waits for both — no
                   fabricated numbers. Bucket rows below only need stats. */}
               <div className="flex flex-col sm:flex-row items-center gap-6">
-                {stats && !progressLoading ? (
+                {stats && !progressAwaiting ? (
                   <>
                     <div className="relative shrink-0">
                       <CompletionRing

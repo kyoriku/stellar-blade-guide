@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../services/api'
+import { awaitingData } from '../utils/queryState'
 
 export function useSearch(query: string, limit = 20) {
   const [debouncedQuery, setDebouncedQuery] = useState(query)
@@ -22,5 +23,5 @@ export function useSearch(query: string, limit = 20) {
     retry: false,
   })
 
-  return { ...result, isPending: query.trim() !== term || result.isLoading }
+  return { ...result, isPending: query.trim() !== term || awaitingData(result) }
 }

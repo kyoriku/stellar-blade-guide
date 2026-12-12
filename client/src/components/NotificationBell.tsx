@@ -7,6 +7,7 @@ import { commentsQuery } from '../hooks/useComments'
 import { useNotifications } from '../hooks/useNotifications'
 import { usePrefetch } from '../hooks/usePrefetch'
 import { useToast } from '../context/ToastContext'
+import { NOTIFICATIONS_ERROR_MESSAGE } from '../constants/errorCopy'
 import { errorMessage } from '../services/api'
 import { focusLeftNowhere } from '../utils/focus'
 import { historyButton, holdFocusForHistoryButton } from '../utils/pointerPress'
@@ -30,7 +31,7 @@ interface NotificationBellProps {
 }
 
 export default function NotificationBell({ open, onOpenChange }: NotificationBellProps) {
-  const { items, unreadCount, markRead, markAllRead, markingAllRead } = useNotifications()
+  const { items, unreadCount, awaiting, loadFailed, markRead, markAllRead, markingAllRead } = useNotifications()
   const { prefetchComments } = usePrefetch()
   const queryClient = useQueryClient()
   const { showToast } = useToast()
@@ -170,7 +171,20 @@ export default function NotificationBell({ open, onOpenChange }: NotificationBel
         </div>
 
         <div className="max-h-96 overflow-y-auto focus-inset">
-          {items.length === 0 ? (
+          {awaiting ? (
+            // Until the list is in, never "No notifications yet." Each box mirrors a row of two
+            // lines, as most are, its bars shorter than their lines as in SearchResults:
+            // 16 + 4 + 16 + 10 + 12 for 20 + 20 + 2 + 16.
+            [1, 2, 3].map(i => (
+              <div key={i} className="px-4 py-3 border-l-2 border-transparent animate-pulse">
+                <div className="h-4 bg-gray-700 rounded" />
+                <div className="h-4 w-1/2 mt-1 bg-gray-700 rounded" />
+                <div className="h-3 w-12 mt-2.5 bg-gray-700/60 rounded" />
+              </div>
+            ))
+          ) : loadFailed ? (
+            <p className="px-4 py-6 text-sm text-gray-400 text-center">{NOTIFICATIONS_ERROR_MESSAGE}</p>
+          ) : items.length === 0 ? (
             <p className="px-4 py-6 text-sm text-gray-400 text-center">No notifications yet.</p>
           ) : (
             items.map(n => (

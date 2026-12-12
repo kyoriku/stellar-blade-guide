@@ -38,6 +38,7 @@ import { cycleLabel } from '../constants/cycleLabels'
 import { offeredFilters, readFilters, rememberFilters, revealFilters, revealPlace, type PageFilters, type SortMode } from '../utils/entryFilters'
 import { setTo } from '../utils/setTo'
 import { REVEAL_COPY } from '../constants/revealCopy'
+import { awaitingData } from '../utils/queryState'
 
 // A selected pill or an on toggle. Forced colours replace its tint, so there it gets a
 // 2px Highlight border, with a pixel less padding so its size doesn't change (the
@@ -70,7 +71,8 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
   );
 
   // Pass category to hook
-  const { data: levelData = [], isLoading, isError, error, refetch } = useCollectiblesByType(typeName!, category, isValidType);
+  const typeQuery = useCollectiblesByType(typeName!, category, isValidType);
+  const { data: levelData = [], isError, error, refetch } = typeQuery;
 
   // A reload, or Back or Forward from another page, opens on the filters this entry showed.
   // Reducers, so a control always applies (utils/setTo.ts).
@@ -469,7 +471,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
   const revealRegion = <span className="sr-only" aria-live="polite">{revealNote}</span>;
 
   // Loading state
-  if (isLoading) {
+  if (awaitingData(typeQuery)) {
     return (
       <div className="flex-1 bg-primary">
         {revealRegion}
