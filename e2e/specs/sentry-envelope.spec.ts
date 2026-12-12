@@ -21,6 +21,17 @@ const LEVEL = '/levels/eidos-7';
 // A string rejection has no frames, so it is always reported: sent after a case, its envelope
 // arriving alone shows the case sent nothing.
 const SENTINEL = 'e2e-sentinel';
+// A walkthrough whose Contents observer the browser refuses: its answer is held, so the page builds the
+// observer once before it lands and once after.
+const REFUSED = '/walkthroughs/main-story/e2e-refused';
+const REFUSED_WALKTHROUGH = {
+  id: 1, slug: 'e2e-refused', title: 'E2E Refused', subtitle: null, level: null, mission_type: 'main-story',
+  objectives: null, display_order: 1, thumbnail_url: null, rewards: null, available_after: null,
+  content: [
+    { order: 1, section_title: 'First', text: 'One.', is_boss: false, images: [] },
+    { order: 2, section_title: 'Second', text: 'Two.', is_boss: false, images: [] },
+  ],
+};
 
 // Production's policy with the fake ingest host; server/tests/test_csp.py compares this line with
 // security_headers.py, so a request the real policy would block fails here too.
@@ -220,6 +231,42 @@ test.describe('a client built with a Sentry DSN', () => {
     await sendSentinel(page, served);
 
     expect(served.envelopes.map(envelope => envelope.body.includes(SENTINEL))).toEqual([true]);
+  });
+
+  test('a Contents observer the browser refuses is reported once a page load, and the page stays', async ({ page }) => {
+    const served = await serve(page, pathname => (pathname === '/api/walkthroughs/main-story' ? { json: [] } : undefined));
+    let release = (): void => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route(`${ORIGIN}/api${REFUSED}`, async route => {
+      await held;
+      await route.fulfill({ json: REFUSED_WALKTHROUGH });
+    });
+    // A bound native constructor adds no frame, so the refusal comes from the site's own call, as an engine's would.
+    // The hook's band is the app's only observer, so nothing else is refused.
+    await page.addInitScript(() => {
+      window.IntersectionObserver = IntersectionObserver.bind(null, () => {}, { rootMargin: '--1px 0px -80% 0px' }) as unknown as typeof IntersectionObserver;
+    });
+    const sent = page.waitForRequest(request => request.url().startsWith(INGEST));
+    await page.goto(`${ORIGIN}${REFUSED}`);
+    await sent;
+    await sendSentinel(page, served);
+
+    // Refused again once the walkthrough lands: after the sentinel, so Dedupe would let a second report through.
+    release();
+    await expect(page.getByRole('heading', { level: 1, name: 'E2E Refused', exact: true })).toBeVisible();
+    const after = `${SENTINEL}-after`;
+    const sentAfter = page.waitForRequest(request => request.url().startsWith(INGEST) && (request.postData() ?? '').includes(after));
+    await page.evaluate(sentinel => { void Promise.reject(sentinel); }, after);
+    await sentAfter;
+    await expect.poll(() => served.envelopes.some(envelope => envelope.body.includes(after))).toBe(true);
+
+    const kinds = served.envelopes.map(envelope => (envelope.body.includes(after) ? 'after' : envelope.body.includes(SENTINEL) ? 'sentinel' : 'refused'));
+    expect(kinds).toEqual(['refused', 'sentinel', 'after']);
+    const [refusal] = eventOf(served.envelopes[0]).exception?.values ?? [];
+    expect(refusal?.value).toContain('rootMargin');
+    expect(refusal?.mechanism).toMatchObject({ type: 'auto.browser.global_handlers.onerror', handled: false });
+    expect(refusal?.stacktrace?.frames?.some(frame => frame.filename?.startsWith(`${ORIGIN}/assets/`))).toBe(true);
+    await expect(page.getByRole('heading', { name: CRASH_TITLE, exact: true })).toHaveCount(0);
   });
 
   const quiet: { name: string; address: string; heading: string; api?: (pathname: string) => Answer | undefined }[] = [
