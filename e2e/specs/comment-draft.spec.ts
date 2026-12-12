@@ -387,6 +387,50 @@ test.describe('a draft kept through Sign in', () => {
     await expect(box(page)).toHaveValue(TEXT);
   });
 
+  test('a reply draft waits for a stale thread whose fetch the connection holds, which shows its comment has gone', async ({ page, context }) => {
+    await page.clock.install();
+    await stubThread(page, true);
+    await page.goto(path());
+    const parent = page.locator(`#comment-${PARENT}`);
+    await parent.getByRole('button', { name: 'Reply', exact: true }).click();
+    await parent.getByPlaceholder(/^Reply to /).fill(TEXT);
+    await endSession(page);
+    await parent.getByRole('link', { name: 'Sign in', exact: true }).click();
+    // Past the thread's five minutes, so the page fetches its cached thread again. That fetch fails
+    // as the connection drops, and TanStack holds its retry until the browser is back online; the
+    // retry no longer holds the comment.
+    await page.clock.fastForward('06:00');
+    let asked = 0;
+    await page.unroute('**/api/comments/walkthrough/*');
+    await page.route('**/api/comments/walkthrough/*', async route => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      if (++asked === 1) {
+        await context.setOffline(true);
+        return route.abort();
+      }
+      await route.fulfill({ json: [] });
+    });
+    await signInWithPassword(page, user);
+    await expect.poll(() => asked).toBe(1);
+    // Past the retry's first wait, which finds the browser offline, then the effects that follow.
+    await page.clock.runFor(1000);
+    await page.evaluate(() => new Promise(resolve => {
+      const ch = new MessageChannel();
+      let turns = 0;
+      ch.port1.onmessage = () => (++turns === 2 ? resolve(null) : ch.port2.postMessage(null));
+      ch.port2.postMessage(null);
+    }));
+    await expect(parent, 'the cached thread shows meanwhile').toBeVisible();
+    expect(await stored(page), 'the draft waits for the held fetch').not.toBeNull();
+    await expect(parent.getByPlaceholder(/^Reply to /)).toHaveCount(0);
+    expect(asked, 'nothing is asked while offline').toBe(1);
+
+    await context.setOffline(false);
+    await expect(parent).toHaveCount(0);
+    await expect(box(page)).toHaveValue(TEXT);
+    expect(asked).toBe(2);
+  });
+
   test('a draft is back for a password sign-in where storage refuses the write', async ({ page }) => {
     await page.addInitScript((key) => {
       const real = Storage.prototype.setItem;

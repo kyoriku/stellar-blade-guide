@@ -285,3 +285,46 @@ test.describe('what stays as it was', () => {
     expect(seen.api, `${missing}: asked once`).toBe(1);
   });
 });
+
+test.describe('a thread whose comments aren\'t cached, on a page that is, offline', () => {
+  const BODY = 'E2E offline comment';
+
+  test("waits with its skeleton, not 'No comments yet', then loads by itself", async ({ page, context }) => {
+    await watchFor(page, ['No comments yet. Be the first!']);
+    const created = new Date().toISOString();
+    const thread = { asked: 0 };
+    await page.route('**/api/comments/level/*', route => {
+      thread.asked += 1;
+      return route.fulfill({
+        json: [{
+          id: 990001, content_type: 'level', content_id: 1, parent_id: null, body: BODY, is_deleted: false,
+          created_at: created, updated_at: created, user: { id: 1, username: 'e2e_someone', avatar_url: null, role: 'user' }, replies: [],
+        }],
+      });
+    });
+    await page.goto('/levels');
+    // A hover warms the level's data, never its thread (usePrefetch).
+    const warmed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/levels/eidos-7');
+    await page.locator('main a[href="/levels/eidos-7"]').first().hover();
+    await (await warmed).finished();
+    await settle(page);
+    await page.mouse.move(5, 700);
+    const seen = countRequests(page, '/levels/eidos-7');
+    await mark(page);
+
+    await context.setOffline(true);
+    await follow(page, '/levels/eidos-7');
+    await expect(cards(page).first()).toBeVisible();
+    const comments = page.locator('section').filter({ has: page.locator('[data-comments-heading]') });
+    await expect(comments.locator('.animate-pulse')).toHaveCount(3);
+    await settle(page);
+    expect(thread.asked, 'held, not sent').toBe(0);
+
+    await context.setOffline(false);
+    await expect(comments.getByText(BODY, { exact: true })).toBeVisible();
+    expect(thread.asked, 'one request for the thread').toBe(1);
+    expect(seen, 'the level page asked nothing more, in the same document').toEqual({ api: 0, documents: 0 });
+    expect(await sameDocument(page)).toBe(true);
+    expect(await shown(page), 'never an empty thread').toEqual([]);
+  });
+});

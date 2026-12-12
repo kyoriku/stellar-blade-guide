@@ -10,6 +10,7 @@ import { landingTakesFocus } from '../../hooks/useHashJump'
 import { focusInPlace, focusLeftNowhere, startTabHere } from '../../utils/focus'
 import { COMMENTS_ID } from '../../utils/pageAnchors'
 import { takeDraft } from '../../utils/commentDraft'
+import { awaitingData } from '../../utils/queryState'
 
 interface CommentSectionProps {
   contentType: 'walkthrough' | 'collectible' | 'level'
@@ -22,10 +23,12 @@ export default function CommentSection({ contentType, contentId }: CommentSectio
 }
 
 function CommentThread({ contentType, contentId }: CommentSectionProps) {
+  const threadQuery = useComments(contentType, contentId)
   const {
     data: comments = [],
     isLoading,
     isFetching,
+    isPaused,
     // Only an error with no thread held (TanStack's isLoadingError): a first load that
     // failed, with nothing posted meanwhile. A failed reload keeps the thread TanStack
     // holds on screen, with any dialog open over it.
@@ -34,7 +37,8 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
     postReply,
     editComment,
     deleteComment,
-  } = useComments(contentType, contentId)
+  } = threadQuery
+  const awaiting = awaitingData(threadQuery)
 
   const location = useLocation()
   const navigationType = useNavigationType()
@@ -51,6 +55,7 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
   const headingRef = useRef<HTMLHeadingElement>(null)
   // A restore whose place reaches the thread waits for it.
   const sectionRef = useRef<HTMLElement>(null)
+  // isLoading rather than awaiting, so a thread held offline doesn't hold up a restore.
   useLateContent(sectionRef, !isLoading, LATE_WAIT_MS)
 
   // Highlight on navigation to a #comment-<id> anchor — from the notification
@@ -58,7 +63,7 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
   // `comments` dep) then scrolls + highlights once per navigation. No-op if the
   // target isn't present (deleted/collapsed) — you just land on the page.
   useEffect(() => {
-    if (isLoading || landedFor.current === location) return
+    if (awaiting || landedFor.current === location) return
     // Each navigation leaves lit only the comment it lands on, so none after a Back the restore claims.
     setHighlightId(null)
     const m = location.hash.match(/^#comment-(\d+)$/)
@@ -84,22 +89,23 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
     // A link, the bell's included, hands focus to the comment, as a section link does to its
     // heading. It wears no ring, as those headings don't: the highlight shows where it is.
     if (landingTakesFocus(location, navigationType)) focusInPlace(el, { preventScroll: true, focusVisible: false })
-  }, [isLoading, comments, location, navigationType])
+  }, [awaiting, comments, location, navigationType])
 
   // A comment half-written before the reader followed the form's Sign in, back once they return
   // signed in: under its comment when it was a reply to one that still shows, else in the thread's
   // own box. Taken once the thread has loaded, and any refetch of a cached one has landed, which
   // says whether that comment still shows: a reply form a refetch took away would take the text.
+  // isPaused: a fetch held offline hasn't landed either.
   const [draft, setDraft] = useState<{ reply: number | null; body: string } | null>(null)
   const draftTaken = useRef(false)
   useEffect(() => {
-    if (!isAuthenticated || isLoading || isFetching || draftTaken.current) return
+    if (!isAuthenticated || isFetching || isPaused || draftTaken.current) return
     draftTaken.current = true
     const kept = takeDraft(location.pathname, thread, Date.now())
     if (!kept) return
     const replyShows = kept.reply !== null && comments.some(c => c.id === kept.reply && !c.is_deleted)
     setDraft({ reply: replyShows ? kept.reply : null, body: kept.body })
-  }, [isAuthenticated, isLoading, isFetching, comments, location.pathname, thread])
+  }, [isAuthenticated, isFetching, isPaused, comments, location.pathname, thread])
 
   // Clear the highlight a moment later — decoupled from the nav effect so a
   // comment mutation mid-highlight can't cancel or restart the timer.
@@ -141,7 +147,7 @@ function CommentThread({ contentType, contentId }: CommentSectionProps) {
       </div>
 
       {/* Comments list */}
-      {isLoading ? (
+      {awaiting ? (
         <div className="space-y-4">
           {[1, 2, 3].map(i => (
             <div key={i} className="animate-pulse">
