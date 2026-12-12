@@ -33,6 +33,7 @@ import CommentSection from '../components/comments/CommentSection'
 import FloatingTOC from '../components/FloatingTOC'
 import BackToTop from '../components/BackToTop'
 import MobileBackToTop from '../components/MobileBackToTop'
+import { awaitingData } from '../utils/queryState'
 
 function WalkthroughDetailPage() {
   const { type, slug } = useParams<{ type: string; slug: string }>();
@@ -42,7 +43,8 @@ function WalkthroughDetailPage() {
   // guide); every other walkthrough keeps the generated strings.
   const pageSeo = walkthroughPageSeo(type!, slug!);
 
-  const { data: walkthrough, isLoading, isError, error, refetch } = useWalkthrough(type!, slug!);
+  const walkthroughQuery = useWalkthrough(type!, slug!);
+  const { data: walkthrough, isError, error, refetch } = walkthroughQuery;
   const { data: allWalkthroughs = [], isLoading: navLoading, isError: navError } = useWalkthroughsByType(type!);
   const { prefetchWalkthroughBySlug } = usePrefetch();
   const { showToast } = useToast();
@@ -101,7 +103,7 @@ function WalkthroughDetailPage() {
     ? allWalkthroughs[currentIndex + 1]
     : null;
 
-  if (isLoading) {
+  if (awaitingData(walkthroughQuery)) {
     // On a full page load the server already injected this walkthrough's real
     // title, so reuse it rather than flashing the mission-type name in the tab
     // and heading. It is null after a client-side navigation, on a shell with

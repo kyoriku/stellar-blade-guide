@@ -36,6 +36,7 @@ import { cycleLabel } from '../constants/cycleLabels'
 import { DEFAULT_FILTERS, offeredFilters, readFilters, rememberFilters } from '../utils/entryFilters'
 import { setTo } from '../utils/setTo'
 import { REVEAL_COPY } from '../constants/revealCopy'
+import { awaitingData } from '../utils/queryState'
 
 // A selected pill or an on toggle. Forced colours replace its tint, so there it gets a
 // 2px Highlight border, with a pixel less padding so its size doesn't change (the
@@ -49,7 +50,8 @@ function LevelDetailPage() {
 
   const allLevels = LEVELS.map(level => level.name);
 
-  const { data: locationData = [], isLoading, isError, error, refetch } = useLevelCollectibles(levelName!, !!levelName && isLevelSlug(levelName));
+  const levelQuery = useLevelCollectibles(levelName!, !!levelName && isLevelSlug(levelName));
+  const { data: locationData = [], isError, error, refetch } = levelQuery;
 
   // A reload, or Back or Forward from another page, opens on the filter this entry showed. A
   // reducer, so a pill always applies (utils/setTo.ts).
@@ -236,7 +238,7 @@ function LevelDetailPage() {
   );
 
   // Loading state
-  if (isLoading) {
+  if (awaitingData(levelQuery)) {
     return (
       <div className="flex-1 bg-primary">
         {seo}

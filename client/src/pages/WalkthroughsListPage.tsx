@@ -13,13 +13,16 @@ import { thumbnailUrl, buildSrcSet, ogImageUrl } from '../utils/image';
 import { walkthroughTypeName } from '../utils/walkthroughTypeName';
 import { walkthroughTypeSeo } from '../constants/walkthroughSeo';
 import { SECTION_LABELS } from '../constants/sections';
+import { awaitingData } from '../utils/queryState';
 
 export default function WalkthroughsListPage() {
   const { type } = useParams<{ type: string }>();
   const { prefetchWalkthroughBySlug } = usePrefetch();
 
   const isValidType = WALKTHROUGHS.some(w => w.slug === type);
-  const { data: walkthroughs, isLoading, isError, error, refetch } = useWalkthroughsByType(type!, isValidType);
+  const listQuery = useWalkthroughsByType(type!, isValidType);
+  const { data: walkthroughs, isLoading, isError, error, refetch } = listQuery;
+  // isLoading rather than awaitingData, so a list held offline doesn't hold up a restore.
   usePageReady(!isLoading && !isError);
 
   const displayType = walkthroughTypeName(type!);
@@ -36,7 +39,7 @@ export default function WalkthroughsListPage() {
     ? ogImageUrl(WALKTHROUGH_IMAGES[type!])
     : undefined;
 
-  if (isLoading) {
+  if (awaitingData(listQuery)) {
     return (
       <div className="flex-1 bg-primary">
         <SEO
