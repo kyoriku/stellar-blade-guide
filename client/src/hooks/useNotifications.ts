@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from './useAuth'
 import { API_BASE_URL, ApiError, apiError } from '../services/api'
+import { awaitingData } from '../utils/queryState'
 
 export interface NotificationItem {
   id: number
@@ -66,6 +67,11 @@ export function useNotifications() {
   return {
     items: query.data?.items ?? [],
     unreadCount: query.data?.unread_count ?? 0,
+    // Getters: TanStack re-renders a caller only for the flags it reads, so RootLayout, which
+    // only refetches, doesn't render when a fetch is held or fails. Before the mount refresh
+    // lands, the list isn't asked for yet.
+    get awaiting() { return authLoading || awaitingData(query) },
+    get loadFailed() { return query.isLoadingError },
     refetch: query.refetch,
     markRead: markRead.mutate,
     markAllRead: markAllRead.mutate,
