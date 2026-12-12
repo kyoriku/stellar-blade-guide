@@ -340,8 +340,11 @@ test.describe('client/dist, built with no Sentry variables', () => {
     const entries = fs.readdirSync(path.join(dir, 'assets')).filter(name => /^index-.*\.js$/.test(name));
     expect(entries).toHaveLength(1);
     const script = fs.readFileSync(path.join(dir, 'assets', entries[0]), 'utf-8');
-    // The SDK's names (BrowserClient's "sentry.javascript.browser", the __SENTRY__ carrier) all hold the word.
-    expect(script.toLowerCase().includes('sentry'), 'the entry script holds the word sentry').toBe(false);
+    // The SDK's own names (its __SENTRY__ carrier, BrowserClient's "sentry.javascript.browser", its
+    // package names), not the word, which the privacy policy's text puts in the entry script.
+    for (const name of ['__SENTRY__', 'sentry.javascript', '@sentry/']) {
+      expect(script.includes(name), `the entry script holds ${name}`).toBe(false);
+    }
     expect(fs.readFileSync(path.join(dir, 'index.html'), 'utf-8')).not.toContain('sentry-release');
   });
 });
