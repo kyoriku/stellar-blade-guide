@@ -59,7 +59,7 @@ export function useActiveSection(
     const elements = list.flatMap((sel) => Array.from(document.querySelectorAll(sel)));
 
     let firstBatch = true;
-    const observer = new IntersectionObserver((entries) => {
+    const onEntries: IntersectionObserverCallback = (entries) => {
       let inBand = false;
       entries.forEach((entry) => {
         if (entry.isIntersecting) {
@@ -76,7 +76,16 @@ export function useActiveSection(
         if (here === '' || firstBatch) setActiveSection(here);
       }
       firstBatch = false;
-    }, observerOptions());
+    };
+
+    let observer: IntersectionObserver;
+    try {
+      observer = new IntersectionObserver(onEntries, observerOptions());
+    } catch {
+      // A browser that refuses the observer costs the highlight, not the page.
+      setActiveSection('');
+      return;
+    }
 
     elements.forEach((el) => observer.observe(el));
 

@@ -267,6 +267,7 @@ test.describe('a navbar measured above the window', () => {
 
   interface Spy {
     __sbShift: number;
+    __sbRefuse: boolean;
     __sbBuilt: { margin: string; shifted: boolean }[];
     __sbCrashes: number;
   }
@@ -282,6 +283,7 @@ test.describe('a navbar measured above the window', () => {
     await page.addInitScript((crashTitle) => {
       const w = window as unknown as Spy;
       w.__sbShift = 0;
+      w.__sbRefuse = false;
       w.__sbBuilt = [];
       w.__sbCrashes = 0;
       const measure = Element.prototype.getBoundingClientRect;
@@ -294,6 +296,7 @@ test.describe('a navbar measured above the window', () => {
       window.IntersectionObserver = class extends Native {
         constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
           w.__sbBuilt.push({ margin: options?.rootMargin ?? '', shifted: w.__sbShift !== 0 });
+          if (w.__sbRefuse) throw new DOMException('rootMargin refused', 'SyntaxError');
           super(callback, options);
         }
       };
@@ -387,5 +390,29 @@ test.describe('a navbar measured above the window', () => {
     await page.evaluate(() => { document.documentElement.style.fontSize = '12.5px'; });
     await pill(page, 'NG+').dispatchEvent('click');
     await expect.poll(async () => new Set((await built(page)).slice(before).map((b) => b.margin))).toEqual(new Set(['-63px 0px -80% 0px']));
+  });
+
+  test('an observer the browser refuses on a rebuild turns the light off each time and keeps the page', async ({ page }) => {
+    await page.goto(LEVEL);
+    await expect(page.locator(`section#${KEPT} article[id]`).first()).toBeVisible();
+    await intoBand(page, `#${KEPT}`);
+    await expect.poll(() => lit(page)).toEqual([KEPT]);
+
+    await page.evaluate(() => { (window as unknown as Spy).__sbRefuse = true; });
+    await pill(page, 'NG+').dispatchEvent('click');
+    await expect(page.locator(`section#${BROUGHT_BACK}`)).toHaveCount(0);
+    await expectNothingLit(page);
+    await expect(page.locator(`section#${KEPT} article[id]`).first()).toBeVisible();
+
+    // Lit again by an observer the browser takes, then refused again: off again.
+    await page.evaluate(() => { (window as unknown as Spy).__sbRefuse = false; });
+    await pill(page, 'All').dispatchEvent('click');
+    await expect(page.locator(`section#${BROUGHT_BACK} article[id]`).first()).toBeVisible();
+    await intoBand(page, `#${KEPT}`);
+    await expect.poll(() => lit(page)).toEqual([KEPT]);
+    await page.evaluate(() => { (window as unknown as Spy).__sbRefuse = true; });
+    await pill(page, 'NG+').dispatchEvent('click');
+    await expect(page.locator(`section#${BROUGHT_BACK}`)).toHaveCount(0);
+    await expectNothingLit(page);
   });
 });
