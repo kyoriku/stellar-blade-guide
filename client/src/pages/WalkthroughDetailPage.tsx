@@ -48,7 +48,8 @@ function WalkthroughDetailPage() {
   const { data: allWalkthroughs = [], isLoading: navLoading, isError: navError } = useWalkthroughsByType(type!);
   const { prefetchWalkthroughBySlug } = usePrefetch();
   const { showToast } = useToast();
-  const [activeSection] = useActiveSection('.walkthrough-content', [walkthrough]);
+  const [activeSection, setActiveSection] = useActiveSection('.walkthrough-content', [walkthrough]);
+  const resetActiveSection = () => setActiveSection('');
   // The lightbox holds every section's images, in page order, keyed by section index.
   const { onImageClick, lightbox } = usePageLightbox(walkthrough?.content, walkthroughGalleries);
 
@@ -265,7 +266,7 @@ function WalkthroughDetailPage() {
                 activeSection={activeSection}
               />
               <div className="mt-3">
-                <BackToTop headingRef={headingRef} />
+                <BackToTop onScrollToTop={resetActiveSection} headingRef={headingRef} />
               </div>
             </div>
           </aside>
@@ -315,7 +316,7 @@ function WalkthroughDetailPage() {
                 links={tocLinks}
                 activeSection={activeSection}
               />
-              <MobileBackToTop headingRef={headingRef} />
+              <MobileBackToTop onScrollToTop={resetActiveSection} headingRef={headingRef} />
             </div>
 
             {/* Content sections, in the order usePageLightbox walks them (walkthroughGalleries) and

@@ -858,6 +858,64 @@ test.describe('a band left in the gap between two sections', () => {
   });
 });
 
+// Back to top from the page's end lights nothing: the band there is past every section, so no batch
+// fires on the way up and each page clears the light itself. Every thread is answered with fifteen
+// long comments, so the end leaves the last section behind the navbar on each page at both sizes,
+// as no type page's own end does at 1280x900.
+const THREAD = 2147000800;
+const stubLongThread = (page: Page) => page.route(/\/api\/comments\/(walkthrough|level|collectible)\/\d+$/, (route) => {
+  const [type, id] = new URL(route.request().url()).pathname.split('/').slice(-2);
+  const at = new Date().toISOString();
+  return route.fulfill({ json: Array.from({ length: 15 }, (_, i) => ({
+    id: THREAD + i, content_type: type, content_id: Number(id), parent_id: null,
+    body: `E2E comment ${i}: ${'a few words of a comment '.repeat(12)}`, is_deleted: false,
+    created_at: at, updated_at: at,
+    user: { id: 1, username: 'e2e_someone', avatar_url: null, role: 'user' }, replies: [],
+  })) });
+});
+
+for (const { name, width, height, button } of [
+  { name: 'the desktop Back to top', width: 1280, height: 900, button: 'aside button[aria-label="Back to top"]' },
+  { name: "the phone's Back to top", width: 390, height: 844, button: 'button.fixed[aria-label="Back to top"]' },
+]) {
+  test.describe(`${name} from the page's end`, () => {
+    test.use({ viewport: { width, height }, hasTouch: width < 1024 });
+
+    test.beforeEach(async ({ context }) => {
+      await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: nextTestIp() });
+    });
+
+    for (const { what, path, last } of [
+      { what: 'a level page', path: LEVEL, last: 'section[id]:has(article[id])' },
+      { what: 'a type page', path: TYPE, last: 'section[id]:has(article[id])' },
+      { what: 'a walkthrough page', path: WALKTHROUGH, last: 'section > .walkthrough-content[id]' },
+    ]) {
+      test(`lights nothing on ${what}`, async ({ page }) => {
+        await stubLongThread(page);
+        await page.goto(path);
+        await expect(page.locator(`[id="comment-${THREAD + 14}"]`)).toBeAttached();
+        const id = (await page.locator(last).last().getAttribute('id'))!;
+        await intoBand(page, `[id="${id}"]`);
+        await expect.poll(() => lit(page)).toEqual([id]);
+
+        // The last section stays lit at the end, so a clear can't pass for nothing ever lit.
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        await page.evaluate(() => new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100)))));
+        expect(await lit(page), 'lit at the end').toEqual([id]);
+        expect(await page.evaluate((id) => document.getElementById(id)!.getBoundingClientRect().bottom, id),
+          'the last section ends behind the navbar, with the band past it').toBeLessThan(await navbarBottom(page));
+
+        const backToTop = page.locator(button);
+        await expect(backToTop).toHaveCSS('opacity', '1');
+        await backToTop.click();
+        await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+        await expectNothingLit(page);
+      });
+    }
+  });
+}
+
 // On iOS, pinch zoom can report the fixed bar far above the window, and a band built from that, such
 // as "--220px 0px -80% 0px", was refused, showing the error screen. The first four tests fake that
 // reading once the page has rendered, or while a walkthrough's answer is held, and rebuild the
