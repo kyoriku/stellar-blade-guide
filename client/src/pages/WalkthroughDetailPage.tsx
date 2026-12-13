@@ -53,13 +53,6 @@ function WalkthroughDetailPage() {
   // The lightbox holds every section's images, in page order, keyed by section index.
   const { onImageClick, lightbox } = usePageLightbox(walkthrough?.content, walkthroughGalleries);
 
-  // Prev/next nav is secondary content — surface its load failure as a toast,
-  // but only when the page itself loaded (a failed main query already shows the
-  // full-page QueryError, so a toast on top would be redundant).
-  useEffect(() => {
-    if (navError && !isError) showToast("Couldn't load previous/next walkthroughs.");
-  }, [navError, isError, showToast]);
-
   // The h1 Back to top and a link to the bare page give focus to, and Previous or Next once the
   // page it opens shows: the page stays mounted, so with that page's data cached focus stayed on
   // the same link, now leading further on, and without it dropped to the page with the skeleton.
@@ -68,6 +61,13 @@ function WalkthroughDetailPage() {
   const ready = !!walkthrough && !isError;
   useHashJump(ready, scrollToElement, headingRef);
   usePageReady(ready);
+
+  // Prev/next nav is secondary content — surface its load failure as a toast,
+  // but only once the page itself shows: an unknown type's list can 404 before
+  // its walkthrough does, which then shows the 404 page.
+  useEffect(() => {
+    if (navError && ready) showToast("Couldn't load previous/next walkthroughs.");
+  }, [navError, ready, showToast]);
   // Below sm, Previous and Next show above the comments once the category list lands; from sm up
   // they take the row the Finished card held, at its height.
   const footerRef = useRef<HTMLDivElement>(null);
