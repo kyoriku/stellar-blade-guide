@@ -17,6 +17,9 @@ import type { Page } from '@playwright/test';
 //   - uvicorn is reached from 127.0.0.1 (both start commands bind IPv4);
 //   - Vite's /api proxy doesn't set xfwd, which would append its own entry.
 export const TEST_IP_HEADER = 'x-forwarded-for';
+// The worker process's own number, never reused in a run: workers side by side, and a worker
+// and the one that replaced it after a failure, get their own addresses and account names.
+const workerIndex = Number(process.env.TEST_WORKER_INDEX ?? 0);
 let ipSeq = 0;
 // Decorrelate back-to-back suite runs: the rate-limit windows are Redis-backed
 // and survive the process, so a fixed sequence reuses the same IPs when the
@@ -25,7 +28,7 @@ let ipSeq = 0;
 const runOffset = Math.floor(Date.now() / 1000) % 250;
 export function nextTestIp(): string {
   ipSeq += 1;
-  return `10.77.${(runOffset + Math.floor(ipSeq / 200)) % 250}.${(ipSeq % 200) + 1}`;
+  return `10.${77 + (workerIndex % 150)}.${(runOffset + Math.floor(ipSeq / 200)) % 250}.${(ipSeq % 200) + 1}`;
 }
 
 export interface TestUser {
@@ -34,12 +37,17 @@ export interface TestUser {
   password: string;
 }
 
+// What every username makeUser gives starts with: the run's token, then the worker's number.
+export function accountPrefix(token: string): string {
+  return `e2e_${token}_w${workerIndex}_`;
+}
+
 export function makeUser(token: string, name: string): TestUser {
   return {
     // Not a special-use TLD: the server's email_validator rejects .test/.invalid
     // even with check_deliverability=False. No mail is ever sent on register.
-    email: `e2e-${token}-${name}@sbg-e2e-suite.dev`,
-    username: `e2e_${token}_${name}`,
+    email: `e2e-${token}-w${workerIndex}-${name}@sbg-e2e-suite.dev`,
+    username: `${accountPrefix(token)}${name}`,
     password: 'e2e-Password-123',
   };
 }

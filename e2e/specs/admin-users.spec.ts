@@ -3,7 +3,7 @@ import {
   readFixtures, insertComment, commentRows, deleteFixtureComments, redisClient,
   setUserRole, setUserActive, userRow, insertAccounts, deleteAccounts, type Fixtures,
 } from '../helpers/db';
-import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
+import { nextTestIp, TEST_IP_HEADER, makeUser, accountPrefix, apiRegister, apiDeleteUser, type TestUser } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
 import { holdCloseEvent } from '../helpers/dialog';
 import { answerHoldingRenders, answerOnBack, dialogFramesWith, holdNext, isHeld, settleInBack } from '../helpers/settle';
@@ -449,7 +449,7 @@ test.describe('the list', () => {
       new URL(r.url()).pathname === '/api/admin/users/search' && (r.request().postDataJSON() as { q: string }).q === q);
 
     // Part of a username, in another case, with spaces around it: trimmed before it goes.
-    const part = `${fx.token}_FINDME`;
+    const part = `${accountPrefix(fx.token).slice('e2e_'.length)}FINDME`;
     let answer = searched(part);
     await searchBox(page).fill(`  ${part}  `);
     let res = await answer;
@@ -1382,8 +1382,7 @@ test.describe('the actions', () => {
 
   test("a 50-character username wraps in the delete dialog, in its toast and in Settings' own delete label", async ({ page }) => {
     // Letters with nowhere to break, as long as the username rule allows.
-    const prefix = `e2e_${fx.token}_`;
-    const long = await register(page, 'w'.repeat(50 - prefix.length));
+    const long = await register(page, 'w'.repeat(50 - accountPrefix(fx.token).length));
     expect(long.username).toHaveLength(50);
     const overflow = (locator: Locator) => locator.evaluate(el => el.scrollWidth - el.clientWidth);
 
