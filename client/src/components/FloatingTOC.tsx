@@ -2,7 +2,7 @@ import { useState, useReducer, useEffect, useLayoutEffect, useCallback, useRef, 
 import { NavigationType, useLocation, useNavigationType } from 'react-router-dom'
 import { List, ChevronRight, X } from 'lucide-react'
 import { scrollToSection, type TocLink } from '../utils/toc'
-import { focusLeftNowhere } from '../utils/focus'
+import { focusLeftNowhere, giveUpFocus, pressedByKey } from '../utils/focus'
 import { inertOutside } from '../utils/inertOutside'
 import { scrollIntoBox } from '../utils/scrollIntoBox'
 import { browserEntryKey } from '../utils/historyEntry'
@@ -50,19 +50,25 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
   // The open drawer is the Contents navigation, named from its heading as the sidebar is.
   const headingId = useId()
   const backdropRef = useRef<HTMLDivElement>(null)
-  // Set by close() with focus inside the drawer or on nothing (a press on the backdrop, or Safari's
-  // on a button or link, focuses nothing), and by noteFocus for a link removed while it held focus:
-  // inert, or the removal, would drop that focus to <body>.
+  // Set by a key's close with focus inside the drawer or on nothing, and by noteFocus for a link
+  // removed while it held focus: inert, or the removal, would drop that focus to <body>.
   const returnFocus = useRef(false)
+  // Focus moves only after a key: a tap's open leaves it where it was and its close moves none (on
+  // iOS a tap focuses nothing, and focus left on this fixed button made a pinch zoom likelier to
+  // kill the tab on a long page). A link or button a click focused in the drawer gives it up.
+  const focusOnOpen = useRef(false)
+  const closedByPointer = useRef(false)
 
-  const open = useCallback(() => {
+  const open = useCallback((byKey: boolean) => {
+    focusOnOpen.current = byKey
     setOpenedFor(browserEntryKey())
     setAnimates(true)
     setIsOpen(true)
   }, [])
 
-  const close = useCallback(() => {
-    returnFocus.current = focusLeftNowhere(drawerRef.current)
+  const close = useCallback((byKey: boolean) => {
+    returnFocus.current = byKey && focusLeftNowhere(drawerRef.current)
+    closedByPointer.current = !byKey
     setIsOpen(false)
   }, [])
 
@@ -91,7 +97,7 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
   // Close on Escape key
   useEffect(() => {
     if (!isOpen) return
-    const handleKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
+    const handleKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(true) }
     window.addEventListener('keydown', handleKey)
     return () => window.removeEventListener('keydown', handleKey)
   }, [isOpen, close])
@@ -112,15 +118,16 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
     return inertOutside([drawerRef.current, backdropRef.current])
   }, [isOpen, location])
 
-  // Opening puts focus on the entry for the section on screen, else the first: Enter jumps from
-  // there, and Shift+Tab reaches the close button. The list scrolls the least it can to show it.
+  // Opening shows the entry for the section on screen, else the first, scrolling the list the least
+  // it can. Opened by a key, that entry takes focus: Enter jumps from there, and Shift+Tab reaches
+  // the close button.
   useLayoutEffect(() => {
     if (!isOpen) return
     const scroller = scrollerRef.current
     const entry = scroller?.querySelector<HTMLElement>('a[aria-current="location"]') ?? scroller?.querySelector<HTMLElement>('a[href]')
     if (!scroller || !entry) return
     scrollIntoBox(scroller, entry)
-    entry.focus({ preventScroll: true })
+    if (focusOnOpen.current) entry.focus({ preventScroll: true })
   }, [isOpen])
 
   // The drawer and its backdrop are lg:hidden, so the desktop layout (a tablet turned to landscape,
@@ -146,14 +153,21 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
     noteJump()
   }, [isOpen])
 
-  // The Contents button takes back the focus a closing drawer held, or that its press left on
-  // nothing, unless focus has moved on.
+  // The Contents button takes back the focus a closing drawer held, or that a key's close left on
+  // nothing, unless focus has moved on; a tap's or a click's close gives up any focus in the drawer.
   // A link that stays still holds it here: no engine moves focus off an inert element this soon.
   useLayoutEffect(() => {
     if (isOpen) return
-    const held = returnFocus.current || !!drawerRef.current?.contains(document.activeElement)
+    const inDrawer = drawerRef.current?.contains(document.activeElement) ? document.activeElement : null
+    const held = returnFocus.current || !!inDrawer
+    const byPointer = closedByPointer.current
     returnFocus.current = false
-    if (held && focusLeftNowhere(drawerRef.current)) buttonRef.current?.focus({ preventScroll: true })
+    closedByPointer.current = false
+    if (byPointer) {
+      if (inDrawer instanceof HTMLElement) giveUpFocus(inDrawer)
+    } else if (held && focusLeftNowhere(drawerRef.current)) {
+      buttonRef.current?.focus({ preventScroll: true })
+    }
   }, [isOpen])
 
   // pan-y is only safe while the list has somewhere to scroll. overscroll-behavior
@@ -178,10 +192,10 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
     return () => observer.disconnect()
   }, [isOpen])
 
-  const handleLinkClick = (href: string) => {
+  const handleLinkClick = (href: string, byKey: boolean) => {
     onNavigate?.(href)
     pendingJump.current = href
-    close()
+    close(byKey)
   }
 
   return (
@@ -189,7 +203,7 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
       {/* Floating button — only visible on mobile */}
       <button
         ref={buttonRef}
-        onClick={open}
+        onClick={e => open(pressedByKey(e))}
         className="lg:hidden fixed bottom-6 right-4 z-40 flex items-center gap-2 px-4 py-2.5 bg-secondary border border-gray-700 hover:border-cyan-500/50 rounded-full shadow-lg shadow-black/40 text-sm font-medium text-gray-200 hover:text-white transition-all duration-200"
         aria-label="Open table of contents"
       >
@@ -206,7 +220,7 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
           // suppresses browser-handled gestures, so the tap-to-close below
           // still fires.
           style={{ touchAction: 'none' }}
-          onClick={close}
+          onClick={() => close(false)}
         />
       )}
 
@@ -230,7 +244,7 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
           </div>
           <h2 id={headingId} className="text-base font-bold text-white flex-1">Contents</h2>
           <button
-            onClick={close}
+            onClick={e => close(pressedByKey(e))}
             aria-label="Close table of contents"
             className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-700/50 transition-colors cursor-pointer"
           >
@@ -261,7 +275,7 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
                   <a
                     ref={noteFocus}
                     href={linkGroup.mainLink}
-                    onClick={(e) => { e.preventDefault(); handleLinkClick(linkGroup.mainLink) }}
+                    onClick={(e) => { e.preventDefault(); handleLinkClick(linkGroup.mainLink, pressedByKey(e)) }}
                     className={`flex items-center gap-2 text-sm font-medium px-2 py-2 rounded-lg transition-all duration-200 ${isCurrentLevel
                         ? 'bg-gradient-to-r from-cyan-600/20 to-cyan-500/10 text-cyan-400 border-l-2 border-cyan-400'
                         : 'text-gray-200 hover:text-white hover:bg-gray-700/50 border-l-2 border-transparent hover:border-gray-600'
@@ -281,7 +295,7 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
                               ref={noteFocus}
                               href={subLink.href}
                               aria-current={isActive ? 'location' : undefined}
-                              onClick={(e) => { e.preventDefault(); handleLinkClick(subLink.href) }}
+                              onClick={(e) => { e.preventDefault(); handleLinkClick(subLink.href, pressedByKey(e)) }}
                               className={`flex items-center gap-2 text-sm px-3 py-1.5 rounded-lg transition-all duration-200 ${isActive
                                   ? 'text-cyan-400 bg-cyan-500/10 font-medium'
                                   : 'text-gray-300 hover:text-cyan-400 hover:bg-gray-700/30'

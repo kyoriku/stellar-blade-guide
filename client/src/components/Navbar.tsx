@@ -20,7 +20,7 @@ import { ADMIN_COPY } from '../constants/adminCopy'
 import { DESKTOP_LAYOUT } from '../constants/layout'
 import { useMenuButton } from '../hooks/useMenuButton'
 import { browserEntryKey } from '../utils/historyEntry'
-import { focusLeftNowhere } from '../utils/focus'
+import { focusLeftNowhere, giveUpFocus, pressedByKey } from '../utils/focus'
 import { inertOutside } from '../utils/inertOutside'
 
 // The account menu's items: the current page's in cyan, the others lit on hover and
@@ -85,7 +85,7 @@ function Navbar() {
   // which stays open until it lands (it waits for a refresh in another tab of this
   // browser, then the request), and ignores a second press meanwhile. The menu goes
   // with the signed-in navbar; a drawer still open closes, giving focus back to the menu
-  // button. One a link or Back has closed meanwhile took the reader somewhere.
+  // button after a key. One a link or Back has closed meanwhile took the reader somewhere.
   const [signingOut, setSigningOut] = useState(false)
   const signingOutRef = useRef(false)
   // Set by Sign out, from the menu or the drawer; spent once the session has gone (see desktopSignInRef).
@@ -96,7 +96,7 @@ function Navbar() {
   const layoutTookFocus = useRef(false)
   const accountRootEl = useRef<HTMLDivElement | null>(null)
   const bellRootEl = useRef<HTMLDivElement | null>(null)
-  const handleLogout = async (from: 'menu' | 'drawer') => {
+  const handleLogout = async (from: 'menu' | 'drawer', byKey = true) => {
     if (signingOutRef.current) return
     signingOutRef.current = true
     signInTakesFocus.current = true
@@ -108,7 +108,8 @@ function Navbar() {
     } finally {
       signingOutRef.current = false
       setSigningOut(false)
-      closeDrawer(from === 'drawer' && isOpenRef.current)
+      if (from === 'drawer' && isOpenRef.current) closeDrawer(byKey)
+      else setIsOpen(false)
     }
   }
 
@@ -118,17 +119,24 @@ function Navbar() {
   const navRef = useRef<HTMLElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  // A close that takes the reader nowhere gives focus back to the menu button, from the drawer or
-  // from nothing. Focus moved elsewhere meanwhile stays put.
-  const closeDrawer = useCallback((giveFocusBack: boolean) => {
+  // A close that takes the reader nowhere. After a key, focus goes back to the menu button from the
+  // drawer or from nothing, unless it moved elsewhere meanwhile. After a tap or a click none moves (on
+  // iOS a tap focuses nothing), and a control in the drawer a click focused gives it up.
+  const closeDrawer = useCallback((byKey: boolean) => {
     setIsOpen(false);
-    if (giveFocusBack && focusLeftNowhere(drawerRef.current)) menuButtonRef.current?.focus();
+    const active = document.activeElement;
+    if (byKey) {
+      if (focusLeftNowhere(drawerRef.current)) menuButtonRef.current?.focus();
+    } else if (active instanceof HTMLElement && drawerRef.current?.contains(active)) {
+      giveUpFocus(active);
+    }
   }, []);
   // A link in the drawer closes it. One to the address already open, which Link replaces, moves
-  // nothing, so focus goes back to the menu button.
+  // nothing, so it closes as the drawer's other ways out do.
   const followDrawerLink = (e: MouseEvent<HTMLAnchorElement>) => {
     const { pathname, search, hash } = e.currentTarget;
-    closeDrawer(pathname + search + hash === location.pathname + location.search + location.hash);
+    if (pathname + search + hash === location.pathname + location.search + location.hash) closeDrawer(pressedByKey(e));
+    else setIsOpen(false);
   };
   // The scroller the phone's results sit in, which keeps the highlighted one in view.
   const drawerScrollerRef = useRef<HTMLDivElement>(null);
@@ -628,7 +636,7 @@ function Navbar() {
               {/* Mobile menu button */}
               <button
                 ref={menuButtonRef}
-                onClick={() => (isOpen ? closeDrawer(true) : openDrawer())}
+                onClick={e => (isOpen ? closeDrawer(pressedByKey(e)) : openDrawer())}
                 className="lg:hidden p-2 text-gray-300 hover:text-white hover:bg-gray-800 rounded-lg transition-all duration-200"
                 aria-label="Toggle menu"
                 aria-expanded={isOpen}
@@ -663,7 +671,7 @@ function Navbar() {
           // Dims the page while the drawer slides in, and takes a press there as the drawer's other
           // ways out do. Once slid in, the drawer (z-50, the same top, full width) covers it. It
           // starts at the nav's own height, inline so it beats inset-0.
-          onClick={() => closeDrawer(true)}
+          onClick={() => closeDrawer(false)}
           style={{
             top: 'var(--nav-height)',
             animation: 'fadeIn 0.2s ease-out'
@@ -773,8 +781,8 @@ function Navbar() {
                     isLoading={mobileSearchPending}
                     isError={mobileSearchError}
                     error={mobileSearchErrorObj}
-                    // The page you're on, where nothing moves, gives focus back to the menu button.
-                    onResultClick={stay => (stay ? closeDrawer(true) : setIsOpen(false))}
+                    // The page you're on, where nothing moves, closes as the drawer's other ways out do.
+                    onResultClick={(stay, byClick) => (stay ? closeDrawer(!byClick) : setIsOpen(false))}
                     activeIndex={drawerSearch.activeIndex}
                     warmBy={drawerSearch.warmBy}
                     listboxId={drawerSearch.listboxId}
@@ -855,7 +863,7 @@ function Navbar() {
                         </Link>
                       )}
                       <button
-                        onClick={() => void handleLogout('drawer')}
+                        onClick={e => void handleLogout('drawer', pressedByKey(e))}
                         aria-busy={signingOut}
                         className="flex-1 flex items-center justify-center py-3 rounded-lg border border-gray-700 text-gray-300 hover:text-white hover:border-gray-600 transition-all duration-200 text-sm font-medium aria-busy:cursor-progress"
                       >
