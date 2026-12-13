@@ -22,14 +22,16 @@ interface ImageGalleryProps {
 }
 
 function ImageGallery({ images = [], galleryKey, onImageClick, priority = false }: ImageGalleryProps) {
-  const [loadedImages, setLoadedImages] = useState<Set<number>>(() => {
+  // Each loaded image's id, with the opacity its backdrop's pulse had reached at the load. One
+  // seeded from the cache never pulsed, so it holds 1, where the pulse starts.
+  const [loadedImages, setLoadedImages] = useState<Map<number, number>>(() => {
     const validCount = images.filter(isValidGalleryImage).length;
-    if (!validCount) return new Set<number>();
+    if (!validCount) return new Map<number, number>();
     const predictedWidth = predictRenderedWidth(validCount, window.innerWidth, window.devicePixelRatio);
-    const cached = new Set<number>();
+    const cached = new Map<number, number>();
     images.forEach(img => {
       if (isValidGalleryImage(img) && loadedUrlCache.has(thumbnailUrl(img.url, predictedWidth))) {
-        cached.add(img.id);
+        cached.set(img.id, 1);
       }
     });
     return cached;
@@ -48,9 +50,13 @@ function ImageGallery({ images = [], galleryKey, onImageClick, priority = false 
     // optimisation, never a gate, since gating on it would leave an
     // undecodable-but-complete image pulsing forever.
     try { await img.decode(); } catch { /* fall back to bytes-arrived */ }
+    // Read here, not in the updater, which StrictMode runs twice.
+    const backdrop = img.closest('button')?.querySelector('[data-backdrop]');
+    const opacity = backdrop ? Number.parseFloat(getComputedStyle(backdrop).opacity) : 1;
+    const frozen = Number.isFinite(opacity) ? opacity : 1;
     // First write wins, so an image seeded from loadedUrlCache whose real load
     // event lands later does not re-render the whole gallery.
-    setLoadedImages(prev => (prev.has(imageId) ? prev : new Set(prev).add(imageId)));
+    setLoadedImages(prev => (prev.has(imageId) ? prev : new Map(prev).set(imageId, frozen)));
   };
 
   // The page's lightbox builds this gallery's slides with the same filter, so a
@@ -65,7 +71,8 @@ function ImageGallery({ images = [], galleryKey, onImageClick, priority = false 
   return (
     <div className={`grid gap-3 ${isSingle ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
       {validImages.map((image, idx) => {
-        const isLoaded = loadedImages.has(image.id);
+        const frozenOpacity = loadedImages.get(image.id);
+        const isLoaded = frozenOpacity !== undefined;
         const eager = priority;
         const highPriority = priority && idx === 0;
         const shown = isLoaded || eager;
@@ -94,13 +101,17 @@ function ImageGallery({ images = [], galleryKey, onImageClick, priority = false 
                 so the image still paints below fixed chrome like the mobile TOC.
 
                 The backdrop never unmounts — that is what guarantees no frame
-                can show an empty box, rather than relying on load timing. The
-                pulse is paused rather than removed so it freezes where it is
-                instead of snapping brighter, and the inline style is used so
-                utility ordering cannot undo it. */}
+                can show an empty box, rather than relying on load timing. On
+                load the pulse gives way to the opacity it had reached, so it
+                freezes where it is instead of snapping brighter. It must not
+                stay on paused: WebKit composites an element whose infinite
+                opacity animation is paused, and the image above it for overlap,
+                which keeps every loaded image's decoded bitmap in a layer of its
+                own and ran iPhones out of memory on long pages. */}
             <div
-              className="absolute inset-0 animate-pulse rounded-lg bg-gray-700 flex items-center justify-center"
-              style={{ animationPlayState: isLoaded ? 'paused' : 'running' }}
+              data-backdrop
+              className={`absolute inset-0 ${isLoaded ? '' : 'animate-pulse '}rounded-lg bg-gray-700 flex items-center justify-center`}
+              style={isLoaded ? { opacity: frozenOpacity } : undefined}
             >
               {!isLoaded && <ImageIcon className="w-10 h-10 text-gray-600" />}
             </div>
