@@ -208,7 +208,7 @@ test.describe('a draft kept through Sign in', () => {
   let ip: string;
   const users: TestUser[] = [];
   let user: TestUser;
-  const path = () => `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
+  const path = () => fx.walkthroughPath;
   const thread = () => `walkthrough:${fx.walkthroughId}`;
   const comments = (page: Page) => page.locator('section').filter({ has: page.locator('[data-comments-heading]') });
   const formSignIn = (page: Page) => comments(page).getByRole('link', { name: 'Sign in', exact: true }).first();

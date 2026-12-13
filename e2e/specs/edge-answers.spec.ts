@@ -131,7 +131,7 @@ test.describe("a page whose data the API didn't answer", () => {
     await expect(cards(page).first()).toBeVisible();
 
     // A walkthrough no row holds: the API's own 404, and no Try Again.
-    await page.goto(`/walkthroughs/e2e-fixture/${fx.walkthroughSlug}-missing`);
+    await page.goto(`${fx.walkthroughPath}-missing`);
     await expect(heading(page, 'Page Not Found')).toBeVisible();
     await expect(tryAgain(page)).toHaveCount(0);
   });
@@ -247,7 +247,7 @@ test.describe('signed in', () => {
   });
 
   test("a comment answered by a challenge, or by a page that isn't JSON, says so in the site's words and keeps the text", async ({ page }) => {
-    await page.goto(`/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`);
+    await page.goto(fx.walkthroughPath);
     const box = page.getByPlaceholder('Share your thoughts, tips, or questions…');
     const form = page.locator('form').filter({ has: box });
     // Answered here, so nothing is posted or sent to moderation.
@@ -277,7 +277,7 @@ test.describe('signed in', () => {
 
   test('an edit answered by a challenge says to copy the text first, and keeps it', async ({ page }) => {
     const { parentId } = await createCommentThread(fx, user.username);
-    await page.goto(`/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`);
+    await page.goto(fx.walkthroughPath);
     // The comment's own block is its first child; its reply comes after.
     const own = page.locator(`#comment-${parentId}`).locator(':scope > div').first();
     // Answered here, so nothing is saved or sent to moderation.

@@ -251,7 +251,7 @@ test.describe('signed in', () => {
 
   test("the bell's link to the comment already open lands on it again, the comment taking focus", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    const address = `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
+    const address = fx.walkthroughPath;
     await page.goto(`${address}#comment-${replyId}`);
     const reply = page.locator(`#comment-${replyId}`);
     await expect(reply).toBeVisible();

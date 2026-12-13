@@ -65,13 +65,13 @@ async function firstGallery(page: Page, path: string): Promise<string> {
 // The fixture walkthrough, which shows no images, with these links after its first step.
 async function openWithLinks(page: Page, links: string) {
   const fx = readFixtures();
-  await page.route(`**/api/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`, async route => {
+  await page.route(`**/api${fx.walkthroughPath}`, async route => {
     const response = await route.fetch();
     const walkthrough = (await response.json()) as { content: { text: string }[] };
     walkthrough.content[0].text += ` ${links}`;
     await route.fulfill({ response, json: walkthrough });
   });
-  await page.goto(`/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`);
+  await page.goto(fx.walkthroughPath);
 }
 
 // A level or type page whose first text description ends with `link`.

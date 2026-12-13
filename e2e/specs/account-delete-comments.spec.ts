@@ -81,7 +81,7 @@ test.describe('deleting an account', () => {
     for (const name of ['a thread', 'a lone', 'a reply']) expect(raw).not.toContain(text(name));
 
     // The page.
-    await page.goto(`/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`);
+    await page.goto(fx.walkthroughPath);
     await expect(own(page, thread).locator('p', { hasText: '[deleted]' })).toBeVisible();
     await expect(own(page, bReply)).toContainText(text('b reply'));
     await expect(own(page, bTop)).toContainText(text('b top'));
@@ -104,7 +104,7 @@ test.describe('deleting an account', () => {
     expect(login.status()).toBe(200);
     await page.addInitScript(() => localStorage.setItem('sb_has_session', '1'));
 
-    await page.goto(`/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`);
+    await page.goto(fx.walkthroughPath);
     await expect(own(page, thread)).toContainText(text('a thread'));
 
     // To Settings and back with no reload, as someone checking their comments would go.
@@ -118,7 +118,7 @@ test.describe('deleting an account', () => {
     // thread, with no reload.
     await expect(page).toHaveURL('/');
     await page.goBack();
-    await expect(page).toHaveURL(new RegExp(`/walkthroughs/e2e-fixture/${fx.walkthroughSlug}$`));
+    await expect(page).toHaveURL(new RegExp(`${fx.walkthroughPath}$`));
 
     await expect(own(page, thread).locator('p', { hasText: '[deleted]' })).toBeVisible();
     await expect(own(page, bReply)).toContainText(text('b reply'));

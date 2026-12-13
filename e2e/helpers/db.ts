@@ -13,6 +13,31 @@ export interface FixtureSection {
   anchor: string;
 }
 
+// One worker's fixture walkthrough, alone in its own category, so its comment thread, its page
+// and its category's list are that worker's and no other walkthrough is its Previous or Next.
+export interface FixtureWalkthrough {
+  id: number;
+  slug: string;
+  title: string;
+  type: string;
+  path: string;
+  titledSection: FixtureSection;
+  untitledSection: FixtureSection;
+}
+
+// What global setup writes: the rows every worker shares, and a walkthrough per parallel index.
+export interface RunFixtures {
+  token: string;
+  levelCreated: boolean;
+  levelId: number;
+  locationId: number;
+  collectibleId: number;
+  collectibleTitle: string;
+  walkthroughs: FixtureWalkthrough[];
+  baseline: { collectibles: number; walkthroughs: number };
+}
+
+// The fixtures as one worker sees them: the shared rows and its own walkthrough.
 export interface Fixtures {
   token: string;
   levelCreated: boolean;
@@ -23,6 +48,8 @@ export interface Fixtures {
   walkthroughId: number;
   walkthroughSlug: string;
   walkthroughTitle: string;
+  walkthroughType: string;
+  walkthroughPath: string;
   titledSection: FixtureSection;
   untitledSection: FixtureSection;
   baseline: { collectibles: number; walkthroughs: number };
@@ -35,6 +62,8 @@ export function makeToken(startedAt = Date.now()): string {
 }
 
 const TOKEN = 'zqx[0-9a-z]+';
+// A fixture walkthrough's slug ends in its worker's number; an older run's has none.
+const WORKER_SUFFIX = '(?:-[0-9]+)?';
 
 // When a run started, read from its token; null for one that doesn't read as a time.
 export function tokenStart(token: string): number | null {
@@ -115,15 +144,15 @@ export async function scanKeys(redis: Redis, pattern: string): Promise<string[]>
   return [...keys];
 }
 
-// The cached pages that list fixture rows: Eidos 7's, the walkthrough lists (the e2e-fixture
+// The cached pages that list fixture rows: Eidos 7's, the walkthrough lists (every fixture
 // category's included, which would otherwise name an earlier run's walkthrough for 30 days),
-// and a walkthrough's own page.
-async function invalidateContentKeys(redis: Redis, walkthroughSlug?: string): Promise<void> {
+// and the walkthroughs' own pages.
+async function invalidateContentKeys(redis: Redis, walkthroughs: FixtureWalkthrough[] = []): Promise<void> {
   await redis.del(
     'collectibles:level:eidos-7',
     'walkthroughs:all',
-    'walkthroughs:type:e2e-fixture',
-    ...(walkthroughSlug ? [`walkthrough:e2e-fixture:${walkthroughSlug}`] : []),
+    ...await scanKeys(redis, 'walkthroughs:type:e2e-fixture*'),
+    ...walkthroughs.map(w => `walkthrough:${w.type}:${w.slug}`),
   );
 }
 
@@ -144,7 +173,7 @@ export async function seededCounts(pool: Pool): Promise<{ collectibles: number; 
   const row = (await pool.query(
     `SELECT (SELECT count(*) FROM collectibles WHERE title !~ $1) AS collectibles,
             (SELECT count(*) FROM walkthroughs WHERE slug !~ $2) AS walkthroughs`,
-    [`^E2E ${TOKEN} collectible$`, `^e2e-${TOKEN}$`],
+    [`^E2E ${TOKEN} collectible$`, `^e2e-${TOKEN}${WORKER_SUFFIX}$`],
   )).rows[0];
   return { collectibles: Number(row.collectibles), walkthroughs: Number(row.walkthroughs) };
 }
@@ -157,7 +186,8 @@ export const FIXTURE_DESCRIPTION = 'End-to-end fixture item by the [[levels/eido
 export const FIXTURE_SECTION_TITLE = "E2E Fixture's Section";
 export const FIXTURE_DESCRIPTION_TEXT = 'End-to-end fixture item by the Eidos 7 page.';
 
-export async function createFixtures(token: string): Promise<Fixtures> {
+// `workers`: how many walkthroughs to make, one for each parallel index the run can use.
+export async function createFixtures(token: string, workers: number): Promise<RunFixtures> {
   const pool = pgPool();
   const redis = redisClient();
   try {
@@ -176,7 +206,7 @@ export async function createFixtures(token: string): Promise<Fixtures> {
     // All inserts use explicit MAX(id)+1: the seed scripts insert explicit ids
     // without resetting sequences (walkthroughs_id_seq sits at 1 vs MAX(id) 306
     // locally), so relying on serial defaults collides on the primary key.
-    // Safe here: workers=1, single setup, no concurrent writers.
+    // Safe here: one setup, before any worker starts, and no other writer.
     let levelCreated = false;
     let levelId: number;
     const existing = await pool.query(`SELECT id FROM levels WHERE name = 'Eidos 7'`);
@@ -191,25 +221,23 @@ export async function createFixtures(token: string): Promise<Fixtures> {
       levelCreated = true;
     }
 
-    const { locationId, collectibleId, collectibleTitle, walkthroughId, walkthroughSlug, walkthroughTitle,
-      titledSection, untitledSection } = await insertRunRows(pool, levelId, token);
+    const { locationId, collectibleId, collectibleTitle, walkthroughs } = await insertRunRows(pool, levelId, token, workers);
 
-    await invalidateContentKeys(redis, walkthroughSlug);
+    await invalidateContentKeys(redis, walkthroughs);
 
-    const fx: Fixtures = {
-      token, levelCreated, levelId, locationId, collectibleId, collectibleTitle,
-      walkthroughId, walkthroughSlug, walkthroughTitle, titledSection, untitledSection, baseline,
+    const run: RunFixtures = {
+      token, levelCreated, levelId, locationId, collectibleId, collectibleTitle, walkthroughs, baseline,
     };
-    fs.writeFileSync(FIXTURE_FILE, JSON.stringify(fx, null, 2));
-    return fx;
+    fs.writeFileSync(FIXTURE_FILE, JSON.stringify(run, null, 2));
+    return run;
   } finally {
     await pool.end();
     redis.disconnect();
   }
 }
 
-// A run's rows: its location under the level, the collectible in it, and its walkthrough.
-export async function insertRunRows(pool: Pool, levelId: number, token: string) {
+// A run's rows: its location under the level, the collectible in it, and `workers` walkthroughs.
+export async function insertRunRows(pool: Pool, levelId: number, token: string, workers: number) {
     const loc = await pool.query(
       `INSERT INTO locations (id, level_id, name, display_order)
        VALUES ((SELECT COALESCE(MAX(id), 0) + 1 FROM locations), $1, $2, 999) RETURNING id`,
@@ -225,33 +253,60 @@ export async function insertRunRows(pool: Pool, levelId: number, token: string) 
     );
     const collectibleId = col.rows[0].id;
 
-    // mission_type must not end in 's' (the walkthrough route de-pluralizes the URL segment).
-    const walkthroughSlug = `e2e-${token}`;
-    const walkthroughTitle = `E2E ${token} walkthrough`;
-    // A titled section and an untitled one, so search can be seen linking a word in a
-    // walkthrough's text to the section holding it: a titled section's id is its title's
-    // slug, an untitled one's section-{order}. Each word starts with letters (a word
-    // starting with digits can parse as a number: "3e5..." splits in two), then the run
-    // token's last three characters, so its first five characters are this run's alone.
-    // It still holds the run token, which cleanup and the residue check look for.
-    const titledSection: FixtureSection = { word: `vq${token.slice(-3)}${token}`, anchor: 'e2e-fixtures-section' };
-    const untitledSection: FixtureSection = { word: `vu${token.slice(-3)}${token}`, anchor: 'section-2' };
-    const content = [
-      { order: 1, section_title: FIXTURE_SECTION_TITLE, text: `E2E fixture step by ${titledSection.word}.` },
-      { order: 2, text: `E2E fixture step by ${untitledSection.word}.` },
-    ];
-    const wt = await pool.query(
-      `INSERT INTO walkthroughs (id, slug, title, mission_type, display_order, content)
-       VALUES ((SELECT COALESCE(MAX(id), 0) + 1 FROM walkthroughs), $1, $2, 'e2e-fixture', 999, $3::jsonb) RETURNING id`,
-      [walkthroughSlug, walkthroughTitle, JSON.stringify(content)]
-    );
-    const walkthroughId = wt.rows[0].id;
-    return { locationId, collectibleId, collectibleTitle, walkthroughId, walkthroughSlug, walkthroughTitle,
-      titledSection, untitledSection };
+    if (workers > 26) throw new Error(`Fixture walkthroughs go up to 26 workers, not ${workers}`);
+    const walkthroughs: FixtureWalkthrough[] = [];
+    for (let n = 0; n < workers; n++) {
+      // mission_type must not end in 's' (the walkthrough route de-pluralizes the URL segment).
+      const type = `e2e-fixture-${n}`;
+      const slug = `e2e-${token}-${n}`;
+      // A titled section and an untitled one, so search can be seen linking a word in a
+      // walkthrough's text to the section holding it: a titled section's id is its title's
+      // slug, an untitled one's section-{order}. Each word starts with letters (a word
+      // starting with digits can parse as a number: "3e5..." splits in two), then a letter
+      // for the worker and the run token's last three characters, so its first five
+      // characters are this walkthrough's alone. It still holds the run token, which
+      // cleanup and the residue check look for.
+      const letter = String.fromCharCode(97 + n);
+      const titledSection: FixtureSection = { word: `vq${letter}${token.slice(-3)}${token}`, anchor: 'e2e-fixtures-section' };
+      const untitledSection: FixtureSection = { word: `vu${letter}${token.slice(-3)}${token}`, anchor: 'section-2' };
+      const content = [
+        { order: 1, section_title: FIXTURE_SECTION_TITLE, text: `E2E fixture step by ${titledSection.word}.` },
+        { order: 2, text: `E2E fixture step by ${untitledSection.word}.` },
+      ];
+      const title = `E2E ${token} walkthrough ${n}`;
+      const wt = await pool.query(
+        `INSERT INTO walkthroughs (id, slug, title, mission_type, display_order, content)
+         VALUES ((SELECT COALESCE(MAX(id), 0) + 1 FROM walkthroughs), $1, $2, $3, 999, $4::jsonb) RETURNING id`,
+        [slug, title, type, JSON.stringify(content)]
+      );
+      walkthroughs.push({
+        id: wt.rows[0].id, slug, title, type, path: `/walkthroughs/${type}/${slug}`, titledSection, untitledSection,
+      });
+    }
+    return { locationId, collectibleId, collectibleTitle, walkthroughs };
 }
 
+// Everything global setup wrote, every worker's walkthrough included.
+export function readRunFixtures(): RunFixtures {
+  return JSON.parse(fs.readFileSync(FIXTURE_FILE, 'utf-8')) as RunFixtures;
+}
+
+// The fixtures as this worker sees them. Playwright keeps a parallel index below the worker
+// count and gives it again to a worker that replaces a failed one, so the walkthrough is this
+// worker's alone for the whole run.
 export function readFixtures(): Fixtures {
-  return JSON.parse(fs.readFileSync(FIXTURE_FILE, 'utf-8')) as Fixtures;
+  const { walkthroughs, ...shared } = readRunFixtures();
+  const index = process.env.TEST_PARALLEL_INDEX;
+  const own = walkthroughs[Number(index)];
+  if (!own) {
+    throw new Error(`No fixture walkthrough for parallel index ${index ?? '(none: not in a worker)'}: ` +
+      `global setup made ${walkthroughs.length}`);
+  }
+  return {
+    ...shared,
+    walkthroughId: own.id, walkthroughSlug: own.slug, walkthroughTitle: own.title, walkthroughType: own.type,
+    walkthroughPath: own.path, titledSection: own.titledSection, untitledSection: own.untitledSection,
+  };
 }
 
 // A comment by `username` on the fixture walkthrough, with a live reply by the same
@@ -457,7 +512,7 @@ async function fixtureRuns(pool: Pool): Promise<Map<string, RunRows>> {
     ['users', 'username', `^e2e_(${TOKEN})_`],
     ['locations', 'name', `^E2E Fixture (${TOKEN})$`],
     ['collectibles', 'title', `^E2E (${TOKEN}) collectible$`],
-    ['walkthroughs', 'slug', `^e2e-(${TOKEN})$`],
+    ['walkthroughs', 'slug', `^e2e-(${TOKEN})${WORKER_SUFFIX}$`],
   ];
   for (const [table, column, pattern] of sources) {
     const rows = await pool.query(`SELECT id, substring(${column} from $1) AS token FROM ${table} WHERE ${column} ~ $1`, [pattern]);
@@ -542,7 +597,7 @@ export async function sweepFixtures(own: string | null): Promise<string[]> {
     // Cached searches and walkthrough pages hold their run's token: those of no run still going.
     const keep = [...running, ...(own ? [own] : [])];
     const keys = (await scanKeys(redis, 'search:*zqx*')).concat(
-      await scanKeys(redis, 'walkthrough:e2e-fixture:*'), await scanKeys(redis, 'walkthrough:miss:e2e-fixture:*'));
+      await scanKeys(redis, 'walkthrough:e2e-fixture*:*'), await scanKeys(redis, 'walkthrough:miss:e2e-fixture*:*'));
     const stale = keys.filter(key => !keep.some(token => key.includes(token)));
     if (stale.length) report.push(`deleted ${plural(await redis.del(...stale), 'cached search or walkthrough key')} of runs no longer going`);
     if (removed) await invalidateContentKeys(redis);
@@ -570,10 +625,11 @@ export async function sweepFixtures(own: string | null): Promise<string[]> {
   }
 }
 
-export async function teardownFixtures(fx: Fixtures): Promise<string[]> {
+export async function teardownFixtures(fx: RunFixtures): Promise<string[]> {
   const pool = pgPool();
   const redis = redisClient();
   const report: string[] = [];
+  const walkthroughIds = fx.walkthroughs.map(w => w.id);
   try {
     // Leftover users (afterEach normally deletes them via the API), their refresh keys first;
     // the delete cascades user_progress.
@@ -584,16 +640,16 @@ export async function teardownFixtures(fx: Fixtures): Promise<string[]> {
     if (users.rowCount) report.push(`deleted ${users.rowCount} leftover fixture user(s) via SQL, and ${sessions} refresh key(s)`);
 
     const comments = await pool.query(
-      `DELETE FROM comments WHERE content_type = 'walkthrough' AND content_id = $1`, [fx.walkthroughId]
+      `DELETE FROM comments WHERE content_type = 'walkthrough' AND content_id = ANY($1)`, [walkthroughIds]
     );
     if (comments.rowCount) report.push(`deleted ${comments.rowCount} leftover fixture comment(s) via SQL`);
 
     await pool.query(`DELETE FROM collectibles WHERE id = $1`, [fx.collectibleId]);
     await pool.query(`DELETE FROM locations WHERE id = $1`, [fx.locationId]);
-    await pool.query(`DELETE FROM walkthroughs WHERE id = $1`, [fx.walkthroughId]);
+    await pool.query(`DELETE FROM walkthroughs WHERE id = ANY($1)`, [walkthroughIds]);
     if (fx.levelCreated) await pool.query(`DELETE FROM levels WHERE id = $1`, [fx.levelId]);
 
-    await invalidateContentKeys(redis, fx.walkthroughSlug);
+    await invalidateContentKeys(redis, fx.walkthroughs);
     const searchDeleted = await delSearchKeys(redis, fx.token);
     if (searchDeleted) report.push(`deleted ${searchDeleted} cached search key(s)`);
 
@@ -604,8 +660,8 @@ export async function teardownFixtures(fx: Fixtures): Promise<string[]> {
          (SELECT count(*) FROM locations    WHERE name  LIKE '%' || $1 || '%') +
          (SELECT count(*) FROM walkthroughs WHERE title LIKE '%' || $1 || '%' OR content::text LIKE '%' || $1 || '%') +
          (SELECT count(*) FROM users        WHERE username LIKE '%' || $1 || '%') +
-         (SELECT count(*) FROM comments     WHERE content_type = 'walkthrough' AND content_id = $2) AS n`,
-      [fx.token, fx.walkthroughId]
+         (SELECT count(*) FROM comments     WHERE content_type = 'walkthrough' AND content_id = ANY($2)) AS n`,
+      [fx.token, walkthroughIds]
     );
     if (Number(residue.rows[0].n) !== 0) {
       throw new Error(`Fixture residue remains after teardown: ${residue.rows[0].n} row(s)`);

@@ -34,7 +34,7 @@ URL_TYPE = {normalize_type(t): t for t in _seo['walkthroughTypes']}
 
 def url_type(mission_type: str) -> str:
     """The URL segment for a DB mission_type. A type not in the navigation (the e2e
-    fixture's 'e2e-fixture') passes through unchanged: never pluralised by rule."""
+    fixtures' 'e2e-fixture-<n>') passes through unchanged: never pluralised by rule."""
     return URL_TYPE.get(mission_type, mission_type)
 
 

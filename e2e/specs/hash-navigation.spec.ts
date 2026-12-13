@@ -363,7 +363,7 @@ test.describe('comment links', () => {
 
   test('a link to a comment on the open page lands it centred, never at the top first', async ({ page }) => {
     await spyOnAppScrolls(page);
-    const path = `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
+    const path = fx.walkthroughPath;
     await page.goto(path);
     await expect(page.locator(`#comment-${parentId}`)).toBeVisible();
     await takeAppScrolls(page);

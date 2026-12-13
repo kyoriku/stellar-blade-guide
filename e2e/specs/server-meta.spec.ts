@@ -95,11 +95,11 @@ test.describe('server-injected head tags', () => {
   });
 
   test('a seeded walkthrough gets a DB-derived head', async ({ request }) => {
-    // The fixture's e2e-fixture mission type passes the type gate via the
+    // The fixture's own mission type (e2e-fixture-<n>) passes the type gate via the
     // DEBUG bypass; the title comes from the DB row, proving new walkthroughs
     // need no code or JSON change.
     const body = await (await request.get(
-      `${API_ORIGIN}/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`,
+      `${API_ORIGIN}${fx.walkthroughPath}`,
     )).text();
     expect(body).toContain(
       `<title data-seo="server">${fx.walkthroughTitle} Walkthrough | Stellar Blade Guide</title>`,

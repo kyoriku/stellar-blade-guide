@@ -909,7 +909,7 @@ test.describe('restoring', () => {
       await held;
       await route.fulfill({ json: thread });
     });
-    const path = `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
+    const path = fx.walkthroughPath;
     await page.goto(path);
     const tenth = page.locator('#comment-2147000110');
     await expect(tenth).toBeVisible();

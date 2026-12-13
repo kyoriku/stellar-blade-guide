@@ -64,13 +64,13 @@ const searchButton = (page: Page) => page.getByRole('button', { name: 'Search (C
 // The fixture walkthrough, which shows no images, with these wikilinks after its first step.
 async function walkthroughWithLinks(page: Page, links: string): Promise<string> {
   const fx = readFixtures();
-  await page.route(`**/api/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`, async route => {
+  await page.route(`**/api${fx.walkthroughPath}`, async route => {
     const response = await route.fetch();
     const walkthrough = (await response.json()) as { content: { text: string }[] };
     walkthrough.content[0].text += ` ${links}`;
     await route.fulfill({ response, json: walkthrough });
   });
-  return `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
+  return fx.walkthroughPath;
 }
 
 // Has the page jumped to `id` (its card, or the section its first card takes along)?

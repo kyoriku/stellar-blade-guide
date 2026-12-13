@@ -133,7 +133,6 @@ const announcement = (page: Page) => page.locator('span.sr-only[aria-live="polit
 // Results are toasts; the toast container is the page's only role="status".
 const toast = (page: Page, text: string) => page.getByRole('status').getByText(text, { exact: true });
 const pageNotFound = (page: Page) => page.getByRole('heading', { level: 1, name: 'Page Not Found', exact: true });
-const walkthroughPath = () => `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
 // A comment's own block is its first child; its replies come after.
 const ownComment = (page: Page, id: number) => page.locator(`#comment-${id}`).locator(':scope > div').first();
 
@@ -788,7 +787,7 @@ test.describe('the actions', () => {
     const badge = ownComment(page, commentId).getByText(ADMIN_COPY.roleModerator, { exact: true });
 
     // The thread first, so this tab holds its comments in the cache.
-    await page.goto(walkthroughPath());
+    await page.goto(fx.walkthroughPath);
     await expect(ownComment(page, commentId)).toContainText(text);
     await expect(badge).toHaveCount(0);
     await markNoReload(page);
@@ -819,7 +818,7 @@ test.describe('the actions', () => {
 
     // Back to the thread with no reload: the comment carries the badge.
     await page.goBack();
-    await expect(page).toHaveURL(walkthroughPath());
+    await expect(page).toHaveURL(fx.walkthroughPath);
     expect(await stillNoReload(page)).toBe(true);
     await expect(badge).toBeVisible();
 
@@ -833,7 +832,7 @@ test.describe('the actions', () => {
     expect((await userRow(target.username))!.role).toBe('user');
 
     await page.goBack();
-    await expect(page).toHaveURL(walkthroughPath());
+    await expect(page).toHaveURL(fx.walkthroughPath);
     expect(await stillNoReload(page)).toBe(true);
     await expect(ownComment(page, commentId)).toContainText(text);
     await expect(badge).toHaveCount(0);
@@ -903,7 +902,7 @@ test.describe('the actions', () => {
     expect(await sessionKeys(target.id)).not.toEqual([]);
 
     // The thread first, so this tab holds the comment's text in its cache.
-    await page.goto(walkthroughPath());
+    await page.goto(fx.walkthroughPath);
     await expect(ownComment(page, parent)).toContainText(text);
     await markNoReload(page);
     await openAdminFromMenu(page);
@@ -976,7 +975,7 @@ test.describe('the actions', () => {
 
     // Back to the thread with no reload: "[deleted]", not the text this tab held.
     await page.goBack();
-    await expect(page).toHaveURL(walkthroughPath());
+    await expect(page).toHaveURL(fx.walkthroughPath);
     expect(await stillNoReload(page)).toBe(true);
     await expect(ownComment(page, parent).locator('p', { hasText: '[deleted]' })).toBeVisible();
     await expect(ownComment(page, reply)).toContainText(replyText);
