@@ -3,12 +3,12 @@ export const GALLERY_WIDTHS = [640, 960, 1200, 1600] as const;
 // Pixel widths the gallery renders at each Tailwind breakpoint, phones apart (below).
 // Single: 1 image fills full gallery width. Grid: 2-col layout at sm+.
 // Formula: container max-w − px-3 padding (24px) − sidebar at lg+ (288px) − article p-6 padding (48px below md: 24px).
-// Below 640px a gallery spans the column, the window less 48px, but asks for at most 213px: a 3x
-// phone then takes the 640w file (213 x 3 = 639), about half the download of the 960w one and less
-// decoded memory, which a long page at the edge of iOS's limit needs.
+// Below 640px a gallery spans the column, the window less 48px, but asks for at most 320px: a 3x
+// phone then takes the 960w file rather than the 1200w one, about two thirds of the decoded memory,
+// which a long page at the edge of iOS's limit needs.
 export const SINGLE_SIZES =
-  '(max-width: 260px) calc(100vw - 48px), ' +
-  '(max-width: 639px) 213px, ' +
+  '(max-width: 367px) calc(100vw - 48px), ' +
+  '(max-width: 639px) 320px, ' +
   '(max-width: 767px) 592px, ' +
   '(max-width: 1023px) 696px, ' +
   '(max-width: 1279px) 664px, ' +
@@ -16,8 +16,8 @@ export const SINGLE_SIZES =
   '1176px';
 
 export const GRID_SIZES =
-  '(max-width: 260px) calc(100vw - 48px), ' +
-  '(max-width: 639px) 213px, ' +
+  '(max-width: 367px) calc(100vw - 48px), ' +
+  '(max-width: 639px) 320px, ' +
   '(max-width: 767px) 290px, ' +
   '(max-width: 1023px) 342px, ' +
   '(max-width: 1279px) 326px, ' +
@@ -69,7 +69,7 @@ export function buildSrcSet(url: string): string {
 // prefetch cache key misses.
 function getCssWidth(imageCount: number, viewportWidth: number): number {
   if (imageCount === 0) return GALLERY_WIDTHS[0];
-  if (viewportWidth < 640) return Math.max(1, Math.min(viewportWidth - 48, 213));
+  if (viewportWidth < 640) return Math.max(1, Math.min(viewportWidth - 48, 320));
   if (imageCount === 1) {
     if (viewportWidth < 768) return 592;
     if (viewportWidth < 1024) return 696;
