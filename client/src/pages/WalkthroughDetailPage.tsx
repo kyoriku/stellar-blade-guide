@@ -45,7 +45,8 @@ function WalkthroughDetailPage() {
 
   const walkthroughQuery = useWalkthrough(type!, slug!);
   const { data: walkthrough, isError, error, refetch } = walkthroughQuery;
-  const { data: allWalkthroughs = [], isLoading: navLoading, isError: navError } = useWalkthroughsByType(type!);
+  const navQuery = useWalkthroughsByType(type!);
+  const { data: allWalkthroughs = [], isLoading: navLoading, isError: navError } = navQuery;
   const { prefetchWalkthroughBySlug } = usePrefetch();
   const { showToast } = useToast();
   const [activeSection, setActiveSection] = useActiveSection('.walkthrough-content', [walkthrough]);
@@ -69,7 +70,7 @@ function WalkthroughDetailPage() {
     if (navError && ready) showToast("Couldn't load previous/next walkthroughs.");
   }, [navError, ready, showToast]);
   // Below sm, Previous and Next show above the comments once the category list lands; from sm up
-  // they take the row the Finished card held, at its height.
+  // they take the row the skeleton card held, at its height.
   const footerRef = useRef<HTMLDivElement>(null);
   const footerGrows = window.matchMedia('(width < 40rem)').matches;
   useLateContent(footerRef, !navLoading || !footerGrows, LATE_WAIT_MS);
@@ -360,7 +361,16 @@ function WalkthroughDetailPage() {
             <div ref={footerRef} className="mt-8 pt-8 border-t border-gray-800">
               <div className="flex flex-col sm:flex-row justify-between items-stretch gap-3">
                 {/* Next Walkthrough - first on mobile, right on desktop */}
-                {nextWalkthrough ? (
+                {awaitingData(navQuery) ? (
+                  // The Next card's box, while the list loads or waits offline: no "Finished" yet.
+                  <div aria-hidden="true" className="w-full sm:w-auto order-1 sm:order-2 flex items-center gap-3 p-3 md:px-5 md:py-4 border border-gray-800 rounded-xl">
+                    <div className="flex-1 min-w-0 flex flex-col items-end">
+                      <div className="h-4 py-0.5 mb-0.5"><div className="h-full w-10 bg-gray-700 rounded animate-pulse" /></div>
+                      <div className="h-5 py-0.5"><div className="h-full w-32 bg-gray-700 rounded animate-pulse" /></div>
+                    </div>
+                    <div className="size-8 bg-gray-700/50 rounded-lg animate-pulse" />
+                  </div>
+                ) : nextWalkthrough ? (
                   <Link
                     to={`/walkthroughs/${type}/${nextWalkthrough.slug}`}
                     className="group w-full sm:w-auto order-1 sm:order-2 rounded-xl"

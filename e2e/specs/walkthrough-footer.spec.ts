@@ -5,20 +5,29 @@ import { sectionsShow } from '../helpers/scroll';
 
 // A walkthrough's Previous and Next come from its category's list, a second request. Its failure
 // is a toast only once the walkthrough shows: an unknown category's list could 404 before the
-// walkthrough did, and the toast stayed over the 404 page.
+// walkthrough did, and the toast stayed over the 404 page. Until the list is in, the footer holds
+// the Next card's row with a skeleton: it read "Finished · All Walkthroughs", as on a category's
+// last page, while the list loaded or waited offline.
 
 const TOAST = "Couldn't load previous/next walkthroughs.";
 const NOT_FOUND_TITLE = '404 Page Not Found | Stellar Blade Guide';
+// First in the main story: Next and no Previous.
 const FIRST = '/walkthroughs/main-story/7th-airborne-squad';
 const LIST_PATH = '/api/walkthroughs/main-story';
 
-// Whether the page ever shows the toast, from document start.
+const footer = (page: Page) => page.locator('main div.border-t:has(+ section)');
+const footerLink = (page: Page, label: 'Next' | 'Previous' | 'Finished') =>
+  page.getByRole('link', { name: new RegExp(`^${label}`) });
+
+// What the page ever shows, from document start: the toast, and the footer's Finished card.
 async function watch(page: Page): Promise<void> {
   await page.addInitScript(toast => {
     const seen = new Set<string>();
     (window as unknown as { __seen: Set<string> }).__seen = seen;
     new MutationObserver(() => {
       if (document.body?.textContent?.includes(toast)) seen.add('toast');
+      const all = document.querySelector('main a[href="/walkthroughs"]');
+      if (all?.textContent?.startsWith('Finished')) seen.add('Finished');
     }).observe(document, { childList: true, subtree: true, characterData: true });
   }, TOAST);
 }
@@ -92,5 +101,60 @@ test.describe('the toast for a list that failed', () => {
     walkthrough.release();
     await sectionsShow(page);
     await expect(page.getByRole('status').getByText(TOAST, { exact: true })).toBeVisible();
+  });
+});
+
+test.describe('the footer before the list is in', () => {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+    test(`at ${viewport.width} wide, it holds the Next card's row with a skeleton while the list loads`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await watch(page);
+      const list = await holdRoute(page, `**${LIST_PATH}`);
+      await page.goto(FIRST);
+      await sectionsShow(page);
+      await list.seen;
+      await settle(page);
+      await expect(footer(page).locator('[aria-hidden="true"] .animate-pulse').first()).toBeVisible();
+      await expect(footer(page).getByRole('link')).toHaveCount(0);
+      const held = (await footer(page).boundingBox())!.height;
+
+      list.release();
+      await expect(footerLink(page, 'Next')).toBeVisible();
+      await expect(footer(page).locator('.animate-pulse')).toHaveCount(0);
+      expect((await footer(page).boundingBox())!.height, 'the row keeps its height').toBe(held);
+      expect(await seen(page), 'never Finished').toEqual([]);
+    });
+  }
+
+  test('a list held offline shows the skeleton, then fills in by itself', async ({ page, context }) => {
+    await watch(page);
+    // Retried as a network failure is, after a 1 s wait; the clock runs past it.
+    await page.clock.install();
+    const list = { pass: false, asked: 0 };
+    await page.route(`**${LIST_PATH}`, route => {
+      list.asked += 1;
+      return list.pass ? route.fallback() : route.abort('failed');
+    });
+    const failed = page.waitForEvent('requestfailed', r => new URL(r.url()).pathname === LIST_PATH);
+    await page.goto(FIRST);
+    await failed;
+    await sectionsShow(page);
+
+    await context.setOffline(true);
+    // Past the first retry's wait, which finds the browser offline and holds the retry.
+    for (let second = 0; second < 3; second++) {
+      await settle(page);
+      await page.clock.runFor(1000);
+    }
+    await settle(page);
+    await expect(footer(page).locator('[aria-hidden="true"] .animate-pulse').first()).toBeVisible();
+    await expect(footer(page).getByRole('link')).toHaveCount(0);
+    expect(list.asked, 'the retry held, not sent').toBe(1);
+
+    list.pass = true;
+    await context.setOffline(false);
+    await expect(footerLink(page, 'Next')).toBeVisible();
+    expect(list.asked).toBe(2);
+    expect(await seen(page), 'never Finished, and no toast').toEqual([]);
   });
 });
