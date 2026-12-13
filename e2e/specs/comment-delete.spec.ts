@@ -41,7 +41,7 @@ test.describe('comment delete dialog', () => {
     user = makeUser(fx.token, 'cdel');
     await apiRegister(page, user, ip);
     ({ parentId, replyId } = await createCommentThread(fx, user.username));
-    pagePath = `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
+    pagePath = fx.walkthroughPath;
     sectionId = fx.titledSection.anchor;
     await page.addInitScript(() => localStorage.setItem('sb_has_session', '1'));
     await page.goto(pagePath);

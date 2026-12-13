@@ -117,7 +117,7 @@ for (const layout of [PHONE, DESKTOP]) {
         await page.goto('/');
         await (await layout.open(page)).fill(word);
         const row = rowTitled(layout.panel(page), fx.walkthroughTitle);
-        await expect(row).toHaveAttribute('href', `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}#${anchor}`);
+        await expect(row).toHaveAttribute('href', `${fx.walkthroughPath}#${anchor}`);
         await row.click();
         await expect(page).toHaveURL(new RegExp(`#${anchor}$`));
         await expect(page.locator(`[id="${anchor}"]`)).toHaveCount(1);
@@ -128,8 +128,8 @@ for (const layout of [PHONE, DESKTOP]) {
       const { word, anchor } = fx.titledSection;
       await page.goto('/');
       await (await layout.open(page)).fill(FIXTURE_SECTION_TITLE.toLowerCase());
-      // Every run's fixture has this section; the run's own slug picks its row out.
-      const row = layout.panel(page).locator(`a[href="/walkthroughs/e2e-fixture/${fx.walkthroughSlug}#${anchor}"]`);
+      // Every fixture walkthrough has this section; this one's slug picks its row out.
+      const row = layout.panel(page).locator(`a[href="${fx.walkthroughPath}#${anchor}"]`);
       await expect(row.locator('p').first()).toHaveText(FIXTURE_SECTION_TITLE);
       await expect(row.locator('p').nth(1)).toHaveText(`${fx.walkthroughTitle} ${DOT} E2E fixture step by ${word}.`);
       await row.click();
@@ -146,7 +146,7 @@ for (const layout of [PHONE, DESKTOP]) {
       await page.goto('/');
       await (await layout.open(page)).fill(typed);
       await expect(rowTitled(layout.panel(page), fx.walkthroughTitle))
-        .toHaveAttribute('href', `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}#${anchor}`);
+        .toHaveAttribute('href', `${fx.walkthroughPath}#${anchor}`);
     });
 
     test('a trailing space sends no second search, and "x " sends none', async ({ page }) => {

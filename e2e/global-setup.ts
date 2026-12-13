@@ -1,7 +1,8 @@
+import type { FullConfig } from '@playwright/test';
 import { assertLocalTargets } from './helpers/guard';
 import { createFixtures, holdThisRunsMark, makeToken, sweepFixtures } from './helpers/db';
 
-export default async function globalSetup(): Promise<void> {
+export default async function globalSetup(config: FullConfig): Promise<void> {
   assertLocalTargets();
   // No build here: the specs that read client/dist check it themselves (helpers/build.ts), so a
   // run never writes it.
@@ -10,9 +11,10 @@ export default async function globalSetup(): Promise<void> {
   const token = makeToken();
   await holdThisRunsMark(token);
   for (const line of await sweepFixtures(token)) console.log(`[e2e] setup: ${line}`);
-  const fx = await createFixtures(token);
+  // A walkthrough for each parallel index: config.workers already holds a --workers override.
+  const fx = await createFixtures(token, config.workers);
   console.log(
     `[e2e] fixtures ready: token=${fx.token} collectible=${fx.collectibleId} ` +
-    `walkthrough=/walkthroughs/e2e-fixture/${fx.walkthroughSlug} (level pre-existed: ${!fx.levelCreated})`
+    `walkthroughs=${fx.walkthroughs.map(w => w.path).join(' ')} (level pre-existed: ${!fx.levelCreated})`
   );
 }

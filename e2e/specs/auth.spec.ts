@@ -610,7 +610,7 @@ test.describe('return paths', () => {
   });
 
   test('a sign-in from the comment form returns to the comments on a walkthrough, and Tab goes on to the box', async ({ page }) => {
-    const path = `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
+    const path = fx.walkthroughPath;
     await stubThread(page);
     await page.goto(path);
     await signInFromComments(page, path);
@@ -636,7 +636,7 @@ test.describe('return paths', () => {
 
   test('on a phone, a sign-in from the comment form lands the comments 81 px down', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    const path = `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
+    const path = fx.walkthroughPath;
     await stubThread(page);
     await page.goto(path);
     await signInFromComments(page, path);
@@ -663,7 +663,7 @@ test.describe('return paths', () => {
     await page.route('**/api/auth/discord', (route) =>
       route.fulfill({ status: 200, contentType: 'text/html', body: '' })
     );
-    const path = `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
+    const path = fx.walkthroughPath;
     await stubThread(page);
     await page.goto(path);
     await commentSignIn(page).click();

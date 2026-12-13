@@ -97,7 +97,7 @@ test.describe('lists in description text', () => {
   });
 
   test("a walkthrough's text, tip and warning keep their lists", async ({ page }) => {
-    const api = await holdRoute(page, `**/api/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`, (body) => {
+    const api = await holdRoute(page, `**/api${fx.walkthroughPath}`, (body) => {
       const json = JSON.parse(body);
       json.content[0] = {
         ...json.content[0],
@@ -108,7 +108,7 @@ test.describe('lists in description text', () => {
       return JSON.stringify(json);
     });
     api.release();
-    await page.goto(`/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`);
+    await page.goto(fx.walkthroughPath);
 
     const section = page.locator('div.walkthrough-content > article', { hasText: 'Section lead-in.' });
     await expect(section.locator('ul')).toHaveCount(3);

@@ -63,7 +63,7 @@ test.describe('navbar mobile search', () => {
 
     // Debounced /api/search; click the walkthrough fixture result to navigate in-app.
     await page.getByText(fx.walkthroughTitle).first().click();
-    await expect(page).toHaveURL(new RegExp(`/walkthroughs/e2e-fixtures?/${fx.walkthroughSlug}`));
+    await expect(page).toHaveURL(new RegExp(fx.walkthroughPath));
 
     // Drawer closed on navigation. It hides via -translate-x-full/opacity-0
     // (never display:none), which Playwright still treats as "visible" — so

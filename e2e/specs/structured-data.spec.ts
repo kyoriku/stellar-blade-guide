@@ -55,7 +55,7 @@ test.describe('structured data', () => {
   });
 
   test('walkthrough page carries BreadcrumbList + WebPage + Article ld+json', async ({ page }) => {
-    await page.goto(`/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`);
+    await page.goto(fx.walkthroughPath);
     // Scripts are only injected after the walkthrough query resolves.
     await expect(page.getByText(fx.walkthroughTitle).first()).toBeVisible();
 
@@ -83,11 +83,12 @@ test.describe('structured data', () => {
   // Every crumb names the page it points at the way that page's h1 does, never as
   // its URL title-cased ("Gift For A Fishing Maniac", "Nier Dlc").
   test('a walkthrough page ends its crumbs on its own title', async ({ page }) => {
-    const path = `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
+    const path = fx.walkthroughPath;
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(fx.walkthroughTitle);
+    const category = `E2e Fixture ${fx.walkthroughType.replace('e2e-fixture-', '')}`;
     await expect.poll(() => breadcrumbs(page)).toEqual(trail(
-      ['Walkthroughs', '/walkthroughs'], ['E2e Fixture', '/walkthroughs/e2e-fixture'], [fx.walkthroughTitle, path],
+      ['Walkthroughs', '/walkthroughs'], [category, `/walkthroughs/${fx.walkthroughType}`], [fx.walkthroughTitle, path],
     ));
   });
 

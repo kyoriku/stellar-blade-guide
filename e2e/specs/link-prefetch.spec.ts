@@ -62,7 +62,7 @@ async function sectionFiles(page: Page, path: string, title: string): Promise<st
 // recorded and aborted.
 async function openWithLinks(page: Page, links: string): Promise<Set<string>> {
   const fx = readFixtures();
-  await page.route(`**/api/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`, async route => {
+  await page.route(`**/api${fx.walkthroughPath}`, async route => {
     const response = await route.fetch();
     const walkthrough = (await response.json()) as { content: { text: string }[] };
     walkthrough.content[0].text += ` ${links} [[levels/wasteland|E2E sentinel]]`;
@@ -73,7 +73,7 @@ async function openWithLinks(page: Page, links: string): Promise<Set<string>> {
     seen.add(stored(route.request().url()));
     return route.abort();
   });
-  await page.goto(`/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`);
+  await page.goto(fx.walkthroughPath);
   await page.getByRole('link', { name: 'E2E sentinel', exact: true }).waitFor();
   expect([...seen], 'the page itself asks for no images').toEqual([]);
   return seen;

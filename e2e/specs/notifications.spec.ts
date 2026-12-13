@@ -344,9 +344,9 @@ test.describe('notifications', () => {
     await bellButton(page).click();
     const link = (await bellPanel(page)).getByRole('link');
     const warm = [
-      `/api/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`,
+      `/api${fx.walkthroughPath}`,
       // The list behind the previous and next links, which show beside the thread.
-      '/api/walkthroughs/e2e-fixture',
+      `/api/walkthroughs/${fx.walkthroughType}`,
       `/api/comments/walkthrough/${fx.walkthroughId}`,
     ];
     const warmed = Promise.all(warm.map(path => page

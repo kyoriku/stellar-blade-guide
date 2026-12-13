@@ -28,7 +28,8 @@ async function plantRun(startedAt: number): Promise<Planted> {
   const pool = pgPool();
   const redis = redisClient();
   try {
-    const rows = await insertRunRows(pool, fx.levelId, token);
+    const rows = await insertRunRows(pool, fx.levelId, token, 1);
+    const [walkthrough] = rows.walkthroughs;
     const userId: number = (await pool.query(
       `INSERT INTO users (email, username, role, is_active) VALUES ($1, $2, 'user', true) RETURNING id`,
       [`e2e-${token}-planted@sbg-e2e-suite.dev`, `e2e_${token}_planted`],
@@ -36,13 +37,13 @@ async function plantRun(startedAt: number): Promise<Planted> {
     await pool.query(
       `INSERT INTO comments (user_id, content_type, content_id, body, is_approved, is_deleted)
        VALUES ($1, 'walkthrough', $2, $3, true, false)`,
-      [userId, rows.walkthroughId, `E2E ${token} comment`],
+      [userId, walkthrough.id, `E2E ${token} comment`],
     );
     await redis.set(`refresh:${userId}:${'a'.repeat(64)}`, '{"v":1,"start":0}', 'EX', 600);
     await redis.set(`refresh:${userId}:family:${'b'.repeat(32)}`, '1', 'EX', 600);
     await redis.set(`search:vq${token}:20:v3`, '{}', 'EX', 600);
-    await redis.set(`walkthrough:e2e-fixture:${rows.walkthroughSlug}`, '{}', 'EX', 600);
-    return { token, userId, walkthroughId: rows.walkthroughId, walkthroughSlug: rows.walkthroughSlug };
+    await redis.set(`walkthrough:${walkthrough.type}:${walkthrough.slug}`, '{}', 'EX', 600);
+    return { token, userId, walkthroughId: walkthrough.id, walkthroughSlug: walkthrough.slug };
   } finally {
     await pool.end();
     redis.disconnect();
@@ -189,8 +190,8 @@ test.describe('the fixture sweep', () => {
     }
   });
 
-  test("the e2e-fixture walkthrough list names this run's walkthrough", async ({ request }) => {
-    const res = await request.get('/api/walkthroughs/e2e-fixture');
+  test("the fixture walkthrough's category list names it", async ({ request }) => {
+    const res = await request.get(`/api/walkthroughs/${fx.walkthroughType}`);
     expect(res.status()).toBe(200);
     expect((await res.json() as { slug: string }[]).map(w => w.slug)).toContain(fx.walkthroughSlug);
   });

@@ -86,7 +86,7 @@ const REFUSED = 'Cannot delete this comment';
 async function openAs(page: Page, viewer: Account): Promise<void> {
   await page.context().setExtraHTTPHeaders({ [TEST_IP_HEADER]: viewer.ip });
   await page.addInitScript(() => localStorage.setItem('sb_has_session', '1'));
-  await page.goto(`/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`);
+  await page.goto(fx.walkthroughPath);
   await expect(action(page, viewer, 'Edit')).toBeVisible();
 }
 
@@ -335,7 +335,7 @@ test.describe('when the page and the server disagree', () => {
 test('a thread whose first load fails says so, rather than that it has no comments', async ({ page }) => {
   // A 4xx, so it isn't retried. The page asks for the thread once.
   await page.route('**/api/comments/walkthrough/*', route => route.fulfill({ status: 429, json: { detail: 'slow down' } }), { times: 1 });
-  await page.goto(`/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`);
+  await page.goto(fx.walkthroughPath);
   await expect(page.getByText('Failed to load comments', { exact: true })).toBeVisible();
   await expect(page.getByText('No comments yet. Be the first!', { exact: true })).toHaveCount(0);
 });
@@ -396,7 +396,7 @@ test('the role badge shows only for moderators and admins, so a role typed by ha
   expect(await setUserRole(typed.username, 'Admin')).toBe(true);
 
   // Signed out: everyone sees the badges.
-  await page.goto(`/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`);
+  await page.goto(fx.walkthroughPath);
   await expect(own(page, typed)).toBeVisible();
   const badge = (a: Account, text: string) => own(page, a).getByText(text, { exact: true });
   await expect(badge(mod, 'moderator')).toBeVisible();

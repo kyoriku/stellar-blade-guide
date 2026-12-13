@@ -53,7 +53,7 @@ test.describe('comment edit and reply focus', () => {
     await apiRegister(page, user, ip);
     ({ parentId, replyId } = await createCommentThread(fx, user.username));
     await page.addInitScript(() => localStorage.setItem('sb_has_session', '1'));
-    await page.goto(`/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`);
+    await page.goto(fx.walkthroughPath);
   });
 
   test.afterEach(async ({ page }) => {

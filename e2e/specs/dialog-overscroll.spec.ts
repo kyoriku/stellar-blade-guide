@@ -87,7 +87,7 @@ test('the bulk dialogs stop overscroll at their own edge', async ({ page }) => {
 
 test('the comment delete dialog stops overscroll at its own edge', async ({ page }) => {
   const { parentId } = await createCommentThread(fx, user.username);
-  await page.goto(`/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`);
+  await page.goto(fx.walkthroughPath);
   await page.locator(`#comment-${parentId}`).locator(':scope > div').first()
     .getByRole('button', { name: 'Delete', exact: true }).click();
   const dialog = page.getByRole('alertdialog', { name: 'Delete comment' });

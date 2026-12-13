@@ -60,10 +60,10 @@ test.describe('addresses with capitals', () => {
       const { pathname } = new URL(request.url());
       if (pathname.startsWith('/api/walkthroughs/')) asked.push(pathname);
     });
-    await page.goto(`/WALKTHROUGHS/E2E-FIXTURE/${fx.walkthroughSlug.toUpperCase()}`);
+    await page.goto(fx.walkthroughPath.toUpperCase());
     await expect(page.getByRole('heading', { level: 1, name: fx.walkthroughTitle })).toBeVisible();
-    await expect(page).toHaveURL(`/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`);
-    expect(asked).toContain(`/api/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`);
+    await expect(page).toHaveURL(fx.walkthroughPath);
+    expect(asked).toContain(`/api${fx.walkthroughPath}`);
     expect(asked.filter(path => path !== path.toLowerCase())).toEqual([]);
   });
 

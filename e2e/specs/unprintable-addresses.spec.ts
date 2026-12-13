@@ -43,7 +43,7 @@ test.describe('unprintable addresses', () => {
       const asked: string[] = [];
       page.on('console', (m) => { if (m.text().includes('No routes matched')) unmatched.push(m.text()); });
       page.on('request', (r) => { if (new URL(r.url()).pathname.startsWith('/api/')) asked.push(r.url()); });
-      for (const address of [`/lev${c}els`, `/levels${c}`, `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}${c}`]) {
+      for (const address of [`/lev${c}els`, `/levels${c}`, `${fx.walkthroughPath}${c}`]) {
         await page.goto(address);
         await expectNotFoundInLayout(page, address);
       }

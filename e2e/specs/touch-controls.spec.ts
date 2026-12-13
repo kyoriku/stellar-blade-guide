@@ -129,7 +129,7 @@ for (const [name, viewport] of [
       await expectAll16(page, 'everything dialog');
       await page.getByRole('alertdialog').getByRole('button', { name: BULK_COPY.cancel }).click();
 
-      await page.goto(`/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`);
+      await page.goto(fx.walkthroughPath);
       await expect(page.locator('textarea').first()).toBeVisible();
       await expectAll16(page, 'comment form');
     });
