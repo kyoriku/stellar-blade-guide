@@ -1,4 +1,4 @@
-import { bandTop, navbar, navbarBottom } from './navbar'
+import { navbar, navbarBottom } from './navbar'
 
 // True when focus is on nothing, on the page itself, or in `leaving`, something about to
 // go (a control, or a whole row with its controls): moving it then costs no one their
@@ -6,6 +6,14 @@ import { bandTop, navbar, navbarBottom } from './navbar'
 export function focusLeftNowhere(leaving?: Element | null): boolean {
   const active = document.activeElement
   return !active || active === document.body || !!leaving?.contains(active)
+}
+
+// Focuses el where the reader can see it after a dialog's close, which may have given focus back to
+// it already without a scroll: the browser's own scroll clears the navbar (html's scroll padding), but
+// focus() on what already has focus moves nothing, so one with its top behind the bar comes out first.
+export function focusBelowNavbar(el: HTMLElement): void {
+  if (el.getBoundingClientRect().top < navbarBottom()) el.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+  el.focus({ preventScroll: true })
 }
 
 // A callback ref for the heading of a success view that replaces a form: the form left
@@ -24,15 +32,6 @@ export function showsBelowNavbar(el: Element): boolean {
   const top = bar && !bar.contains(el) ? bar.getBoundingClientRect().bottom : 0
   const r = el.getBoundingClientRect()
   return r.bottom > top && r.top < window.innerHeight
-}
-
-// Focuses el where the reader can see it. The browser's own scroll to a focused control ignores the
-// fixed navbar, so one above the bar's bottom edge comes down to the band below it first.
-export function focusBelowNavbar(el: HTMLElement, options?: FocusOptions): void {
-  const top = el.getBoundingClientRect().top
-  const behind = top < navbarBottom()
-  if (behind) window.scrollBy({ top: top - bandTop(), behavior: 'instant' })
-  el.focus(behind ? { ...options, preventScroll: true } : options)
 }
 
 // Where the reader is, in page order: the h1, the headings a link lands on, and comments.

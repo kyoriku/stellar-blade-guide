@@ -50,13 +50,13 @@ const toTop = (page: Page) => page.evaluate(() => window.scrollTo(0, 0));
 // A section's top at its scroll-anchor line, where a Contents jump lands it.
 const landAtAnchorLine = (page: Page, id: string) => page.evaluate((id) => {
   const el = document.getElementById(id)!;
-  window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - parseFloat(getComputedStyle(el).scrollMarginTop));
+  window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) + parseFloat(getComputedStyle(el).scrollMarginTop)));
 }, id);
 // The scroll-anchor line an element's top sits on, within the pixel a browser rounds or floors a
 // jump's scroll to; NaN while it sits elsewhere.
 const landedAt = (page: Page, id: string) => page.evaluate((id) => {
   const el = document.getElementById(id)!;
-  const line = parseFloat(getComputedStyle(el).scrollMarginTop);
+  const line = (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) + parseFloat(getComputedStyle(el).scrollMarginTop));
   return Math.abs(el.getBoundingClientRect().top - line) < 1 ? line : NaN;
 }, id);
 // A short window's band as the hook prints it: the bottom is the share of the height that ends the

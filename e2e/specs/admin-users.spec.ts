@@ -1641,7 +1641,8 @@ test.describe('focus after a dialog that Back closes', () => {
     await expect(deactivateDialog(page)).toHaveCount(0);
     await expect(actionsButton(page, target)).toBeFocused();
     const top = await actionsButton(page, target).evaluate(el => el.getBoundingClientRect().top);
-    expect(top, 'the button below the navbar').toBeGreaterThanOrEqual(bar);
+    // At the bar's edge, within the pixel a browser rounds a scroll to.
+    expect(top, 'the button below the navbar').toBeGreaterThanOrEqual(bar - 1);
   });
 
   test('a delete that lands after Back closed its dialog gives the Users heading focus only while it shows', async ({ page }) => {

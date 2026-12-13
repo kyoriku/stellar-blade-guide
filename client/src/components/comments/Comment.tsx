@@ -146,7 +146,7 @@ export default function Comment({
       if (!focusLeftNowhere()) return
       const edit = editButtonRef.current
       if (!editorOnScreen.current) startTabHere()
-      else if (edit) focusBelowNavbar(edit)
+      else if (edit) edit.focus()
     }
   }, [isEditing])
   // Focus goes back to Reply once Cancel or a reply that landed closes the reply form,
@@ -162,7 +162,7 @@ export default function Comment({
     if (!focusLeftNowhere()) return
     const reply = replyButtonRef.current
     if (!replyFormOnScreen.current) startTabHere()
-    else if (reply) focusBelowNavbar(reply)
+    else if (reply) reply.focus()
   }, [showReplyForm])
 
   // A comment whose author deleted their account arrives with user null, and a
@@ -280,7 +280,7 @@ export default function Comment({
   return (
     <div
       id={`comment-${comment.id}`}
-      className={`scroll-mt-24 transition-[box-shadow,background-color,border-radius] duration-700 ${depth > 0 ? 'pl-4 border-l border-gray-800' : ''} ${comment.id === highlightId ? 'rounded-lg ring-2 ring-cyan-400/60 bg-cyan-500/5' : ''}`}
+      className={`scroll-mt-[calc(6rem-var(--nav-height))] transition-[box-shadow,background-color,border-radius] duration-700 ${depth > 0 ? 'pl-4 border-l border-gray-800' : ''} ${comment.id === highlightId ? 'rounded-lg ring-2 ring-cyan-400/60 bg-cyan-500/5' : ''}`}
     >
       <div className="py-4">
         {/* Author row */}

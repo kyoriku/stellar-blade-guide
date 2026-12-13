@@ -100,7 +100,7 @@ test.describe('comment delete dialog', () => {
   });
 
   // Pressed by its lower part with its top behind the navbar, Delete takes focus back from under
-  // the bar: the browser's own scroll to a focused control ignores a fixed bar.
+  // the bar, to the bar's edge, within the pixel a browser rounds a scroll to.
   test('Delete partly behind the navbar comes out from under it as it takes focus back', async ({ page }) => {
     await page.addStyleTag({ content: 'body { padding-bottom: 100vh }' });
     const navBottom = () => page.evaluate(() => document.querySelector('nav')!.getBoundingClientRect().bottom);
@@ -119,7 +119,7 @@ test.describe('comment delete dialog', () => {
       await expect(dialog(page), exit).toHaveCount(0);
       await expect(deleteAction(page), exit).toBeFocused();
       const after = await deleteAction(page).evaluate(el => el.getBoundingClientRect().top);
-      expect(after, `${exit}: Delete below the navbar`).toBeGreaterThanOrEqual(await navBottom());
+      expect(after, `${exit}: Delete below the navbar`).toBeGreaterThanOrEqual(await navBottom() - 1);
     }
   });
 

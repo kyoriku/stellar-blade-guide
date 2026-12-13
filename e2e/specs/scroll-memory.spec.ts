@@ -1298,7 +1298,7 @@ test.describe("Chrome's landing on the anchor", () => {
     // scrollbar, find in page) reaches the anchor's landing: nothing waits to put it right.
     await page.evaluate(() => addEventListener('popstate', () => requestAnimationFrame(() => requestAnimationFrame(() => {
       const el = document.getElementById('parking-tower')!;
-      window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - parseFloat(getComputedStyle(el).scrollMarginTop));
+      window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) + parseFloat(getComputedStyle(el).scrollMarginTop)));
     })), { once: true }));
     await page.goBack();
     await expect(heading(page, 'Eidos 7')).toBeVisible();
@@ -2051,7 +2051,7 @@ test.describe('the guard after a restore', () => {
         removeEventListener('scroll', landed);
         requestAnimationFrame(() => {
           const el = document.getElementById('parking-tower')!;
-          window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - parseFloat(getComputedStyle(el).scrollMarginTop));
+          window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) + parseFloat(getComputedStyle(el).scrollMarginTop)));
         });
       });
     }, { path: LEVEL });
