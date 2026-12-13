@@ -98,7 +98,7 @@ async function expectLanded(page: Page, id: string) {
       if (!el) return null;
       const section = el.closest('section[id]');
       const target = section?.querySelector('article') === el ? section! : el;
-      return target.getBoundingClientRect().top - parseFloat(getComputedStyle(target).scrollMarginTop);
+      return target.getBoundingClientRect().top - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) + parseFloat(getComputedStyle(target).scrollMarginTop));
     }, id);
     expect(offset).not.toBeNull();
     expect(Math.abs(offset!)).toBeLessThanOrEqual(1);

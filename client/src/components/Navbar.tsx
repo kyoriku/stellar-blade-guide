@@ -19,11 +19,9 @@ import MobileAccordionSection from './navbar/MobileAccordionSection'
 import { ADMIN_COPY } from '../constants/adminCopy'
 import { DESKTOP_LAYOUT } from '../constants/layout'
 import { useMenuButton } from '../hooks/useMenuButton'
-import { useOpenPageClick } from '../hooks/useOpenPageClick'
 import { browserEntryKey } from '../utils/historyEntry'
 import { focusLeftNowhere } from '../utils/focus'
 import { inertOutside } from '../utils/inertOutside'
-import { pressedByPointer } from '../utils/pointerPress'
 
 // The account menu's items: the current page's in cyan, the others lit on hover and
 // on keyboard focus alike, as in the admin page's row menus (the arrows move focus
@@ -121,20 +119,16 @@ function Navbar() {
   const backdropRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   // A close that takes the reader nowhere gives focus back to the menu button, from the drawer or
-  // from nothing, with the ring as `focusVisible` asks, or as the browser chooses. Focus moved
-  // elsewhere meanwhile stays put.
-  const closeDrawer = useCallback((giveFocusBack: boolean, focusVisible?: boolean) => {
+  // from nothing. Focus moved elsewhere meanwhile stays put.
+  const closeDrawer = useCallback((giveFocusBack: boolean) => {
     setIsOpen(false);
-    if (giveFocusBack && focusLeftNowhere(drawerRef.current)) {
-      menuButtonRef.current?.focus(focusVisible === undefined ? undefined : { focusVisible });
-    }
+    if (giveFocusBack && focusLeftNowhere(drawerRef.current)) menuButtonRef.current?.focus();
   }, []);
-  const openPageClick = useOpenPageClick();
-  // A link in the drawer closes it. One to the page already open moves nothing, so focus goes back
-  // to the menu button, with the ring after a key or a screen reader's press.
-  const followDrawerLink = (e: MouseEvent<HTMLAnchorElement>, to: string, state?: unknown) => {
-    if (openPageClick(e, to, state)) closeDrawer(true, pressedByPointer(e) ? undefined : true);
-    else setIsOpen(false);
+  // A link in the drawer closes it. One to the address already open, which Link replaces, moves
+  // nothing, so focus goes back to the menu button.
+  const followDrawerLink = (e: MouseEvent<HTMLAnchorElement>) => {
+    const { pathname, search, hash } = e.currentTarget;
+    closeDrawer(pathname + search + hash === location.pathname + location.search + location.hash);
   };
   // The scroller the phone's results sit in, which keeps the highlighted one in view.
   const drawerScrollerRef = useRef<HTMLDivElement>(null);
@@ -487,7 +481,6 @@ function Navbar() {
           <div className="flex items-center justify-between h-16">
             <Link
               to="/"
-              onClick={e => openPageClick(e, '/')}
               className="group flex items-center gap-2 text-xl font-bold text-white hover:text-cyan-400 transition-all duration-300"
             >
               {/* The text names the link at every width, screen-reader-only where it doesn't
@@ -579,7 +572,7 @@ function Navbar() {
                     <div {...accountMenu.menuProps} aria-label="Account menu" className="py-1.5">
                       <Link
                         to="/progress"
-                        {...accountMenu.getItemProps(e => openPageClick(e, '/progress'))}
+                        {...accountMenu.getItemProps()}
                         className={accountItemClass(location.pathname === '/progress')}
                       >
                         <BarChart3 className="w-4 h-4" />
@@ -593,7 +586,7 @@ function Navbar() {
                       </Link>
                       <Link
                         to="/settings"
-                        {...accountMenu.getItemProps(e => openPageClick(e, '/settings'))}
+                        {...accountMenu.getItemProps()}
                         className={accountItemClass(location.pathname === '/settings')}
                       >
                         <Settings className="w-4 h-4" />
@@ -602,7 +595,7 @@ function Navbar() {
                       {isAdmin && (
                         <Link
                           to="/admin"
-                          {...accountMenu.getItemProps(e => openPageClick(e, '/admin'))}
+                          {...accountMenu.getItemProps()}
                           className={accountItemClass(location.pathname === '/admin')}
                         >
                           <Shield className="w-4 h-4" />
@@ -625,7 +618,6 @@ function Navbar() {
                   ref={desktopSignInRef}
                   to="/login"
                   state={{ from: location.pathname }}
-                  onClick={e => openPageClick(e, '/login', { from: location.pathname })}
                   className="hidden lg:flex items-center justify-center gap-1.5 lg:w-[106px] px-4 py-1.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/20 hover:border-cyan-500/40 text-cyan-400 hover:text-cyan-300 text-sm font-medium transition-all duration-200 cursor-pointer"
                 >
                   <LogIn className="w-4 h-4" />
@@ -671,7 +663,7 @@ function Navbar() {
           // Dims the page while the drawer slides in, and takes a press there as the drawer's other
           // ways out do. Once slid in, the drawer (z-50, the same top, full width) covers it. It
           // starts at the nav's own height, inline so it beats inset-0.
-          onClick={e => closeDrawer(true, pressedByPointer(e) ? undefined : true)}
+          onClick={() => closeDrawer(true)}
           style={{
             top: 'var(--nav-height)',
             animation: 'fadeIn 0.2s ease-out'
@@ -781,9 +773,8 @@ function Navbar() {
                     isLoading={mobileSearchPending}
                     isError={mobileSearchError}
                     error={mobileSearchErrorObj}
-                    // The page you're on, where nothing moves, gives focus back to the menu button,
-                    // with the ring after Enter or a screen reader's activation.
-                    onResultClick={(stay, byPointer) => (stay ? closeDrawer(true, byPointer ? undefined : true) : setIsOpen(false))}
+                    // The page you're on, where nothing moves, gives focus back to the menu button.
+                    onResultClick={stay => (stay ? closeDrawer(true) : setIsOpen(false))}
                     activeIndex={drawerSearch.activeIndex}
                     warmBy={drawerSearch.warmBy}
                     listboxId={drawerSearch.listboxId}
@@ -839,7 +830,7 @@ function Navbar() {
                     <div className={isAdmin ? 'grid grid-cols-2 gap-3' : 'flex gap-3'}>
                       <Link
                         to="/progress"
-                        onClick={e => followDrawerLink(e, '/progress')}
+                        onClick={followDrawerLink}
                         className="flex-1 flex items-center justify-center gap-2 py-3 rounded-lg border border-gray-700 text-gray-300 hover:text-white hover:border-gray-600 transition-all duration-200 text-sm font-medium"
                       >
                         <BarChart3 className="w-4 h-4" />
@@ -847,7 +838,7 @@ function Navbar() {
                       </Link>
                       <Link
                         to="/settings"
-                        onClick={e => followDrawerLink(e, '/settings')}
+                        onClick={followDrawerLink}
                         className="flex-1 flex items-center justify-center gap-2 py-3 rounded-lg border border-gray-700 text-gray-300 hover:text-white hover:border-gray-600 transition-all duration-200 text-sm font-medium"
                       >
                         <Settings className="w-4 h-4" />
@@ -856,7 +847,7 @@ function Navbar() {
                       {isAdmin && (
                         <Link
                           to="/admin"
-                          onClick={e => followDrawerLink(e, '/admin')}
+                          onClick={followDrawerLink}
                           className="flex-1 flex items-center justify-center gap-2 py-3 rounded-lg border border-gray-700 text-gray-300 hover:text-white hover:border-gray-600 transition-all duration-200 text-sm font-medium"
                         >
                           <Shield className="w-4 h-4" />
@@ -877,7 +868,7 @@ function Navbar() {
                     <Link
                       to="/login"
                       state={{ from: location.pathname }}
-                      onClick={e => followDrawerLink(e, '/login', { from: location.pathname })}
+                      onClick={followDrawerLink}
                       className="flex-1 flex items-center justify-center gap-2 py-3 rounded-lg border border-gray-700 text-gray-300 hover:text-white hover:border-gray-600 transition-all duration-200 text-sm font-medium"
                     >
                       <LogIn className="w-4 h-4" />
@@ -886,7 +877,7 @@ function Navbar() {
                     <Link
                       to="/register"
                       state={{ from: location.pathname }}
-                      onClick={e => followDrawerLink(e, '/register', { from: location.pathname })}
+                      onClick={followDrawerLink}
                       className="flex-1 flex items-center justify-center gap-2 py-3 rounded-lg bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 hover:bg-cyan-500/20 hover:border-cyan-500/40 transition-all duration-200 text-sm font-medium"
                     >
                       Create account

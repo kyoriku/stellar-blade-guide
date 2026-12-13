@@ -3,12 +3,13 @@ import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { defaultFontSize, navbarBottom, rem } from '../helpers/font';
 
 // Every in-page jump lands its target at the `scroll-anchor` margin
-// (client/src/index.css): 1rem below the navbar on phones, 2rem from md up, so
-// 81px and 97px at the default font size. window.scrollTo ignores
-// scroll-margin, so the JS paths (the three detail pages' hash effects and
-// both Contents components) go through utils/scrollToElement, which reads the
-// margin back. A target that lost the utility, or a path that went back to a
-// hardcoded offset, lands elsewhere.
+// (client/src/index.css) below html's scroll padding, the navbar's height: 1rem
+// below the navbar on phones, 2rem from md up, so 81px and 97px at the default
+// font size. The JS paths (the three detail pages' hash effects and both
+// Contents components) go through utils/scrollToElement, which scrolls the
+// target into view as a link does. A target that lost the utility, or a path
+// that went back to a hardcoded offset, lands elsewhere. The scroll padding
+// also brings a control Tab reaches behind the navbar out below it.
 //
 // Targets are picked from the rendered page rather than named, so a content
 // edit cannot break the spec: the middle one of those the page can actually
@@ -111,6 +112,29 @@ for (const { name, viewport, offset } of WIDTHS) {
 
     test(`walkthrough Contents link lands a section ${offset}px down`, async ({ page }) => {
       await tocClick(page, WALKTHROUGH, STEP, offset);
+    });
+
+    // The browser's own scroll to a control Tab reaches leaves it where it is when it shows in the
+    // window, even behind the navbar, unless the scroll padding takes the bar out of the window.
+    test('Tab to a control behind the navbar brings it out below the bar', async ({ page }) => {
+      await page.goto(LEVEL);
+      await page.locator(LOCATION).first().waitFor();
+      const bar = await navbarBottom(page);
+      const target = page.locator(`${LOCATION} article[id] button`).nth(6);
+      // The tab stop before it focused without a scroll, then the target's top put 20px behind the bar.
+      await target.evaluate((el, bar) => {
+        const stops = [...document.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')]
+          .filter((stop) => stop.tabIndex >= 0 && !stop.closest('[inert]') && stop.getClientRects().length > 0);
+        stops[stops.indexOf(el as HTMLElement) - 1].focus({ preventScroll: true });
+        window.scrollBy({ top: el.getBoundingClientRect().top - (bar - 20), behavior: 'instant' });
+      }, bar);
+      // Within a pixel: WebKit scrolls by fractions of one.
+      const behind = await target.evaluate((el) => el.getBoundingClientRect().top);
+      expect(behind, 'behind the bar').toBeGreaterThan(bar - 21);
+      expect(behind, 'behind the bar').toBeLessThan(bar - 19);
+      await page.keyboard.press('Tab');
+      await expect(target).toBeFocused();
+      expect(await target.evaluate((el) => el.getBoundingClientRect().top), 'below the bar').toBeGreaterThanOrEqual(bar - 1);
     });
   });
 }

@@ -1,13 +1,9 @@
 /**
- * Scroll the window so `el` sits its own scroll-margin-top below the viewport
- * top. window.scrollTo ignores scroll-margin, so it is read back from the
- * computed style: the offset lives only in the `scroll-anchor` utility
- * (index.css), never in a caller.
+ * Scroll the window so `el` lands where a link to it does: its scroll-margin-top (the
+ * `scroll-anchor` utility, index.css) below the navbar, which html's scroll padding clears.
  */
 export function scrollToElement(el: Element) {
-  const margin = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
-  const top = el.getBoundingClientRect().top + window.scrollY - margin;
-  window.scrollTo({ top, behavior: 'instant' });
+  el.scrollIntoView({ block: 'start', behavior: 'instant' });
 }
 
 /**

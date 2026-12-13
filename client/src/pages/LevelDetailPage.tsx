@@ -112,9 +112,10 @@ function LevelDetailPage() {
       .filter(loc => loc.collectibles.length > 0);
   }, [locationData, cycleFilter]);
 
-  // The filtered list: the sections a cycle filter brings back are new elements to observe.
-  const [activeSection, setActiveSection] = useActiveSection('section[id]', [filteredLocationData]);
-  const resetActiveSection = () => setActiveSection('');
+  // The filtered list: the sections a cycle filter brings back are new elements to watch.
+  const [activeSection, setActiveSection, holdLight] = useActiveSection('section[id]', [filteredLocationData]);
+  // A Contents click keeps its entry lit until the page moves.
+  const holdContents = useCallback((href: string) => holdLight(href.slice(1)), [holdLight]);
 
   // Once per navigation, in render so its own commit (the jump included) shows the right list,
   // and in state, not refs: React may set a render aside. A new level, Back or Forward takes
@@ -345,9 +346,10 @@ function LevelDetailPage() {
                 links={tocLinks}
                 currentLevel={levelName}
                 activeSection={activeSection}
+                onNavigate={holdContents}
               />
               <div className="mt-3">
-                <BackToTop onScrollToTop={resetActiveSection} headingRef={headingRef} />
+                <BackToTop headingRef={headingRef} />
               </div>
             </div>
           </aside>
@@ -403,12 +405,13 @@ function LevelDetailPage() {
 
             {/* Mobile TOC */}
             <div className="lg:hidden mb-8">
-              <FloatingTOC 
-                links={tocLinks} 
-                currentLevel={levelName} 
-                activeSection={activeSection} 
+              <FloatingTOC
+                links={tocLinks}
+                currentLevel={levelName}
+                activeSection={activeSection}
+                onNavigate={holdContents}
               />
-              <MobileBackToTop onScrollToTop={resetActiveSection} headingRef={headingRef} />
+              <MobileBackToTop headingRef={headingRef} />
             </div>
 
             {/* Collectible sections, in the order usePageLightbox walks them (levelPageGalleries)

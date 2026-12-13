@@ -7,7 +7,7 @@ import { answerOnBack, dialogFramesWith, holdNext, isHeld, settleInBack } from '
 import { expectBusyNow, expectBusyPattern, idleBox } from '../helpers/busy';
 import { entryKeyHere, savedY, settle, tabStartsHere } from '../helpers/scroll';
 import { SERVER_ERROR_MESSAGE } from '../../client/src/constants/errorCopy';
-import { ACTIVATIONS, ringOn } from '../helpers/activation';
+import { ringOn } from '../helpers/activation';
 
 // The comment delete dialog (components/ConfirmModal.tsx), on the bulk dialog's
 // pattern: a labelled modal that takes focus and gives it back, and refuses every
@@ -91,21 +91,6 @@ test.describe('comment delete dialog', () => {
     }
   });
 
-  // Browsers count a screen reader's press as a mouse's, so the Delete button used to come back
-  // with no ring. The dialog is opened by a real click, after which the browser shows none itself.
-  for (const [engine, activate] of Object.entries(ACTIVATIONS)) {
-    test(`a screen reader's press on Cancel or Close, as ${engine} sends it, gives focus back to Delete with the ring`, async ({ page }) => {
-      for (const name of ['Cancel', 'Close']) {
-        await deleteAction(page).click();
-        await expect(dialog(page)).toBeVisible();
-        await dialog(page).getByRole('button', { name, exact: true }).evaluate(activate);
-        await expect(dialog(page), name).toHaveCount(0);
-        await expect(deleteAction(page), name).toBeFocused();
-        expect(await ringOn(deleteAction(page)), `the ring shows after ${name}`).toBe(true);
-      }
-    });
-  }
-
   test('a real click on Cancel gives focus back to Delete with no ring', async ({ page }) => {
     await deleteAction(page).click();
     await dialog(page).getByRole('button', { name: 'Cancel' }).click();
@@ -115,7 +100,7 @@ test.describe('comment delete dialog', () => {
   });
 
   // Pressed by its lower part with its top behind the navbar, Delete takes focus back from under
-  // the bar: the browser's own scroll to a focused control ignores a fixed bar.
+  // the bar, to the bar's edge, within the pixel a browser rounds a scroll to.
   test('Delete partly behind the navbar comes out from under it as it takes focus back', async ({ page }) => {
     await page.addStyleTag({ content: 'body { padding-bottom: 100vh }' });
     const navBottom = () => page.evaluate(() => document.querySelector('nav')!.getBoundingClientRect().bottom);
@@ -134,7 +119,7 @@ test.describe('comment delete dialog', () => {
       await expect(dialog(page), exit).toHaveCount(0);
       await expect(deleteAction(page), exit).toBeFocused();
       const after = await deleteAction(page).evaluate(el => el.getBoundingClientRect().top);
-      expect(after, `${exit}: Delete below the navbar`).toBeGreaterThanOrEqual(await navBottom());
+      expect(after, `${exit}: Delete below the navbar`).toBeGreaterThanOrEqual(await navBottom() - 1);
     }
   });
 

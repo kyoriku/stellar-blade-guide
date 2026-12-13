@@ -202,7 +202,8 @@ function fragmentY(): number | null {
   const id = onScreen ? hashTarget(onScreen.location.hash) : null
   const el = id ? document.getElementById(id) : null
   if (!el) return null
-  return el.getBoundingClientRect().top + window.scrollY - (parseFloat(getComputedStyle(el).scrollMarginTop) || 0)
+  const padding = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0
+  return el.getBoundingClientRect().top + window.scrollY - padding - (parseFloat(getComputedStyle(el).scrollMarginTop) || 0)
 }
 
 function counts(): boolean {

@@ -1,5 +1,4 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { ACTIVATIONS, ringOn } from '../helpers/activation';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { defaultFontSize } from '../helpers/font';
 import { SERVER_ERROR_MESSAGE } from '../../client/src/constants/errorCopy';
@@ -812,60 +811,4 @@ test.describe('Enter with a modifier', () => {
       await expect(menuButton(page)).toHaveAttribute('aria-expanded', 'true');
     });
   });
-});
-
-// A screen reader's activation gives focus back with the ring, as a key does: Chromium's clicks
-// with the left button still held (buttons 1) and Firefox's with no pointer type, where a real
-// click has released the button and has one. Replayed as each engine's source dispatches them, on
-// Close search and on the result for the page already open. A real click still gives none
-// (search-focus.spec.ts and menu-drawer.spec.ts).
-test.describe("a screen reader's activation", () => {
-  const LEVEL = '/levels/eidos-7';
-
-  for (const [engine, activate] of Object.entries(ACTIVATIONS)) {
-    test.describe(`as ${engine} sends it`, () => {
-      test.describe('in the bar', () => {
-        test.use({ viewport: { width: 1280, height: 800 } });
-
-        test('on Close search gives the Search button focus with the ring', async ({ page }) => {
-          await page.goto('/privacy');
-          await page.mouse.move(5, 700);
-          await openDesktop(page);
-          await page.getByRole('button', { name: 'Close search', exact: true }).evaluate(activate);
-          await expect(searchButton(page)).toBeFocused();
-          expect(await ringOn(searchButton(page)), 'the ring shows').toBe(true);
-        });
-
-        test('on the result for the page already open gives the Search button focus with the ring', async ({ page }) => {
-          await stubSearch(page, [{ kind: 'level', title: 'E2E page', url: LEVEL }]);
-          await page.goto(LEVEL);
-          await page.mouse.move(5, 700);
-          await openDesktop(page);
-          await box(page).fill('e2e');
-          await panel(page).getByRole('option', { name: 'E2E page', exact: true }).evaluate(activate);
-          await expect(searchButton(page)).toBeFocused();
-          expect(await ringOn(searchButton(page)), 'the ring shows').toBe(true);
-        });
-      });
-
-      test.describe('in the phone menu', () => {
-        test.use({ viewport: { width: 390, height: 844 } });
-
-        test('on the result for the page already open gives the menu button focus with the ring', async ({ page }) => {
-          await stubSearch(page, [{ kind: 'level', title: 'E2E page', url: LEVEL }]);
-          await page.goto(LEVEL);
-          await openPhone(page);
-          await phoneBox(page).fill('e2e');
-          const result = drawer(page).getByRole('option', { name: 'E2E page', exact: true });
-          await expect(result).toBeVisible();
-          // A press on the status line first, so nothing wears the ring as the activation comes, as
-          // after a screen reader's, which focuses as a mouse does.
-          await drawer(page).getByText('1 result found', { exact: true }).click();
-          await result.evaluate(activate);
-          await expect(menuButton(page)).toBeFocused();
-          expect(await ringOn(menuButton(page)), 'the ring shows').toBe(true);
-        });
-      });
-    });
-  }
 });

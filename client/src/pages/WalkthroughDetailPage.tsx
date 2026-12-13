@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type MouseEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, type MouseEvent } from 'react'
 import { useParams, Link, NavigationType, useLocation, useNavigationType } from 'react-router-dom'
 import { useWalkthrough, useWalkthroughsByType } from '../hooks/useWalkthroughs'
 import QueryError from '../components/QueryError'
@@ -49,8 +49,9 @@ function WalkthroughDetailPage() {
   const { data: allWalkthroughs = [], isLoading: navLoading, isError: navError } = navQuery;
   const { prefetchWalkthroughBySlug } = usePrefetch();
   const { showToast } = useToast();
-  const [activeSection, setActiveSection] = useActiveSection('.walkthrough-content', [walkthrough]);
-  const resetActiveSection = () => setActiveSection('');
+  const [activeSection, , holdLight] = useActiveSection('.walkthrough-content', [walkthrough]);
+  // A Contents click keeps its entry lit until the page moves.
+  const holdContents = useCallback((href: string) => holdLight(href.slice(1)), [holdLight]);
   // The lightbox holds every section's images, in page order, keyed by section index.
   const { onImageClick, lightbox } = usePageLightbox(walkthrough?.content, walkthroughGalleries);
 
@@ -265,9 +266,10 @@ function WalkthroughDetailPage() {
               <TableOfContents
                 links={tocLinks}
                 activeSection={activeSection}
+                onNavigate={holdContents}
               />
               <div className="mt-3">
-                <BackToTop onScrollToTop={resetActiveSection} headingRef={headingRef} />
+                <BackToTop headingRef={headingRef} />
               </div>
             </div>
           </aside>
@@ -316,8 +318,9 @@ function WalkthroughDetailPage() {
               <FloatingTOC
                 links={tocLinks}
                 activeSection={activeSection}
+                onNavigate={holdContents}
               />
-              <MobileBackToTop onScrollToTop={resetActiveSection} headingRef={headingRef} />
+              <MobileBackToTop headingRef={headingRef} />
             </div>
 
             {/* Content sections, in the order usePageLightbox walks them (walkthroughGalleries) and

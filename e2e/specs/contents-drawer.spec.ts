@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { ACTIVATIONS, ringOn } from '../helpers/activation';
+import { ringOn } from '../helpers/activation';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { focusLastIn, inertInRoot, tabStops, underInert } from '../helpers/inert';
 import { pressAsSafari, tapAsSafari } from '../helpers/safari';
@@ -10,9 +10,9 @@ import { pressAsSafari, tapAsSafari } from '../helpers/safari';
 // lightbox, it closes at once on any navigation (Back and Forward keep the page mounted when
 // the other entry's data is cached), unless it was opened for the page still rendering. While it
 // is open everything else is inert, as behind a modal dialog: its backdrop covers the navbar too.
-// Opening it puts focus on the entry for the section on screen, with the ring after a key. Every
-// way out gives focus back to the Contents button, from the drawer or from nothing, with the ring
-// after a key or a screen reader's press.
+// Opening it puts focus on the entry for the section on screen, scrolled into the list's view, with
+// the ring after a key. Every way out gives focus back to the Contents button, from the drawer or
+// from nothing, with the ring as the browser shows it.
 
 const LEVEL = '/levels/eidos-7';
 const SECTION = 'parking-tower';
@@ -302,14 +302,16 @@ test.describe('the phone Contents drawer', () => {
       ['a click', (x: Locator) => x.click()],
       ['a tap', (x: Locator) => x.tap()],
     ] as const) {
-      test(`by ${how}, it puts focus on that entry with no ring, and leaves the list as it was`, async ({ page }) => {
+      test(`by ${how}, it puts focus on that entry with no ring, scrolled into view`, async ({ page }) => {
         await xionNearItsEnd(page);
         const y = await page.evaluate(() => scrollY);
         await press(contents(page));
         await expect(drawer(page)).not.toHaveAttribute('inert');
         const entry = await focusedEntry(page);
-        expect(entry).toMatchObject({ lit: 'location', ring: false, scrolled: 0, y });
-        expect(entry.bottom, 'out of the list\'s view').toBeGreaterThan(0);
+        expect(entry, 'the lit entry, with no ring, the page unmoved').toMatchObject({ lit: 'location', ring: false, y });
+        expect(entry.scrolled, 'the list scrolled to it').toBeGreaterThan(0);
+        expect(entry.top, 'whole in view').toBeGreaterThanOrEqual(0);
+        expect(Math.abs(entry.bottom), 'the list scrolled the least it could').toBeLessThanOrEqual(1);
       });
     }
   });
@@ -342,20 +344,6 @@ test.describe('the phone Contents drawer', () => {
       });
     }
   });
-
-  for (const [engine, activate] of Object.entries(ACTIVATIONS)) {
-    test(`a screen reader's press on the close button or an entry, as ${engine} sends it, gives focus back with the ring`, async ({ page }) => {
-      await openByClick(page);
-      await closeButton(page).evaluate(activate);
-      await expect(contents(page)).toBeFocused();
-      expect(await ringOn(contents(page)), 'the ring shows after the close button').toBe(true);
-
-      await openByClick(page);
-      await drawerEntry(page).evaluate(activate);
-      await expect(contents(page)).toBeFocused();
-      expect(await ringOn(contents(page)), 'the ring shows after an entry').toBe(true);
-    });
-  }
 
   test('a real click on the close button gives focus back with no ring', async ({ page }) => {
     await openByKeyboard(page);

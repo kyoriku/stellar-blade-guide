@@ -55,7 +55,8 @@ async function expectLanded(page: Page, id: string) {
   }).toPass({ timeout: 10_000 });
 }
 
-// The scrolls the app asks for, by window.scrollTo; the browser's own restore goes around it.
+// The scrolls the app asks for: by window.scrollTo, what it asks for, and a jump's (scrollToElement's
+// scrollIntoView to the start), where it lands. The browser's own restore goes around both.
 async function spyOnAppScrolls(page: Page) {
   await page.addInitScript(() => {
     const calls: number[] = [];
@@ -66,6 +67,11 @@ async function spyOnAppScrolls(page: Page) {
       calls.push(typeof a === 'object' && a !== null ? Number((a as ScrollToOptions).top) : Number(b));
       original(...args);
     }) as typeof window.scrollTo;
+    const intoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element, arg?: boolean | ScrollIntoViewOptions) {
+      intoView.call(this, arg);
+      if (typeof arg === 'object' && arg.block === 'start') calls.push(window.scrollY);
+    };
   });
 }
 
@@ -187,12 +193,13 @@ test.describe('where a link with a hash lands', () => {
     await expect.poll(() => page.evaluate(() => location.hash)).toBe('#gwen-hair-salon');
     const landing = await page.evaluate(() => {
       const section = document.getElementById('gwen-hair-salon')!;
-      return section.getBoundingClientRect().top + window.scrollY - parseFloat(getComputedStyle(section).scrollMarginTop);
+      return section.getBoundingClientRect().top + window.scrollY - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) + parseFloat(getComputedStyle(section).scrollMarginTop));
     });
-    // The jump to the section is Back's one scroll: the page is cached, so any scroll to the
-    // top would come first, in the same commit.
-    await expect.poll(async () => (await appScrolls(page)).slice(before)).toContain(landing);
-    expect((await appScrolls(page)).slice(before)).toEqual([landing]);
+    // The jump to the section is Back's one scroll, within the pixel a browser rounds it to: the page
+    // is cached, so any scroll to the top would come first, in the same commit.
+    const near = (ys: number[]) => ys.map(y => Math.abs(y - landing) < 1 ? 'the landing' : y);
+    await expect.poll(async () => near((await appScrolls(page)).slice(before))).toContain('the landing');
+    expect(near((await appScrolls(page)).slice(before))).toEqual(['the landing']);
   });
 
   test("Back to another page's anchor where the reader's place was saved returns to that place", async ({ page }) => {

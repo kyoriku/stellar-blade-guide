@@ -241,11 +241,10 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
 
   // In A-Z mode the flat article cards drive the highlight as well as the
   // section wrappers; selector order preserves the original observe order.
-  const [activeSection, setActiveSection] = useActiveSection(
+  const [activeSection, setActiveSection, holdLight] = useActiveSection(
     sortMode === 'alphabetical' ? ['section[id]', 'article[id]'] : ['section[id]'],
     [sortedLevelData, sortMode]
   );
-  const resetActiveSection = () => setActiveSection('');
   // The h1 Back to top, and a link to the bare page from a card, give focus to.
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -420,30 +419,15 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
     : category === 'cosmetics' ? 'All Cosmetics'
       : 'All Collectibles'
 
+  // A Contents click keeps its entry lit until the page moves. A level's entry lights its first
+  // section, so its sections open at once.
   const handleTocNavigate = useCallback((href: string) => {
     const targetId = href.substring(1);
-
-    if (sortMode === 'alphabetical') {
-      setActiveSection(targetId);
-      return;
-    }
-
-    // Check if this is a level link (e.g. #wasteland) vs a section link (e.g. #wasteland-scrap-yard)
-    const matchedLevel = sortedLevelData.find(level => {
-      const levelId = typeLevelId(level.level_name);
-      return levelId === targetId;
-    });
-
-    if (matchedLevel && matchedLevel.locations.length > 0) {
-      // Clicked a level — set activeSection to its first location so sublinks open immediately
-      const firstLoc = matchedLevel.locations[0];
-      const sectionId = typeSectionId(matchedLevel.level_name, firstLoc.location_name);
-      setActiveSection(sectionId);
-    } else {
-      // Clicked a sublink — set directly
-      setActiveSection(targetId);
-    }
-  }, [sortedLevelData, sortMode, setActiveSection]);
+    const level = sortMode === 'alphabetical' ? undefined
+      : sortedLevelData.find(l => typeLevelId(l.level_name) === targetId);
+    const first = level?.locations[0];
+    holdLight(level && first ? typeSectionId(level.level_name, first.location_name) : targetId);
+  }, [sortedLevelData, sortMode, holdLight]);
 
   // Check for invalid type FIRST (before loading state). isValidType is the
   // real gate (it also 404s cross-category URLs like /upgrades/passcodes);
@@ -563,7 +547,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
                 onNavigate={handleTocNavigate}
               />
               <div className="mt-3">
-                <BackToTop onScrollToTop={resetActiveSection} headingRef={headingRef} />
+                <BackToTop headingRef={headingRef} />
               </div>
             </div>
           </aside>
@@ -686,7 +670,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
               activeSection={activeSection}
               onNavigate={handleTocNavigate}
             />
-            <MobileBackToTop onScrollToTop={resetActiveSection} headingRef={headingRef} />
+            <MobileBackToTop headingRef={headingRef} />
 
             {/* Collectibles grouped by level (or flat A-Z), in the order usePageLightbox walks them
                 (typePageGalleries) and typePageAnchors lists their ids (utils/pageAnchors.ts) */}

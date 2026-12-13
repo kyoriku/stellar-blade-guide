@@ -106,8 +106,9 @@ async function chooseResult(page: Page) {
 const settle = (page: Page) => page.evaluate(() =>
   new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100)))));
 
-// The scroll the app asks for, by window.scrollTo; the browser's own restore and fragment
-// scroll go around it.
+// The scroll the app asks for: by window.scrollTo, what it asks for, and a jump's (scrollToElement's
+// scrollIntoView to the start), where it lands. The browser's own restore and fragment scroll go
+// around both, as does a comment's centring.
 async function spyOnAppScrolls(page: Page) {
   await page.addInitScript(() => {
     const calls: number[] = [];
@@ -118,8 +119,15 @@ async function spyOnAppScrolls(page: Page) {
       calls.push(typeof a === 'object' && a !== null ? Number((a as ScrollToOptions).top) : Number(b));
       original(...args);
     }) as typeof window.scrollTo;
+    const intoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element, arg?: boolean | ScrollIntoViewOptions) {
+      intoView.call(this, arg);
+      if (typeof arg === 'object' && arg.block === 'start') calls.push(window.scrollY);
+    };
   });
 }
+// A jump's landing, within the pixel a browser rounds it to, reads as the landing itself.
+const near = (ys: number[], landing: number) => ys.map(y => (Math.abs(y - landing) < 1 ? landing : y));
 
 const takeAppScrolls = (page: Page) => page.evaluate(() => {
   const calls = (window as unknown as { appScrolls: number[] }).appScrolls;
@@ -131,7 +139,7 @@ const landingOf = (page: Page, id: string) => page.evaluate((id) => {
   const el = document.getElementById(id)!;
   const section = el.closest('section[id]');
   const landing = section?.querySelector('article') === el ? section! : el;
-  const margin = parseFloat(getComputedStyle(landing).scrollMarginTop) || 0;
+  const margin = (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) + parseFloat(getComputedStyle(landing).scrollMarginTop)) || 0;
   return landing.getBoundingClientRect().top + window.scrollY - margin;
 }, id);
 
@@ -285,12 +293,14 @@ test.describe('hash navigation', () => {
     await page.goto(`${TYPE}#${encodeURIComponent(target)}`);
     await expect.poll(() => page.evaluate(() => decodeURIComponent(location.hash.slice(1)))).toBe(target);
     await settle(page);
-    expect(await takeAppScrolls(page), 'one jump, to the typed card').toEqual([await landingOf(page, target)]);
+    const typed = await landingOf(page, target);
+    expect(near(await takeAppScrolls(page), typed), 'one jump, to the typed card').toEqual([typed]);
 
     await page.goBack();
     await expect.poll(() => page.evaluate(() => decodeURIComponent(location.hash.slice(1)))).toBe(source);
     await settle(page);
-    expect(await takeAppScrolls(page), 'one jump, to the first card').toEqual([await landingOf(page, source)]);
+    const first = await landingOf(page, source);
+    expect(near(await takeAppScrolls(page), first), 'one jump, to the first card').toEqual([first]);
   });
 
   test("Back to the first entry, where the reader's place was saved, returns to that place", async ({ page }) => {
@@ -309,7 +319,8 @@ test.describe('hash navigation', () => {
     await page.goto(`${TYPE}#${encodeURIComponent(target)}`);
     await expect.poll(() => page.evaluate(() => decodeURIComponent(location.hash.slice(1)))).toBe(target);
     await settle(page);
-    expect(await takeAppScrolls(page), 'one jump, to the typed card').toEqual([await landingOf(page, target)]);
+    const typed = await landingOf(page, target);
+    expect(near(await takeAppScrolls(page), typed), 'one jump, to the typed card').toEqual([typed]);
 
     await page.goBack();
     await expect.poll(() => page.evaluate(() => decodeURIComponent(location.hash.slice(1)))).toBe(source);

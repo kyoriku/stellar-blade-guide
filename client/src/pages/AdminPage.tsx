@@ -417,14 +417,13 @@ export default function AdminPage() {
   // Forward or a typed fragment can leave the button off screen or behind the navbar, where
   // it would take the reader's next Space: focus stays on the page then, even where the
   // dialog's close gave it, and the next Tab starts where the reader is. Partly behind the
-  // bar, it comes out from under it first. ring: Cancel, ✕ or the confirm was pressed by a key
-  // or a screen reader, which browsers count as a mouse's press.
-  const onDialogClosed = useCallback((ring: boolean) => {
+  // bar, it comes out from under it first.
+  const onDialogClosed = useCallback(() => {
     const last = lastDialogRef.current
     if (!last) return
     const trigger = triggerFor(last.user.id)
     if (deletedId.current === last.user.id || !trigger) focusHeadingIfLost(last.user.id)
-    else if (showsBelowNavbar(trigger)) focusBelowNavbar(trigger, ring ? { focusVisible: true } : undefined)
+    else if (showsBelowNavbar(trigger)) focusBelowNavbar(trigger)
     else if (focusLeftNowhere(trigger)) giveUpFocus(trigger)
   }, [focusHeadingIfLost])
 

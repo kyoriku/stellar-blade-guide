@@ -1,5 +1,4 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { ACTIVATIONS, ringOn } from '../helpers/activation';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { tapAsSafari } from '../helpers/safari';
 import { focusLastIn, inertInRoot, tabStops, underInert } from '../helpers/inert';
@@ -422,25 +421,6 @@ test.describe('the phone menu', () => {
     await expectClosed(page);
     await expect(menuButton(page)).toBeFocused();
   });
-
-  for (const [engine, activate] of Object.entries(ACTIVATIONS)) {
-    test(`a screen reader's press on its backdrop, as ${engine} sends it, gives focus back with the ring`, async ({ page }) => {
-      await page.goto(LEVEL);
-      await showsLevel(page, 'Eidos 7');
-      await openDrawer(page);
-      await drawer(page).evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
-      expect(await page.evaluate(() => !!document.elementFromPoint(195, 400)?.closest('#mobile-menu')),
-        'slid in, the drawer covers its backdrop').toBe(true);
-      // Focus in the drawer, with no ring, as a tap leaves it.
-      const section = drawer(page).getByRole('button', { name: 'Walkthroughs', exact: true });
-      await section.tap();
-      await expect(section).toBeFocused();
-      await backdrop(page).evaluate(activate);
-      await expectClosed(page);
-      await expect(menuButton(page)).toBeFocused();
-      expect(await ringOn(menuButton(page)), 'the ring shows').toBe(true);
-    });
-  }
 
   test('Escape while it is closed does nothing', async ({ page }) => {
     await page.goto(LEVEL);

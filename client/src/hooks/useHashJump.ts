@@ -61,7 +61,7 @@ export function useHashJump(ready: boolean, jump: (el: HTMLElement) => void, hea
     if (id === null) {
       // A link to the bare page from a card on it goes to the top, where the heading takes focus
       // as a card's title does after a link to the card. One to the address already open moves
-      // nothing and replaces its entry (useOpenPageClick), so only a push counts.
+      // nothing and replaces its entry (React Router's Link), so only a push counts.
       const h1 = heading?.current
       if (h1 && navigationType === NavigationType.Push && from?.pathname === location.pathname
         && landingTakesFocus(location, navigationType)) focusInPlace(h1, { preventScroll: true })
