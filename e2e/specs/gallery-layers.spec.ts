@@ -25,7 +25,9 @@ const PAGES = [
 // A gallery tile: the one button with this class (button.group alone also finds the phone menu's).
 const TILE = 'button.aspect-video';
 
-test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+// No touch, so every tile keeps its file: a touch screen lets far-off ones go (image-release.spec.ts),
+// and these tests load every tile at once.
+test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: false });
 
 test.beforeEach(async ({ context }) => {
   await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: nextTestIp() });

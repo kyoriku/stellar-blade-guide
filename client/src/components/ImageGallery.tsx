@@ -1,9 +1,10 @@
-import { useState, memo } from 'react'
+import { useState, useRef, useMemo, memo } from 'react'
 import { type CollectibleImage } from '../services/api'
 import { ZoomIn, Image as ImageIcon } from 'lucide-react'
 import { loadedUrlCache } from '../utils/imageCache'
 import { thumbnailUrl, buildSrcSet, predictRenderedWidth, gallerySizes, isValidGalleryImage } from '../utils/image'
 import type { ImageClickHandler } from '../hooks/usePageLightbox'
+import { useImageRelease } from '../hooks/useImageRelease'
 
 interface ImageGalleryProps {
   images: CollectibleImage[];
@@ -39,6 +40,18 @@ function ImageGallery({ images = [], galleryKey, onImageClick, priority = false 
 
   const [hoveredImage, setHoveredImage] = useState<number | null>(null);
 
+  // Each image's files, set by useImageRelease rather than React, which on a touch screen takes
+  // them away while the image is far off screen.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const files = useMemo(() => {
+    const valid = images.filter(isValidGalleryImage);
+    return valid.map(image => ({
+      src: thumbnailUrl(image.url, valid.length === 1 ? 1200 : 960),
+      srcset: buildSrcSet(image.url),
+    }));
+  }, [images]);
+  useImageRelease(rootRef, files);
+
   // Takes the element, not the event: React nulls SyntheticEvent.currentTarget
   // once the listener returns, so it has to be captured before the first await.
   const handleImageLoad = async (imageId: number, img: HTMLImageElement) => {
@@ -69,7 +82,7 @@ function ImageGallery({ images = [], galleryKey, onImageClick, priority = false 
   const sizes = gallerySizes(images);
 
   return (
-    <div className={`grid gap-3 ${isSingle ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
+    <div ref={rootRef} className={`grid gap-3 ${isSingle ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
       {validImages.map((image, idx) => {
         const frozenOpacity = loadedImages.get(image.id);
         const isLoaded = frozenOpacity !== undefined;
@@ -117,8 +130,6 @@ function ImageGallery({ images = [], galleryKey, onImageClick, priority = false 
             </div>
 
             <img
-              src={thumbnailUrl(image.url, isSingle ? 1200 : 960)}
-              srcSet={buildSrcSet(image.url)}
               sizes={sizes}
               alt={image.alt}
               className={`relative w-full h-full object-cover transition-opacity duration-300 ${shown ? 'opacity-100' : 'opacity-0'}`}
