@@ -45,20 +45,14 @@ function WalkthroughDetailPage() {
 
   const walkthroughQuery = useWalkthrough(type!, slug!);
   const { data: walkthrough, isError, error, refetch } = walkthroughQuery;
-  const { data: allWalkthroughs = [], isLoading: navLoading, isError: navError } = useWalkthroughsByType(type!);
+  const navQuery = useWalkthroughsByType(type!);
+  const { data: allWalkthroughs = [], isLoading: navLoading, isError: navError } = navQuery;
   const { prefetchWalkthroughBySlug } = usePrefetch();
   const { showToast } = useToast();
   const [activeSection, setActiveSection] = useActiveSection('.walkthrough-content', [walkthrough]);
   const resetActiveSection = () => setActiveSection('');
   // The lightbox holds every section's images, in page order, keyed by section index.
   const { onImageClick, lightbox } = usePageLightbox(walkthrough?.content, walkthroughGalleries);
-
-  // Prev/next nav is secondary content — surface its load failure as a toast,
-  // but only when the page itself loaded (a failed main query already shows the
-  // full-page QueryError, so a toast on top would be redundant).
-  useEffect(() => {
-    if (navError && !isError) showToast("Couldn't load previous/next walkthroughs.");
-  }, [navError, isError, showToast]);
 
   // The h1 Back to top and a link to the bare page give focus to, and Previous or Next once the
   // page it opens shows: the page stays mounted, so with that page's data cached focus stayed on
@@ -68,8 +62,15 @@ function WalkthroughDetailPage() {
   const ready = !!walkthrough && !isError;
   useHashJump(ready, scrollToElement, headingRef);
   usePageReady(ready);
+
+  // Prev/next nav is secondary content — surface its load failure as a toast,
+  // but only once the page itself shows: an unknown type's list can 404 before
+  // its walkthrough does, which then shows the 404 page.
+  useEffect(() => {
+    if (navError && ready) showToast("Couldn't load previous/next walkthroughs.");
+  }, [navError, ready, showToast]);
   // Below sm, Previous and Next show above the comments once the category list lands; from sm up
-  // they take the row the Finished card held, at its height.
+  // they take the row the skeleton card held, at its height.
   const footerRef = useRef<HTMLDivElement>(null);
   const footerGrows = window.matchMedia('(width < 40rem)').matches;
   useLateContent(footerRef, !navLoading || !footerGrows, LATE_WAIT_MS);
@@ -360,7 +361,16 @@ function WalkthroughDetailPage() {
             <div ref={footerRef} className="mt-8 pt-8 border-t border-gray-800">
               <div className="flex flex-col sm:flex-row justify-between items-stretch gap-3">
                 {/* Next Walkthrough - first on mobile, right on desktop */}
-                {nextWalkthrough ? (
+                {awaitingData(navQuery) ? (
+                  // The Next card's box, while the list loads or waits offline: no "Finished" yet.
+                  <div aria-hidden="true" className="w-full sm:w-auto order-1 sm:order-2 flex items-center gap-3 p-3 md:px-5 md:py-4 border border-gray-800 rounded-xl">
+                    <div className="flex-1 min-w-0 flex flex-col items-end">
+                      <div className="h-4 py-0.5 mb-0.5"><div className="h-full w-10 bg-gray-700 rounded animate-pulse" /></div>
+                      <div className="h-5 py-0.5"><div className="h-full w-32 bg-gray-700 rounded animate-pulse" /></div>
+                    </div>
+                    <div className="size-8 bg-gray-700/50 rounded-lg animate-pulse" />
+                  </div>
+                ) : nextWalkthrough ? (
                   <Link
                     to={`/walkthroughs/${type}/${nextWalkthrough.slug}`}
                     className="group w-full sm:w-auto order-1 sm:order-2 rounded-xl"
