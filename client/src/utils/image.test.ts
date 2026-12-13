@@ -118,16 +118,20 @@ function sizesWidth(sizes: string, viewport: number): number {
 const pick = (width: number, dpr: number) => GALLERY_WIDTHS.find(w => w >= width * dpr) ?? GALLERY_WIDTHS[GALLERY_WIDTHS.length - 1]
 
 describe('the gallery sizes on phones', () => {
-  it('ask for at most 320px below 640px, so a 3x phone takes the 960w file', () => {
+  it('ask for at most 213px below 640px, so a 3x phone takes the 640w file', () => {
     for (const sizes of [SINGLE_SIZES, GRID_SIZES]) {
-      expect(sizesWidth(sizes, 390)).toBe(320)
-      expect(sizesWidth(sizes, 430)).toBe(320)
-      expect(sizesWidth(sizes, 639)).toBe(320)
-      expect(sizesWidth(sizes, 367)).toBe(319)
-      expect(sizesWidth(sizes, 320)).toBe(272)
-      expect(pick(sizesWidth(sizes, 390), 3)).toBe(960)
-      expect(pick(sizesWidth(sizes, 430), 3)).toBe(960)
+      expect(sizesWidth(sizes, 320)).toBe(213)
+      expect(sizesWidth(sizes, 390)).toBe(213)
+      expect(sizesWidth(sizes, 430)).toBe(213)
+      expect(sizesWidth(sizes, 639)).toBe(213)
+      expect(sizesWidth(sizes, 261)).toBe(213)
+      expect(sizesWidth(sizes, 260)).toBe(212)
+      expect(pick(sizesWidth(sizes, 320), 3)).toBe(640)
+      expect(pick(sizesWidth(sizes, 390), 3)).toBe(640)
+      expect(pick(sizesWidth(sizes, 430), 3)).toBe(640)
       expect(pick(sizesWidth(sizes, 390), 2)).toBe(640)
+      // A denser phone still takes the 960w file.
+      expect(pick(sizesWidth(sizes, 412), 3.5)).toBe(960)
     }
   })
 
@@ -139,7 +143,7 @@ describe('the gallery sizes on phones', () => {
 
 describe('predictRenderedWidth', () => {
   it('names the candidate the sizes strings pick, at every width and density', () => {
-    for (let viewport = 280; viewport <= 1920; viewport += 1) {
+    for (let viewport = 240; viewport <= 1920; viewport += 1) {
       for (const dpr of [1, 1.5, 2, 2.625, 3, 3.5, 4]) {
         expect(predictRenderedWidth(1, viewport, dpr), `one image at ${viewport}px, ${dpr}x`).toBe(pick(sizesWidth(SINGLE_SIZES, viewport), dpr))
         expect(predictRenderedWidth(2, viewport, dpr), `two images at ${viewport}px, ${dpr}x`).toBe(pick(sizesWidth(GRID_SIZES, viewport), dpr))
@@ -147,8 +151,8 @@ describe('predictRenderedWidth', () => {
     }
   })
 
-  it('gives a 3x phone the 960w file', () => {
-    expect(predictRenderedWidth(1, 390, 3)).toBe(960)
-    expect(predictRenderedWidth(4, 430, 3)).toBe(960)
+  it('gives a 3x phone the 640w file', () => {
+    expect(predictRenderedWidth(1, 390, 3)).toBe(640)
+    expect(predictRenderedWidth(4, 430, 3)).toBe(640)
   })
 })

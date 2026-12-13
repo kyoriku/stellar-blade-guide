@@ -2,9 +2,9 @@ import { test, expect, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { cardsShow } from '../helpers/scroll';
 
-// A gallery below 640px asks for at most 320px (SINGLE_SIZES and GRID_SIZES in utils/image.ts), so
-// a 3x phone takes the 960w file rather than the 1200w one, and a 2x phone the 640w: a long page
-// sat at the edge of iOS's memory limit with every image decoded at 1200w. Every image request is
+// A gallery below 640px asks for at most 213px (SINGLE_SIZES and GRID_SIZES in utils/image.ts), so
+// a 3x or 2x phone takes the 640w file, and only a denser phone the 960w: a long page sat at the
+// edge of iOS's memory limit with every image decoded at 1200w. Every image request is
 // recorded and aborted, since what's under test is which file the browser asks for.
 
 const PAGES = ['/levels/eidos-7', '/cosmetics/nano-suits'];
@@ -18,10 +18,11 @@ async function cardWidths(page: Page, asked: string[]): Promise<number[]> {
 }
 
 for (const { width, dpr, file } of [
-  { width: 390, dpr: 3, file: 960 },
-  { width: 430, dpr: 3, file: 960 },
-  { width: 320, dpr: 3, file: 960 },
+  { width: 390, dpr: 3, file: 640 },
+  { width: 430, dpr: 3, file: 640 },
+  { width: 320, dpr: 3, file: 640 },
   { width: 390, dpr: 2, file: 640 },
+  { width: 412, dpr: 3.5, file: 960 },
 ]) {
   test.describe(`a ${width}px phone at ${dpr}x`, () => {
     test.use({ viewport: { width, height: 844 }, deviceScaleFactor: dpr, hasTouch: true });
