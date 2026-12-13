@@ -7,8 +7,7 @@ import { focusInPlace } from '../utils/focus'
 
 // headingRef: the page's h1, which takes focus once the button has taken the page to the top and
 // gone, so focus doesn't drop to the page.
-export default function MobileBackToTop({ onScrollToTop, headingRef }: {
-  onScrollToTop?: () => void
+export default function MobileBackToTop({ headingRef }: {
   headingRef: RefObject<HTMLHeadingElement | null>
 }) {
   const [visible, setVisible] = useState(false)
@@ -33,7 +32,6 @@ export default function MobileBackToTop({ onScrollToTop, headingRef }: {
         // Drops the hash only, keeping the query and the history entry's state.
         replaceAddress(window.location.pathname + window.location.search)
         noteJump()
-        onScrollToTop?.()
         if (headingRef.current) focusInPlace(headingRef.current, { preventScroll: true })
       }}
       className="lg:hidden fixed bottom-6 left-4 z-40 flex items-center gap-2 px-4 py-2.5 bg-secondary border border-gray-700 hover:border-cyan-500/50 rounded-full shadow-lg shadow-black/40 text-sm font-medium text-gray-200 hover:text-white transition-all duration-200 cursor-pointer"
