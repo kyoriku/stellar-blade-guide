@@ -215,7 +215,8 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
       {isOpen && (
         <div
           ref={backdropRef}
-          className="lg:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm"
+          className="lg:hidden fixed inset-0 z-50 bg-black/60"
+          // No backdrop blur: on iOS a full-screen backdrop-filter holds a 3x copy of the page.
           // Holds the page still without pinning the body. touch-action only
           // suppresses browser-handled gestures, so the tap-to-close below
           // still fires.
