@@ -6,7 +6,7 @@ import { useSearch } from '../hooks/useSearch'
 import { useSearchCombobox } from '../hooks/useSearchCombobox'
 import { DESKTOP_LAYOUT } from '../constants/layout'
 import { focusLeftNowhere } from '../utils/focus'
-import { historyButton, holdFocusForHistoryButton, pressedByPointer } from '../utils/pointerPress'
+import { pressedByPointer } from '../utils/pointerPress'
 import { SearchResults } from './SearchResults'
 
 interface SearchTriggerProps {
@@ -221,12 +221,10 @@ export function SearchTrigger({ onExpand, avoidRef }: SearchTriggerProps) {
     return () => document.removeEventListener('focusin', onFocusIn, true)
   }, [isExpanded, close])
 
-  // A press outside closes it, and focus goes where the press puts it. The mouse's Back or Forward
-  // button leaves it to the popstate that follows, with focus held where it is.
+  // A press outside closes it, and focus goes where the press puts it.
   useEffect(() => {
     if (!isExpanded) return
     const handler = (e: MouseEvent) => {
-      if (historyButton(e)) return holdFocusForHistoryButton(e)
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) close(false)
     }
     document.addEventListener('mousedown', handler)

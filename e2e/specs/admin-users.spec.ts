@@ -9,7 +9,6 @@ import { holdCloseEvent } from '../helpers/dialog';
 import { answerHoldingRenders, answerOnBack, dialogFramesWith, holdNext, isHeld, settleInBack } from '../helpers/settle';
 import { expectBusyNow, expectBusyPattern, idleBox } from '../helpers/busy';
 import { EDGE } from '../helpers/edge';
-import { pressHistoryButton } from '../helpers/history';
 import { ACTIVATIONS, ringOn } from '../helpers/activation';
 import { landsAt, leaveAt, recordHistoryCalls, settle as pastTheQuiet, tabStartsHere } from '../helpers/scroll';
 import { ADMIN_COPY } from '../../client/src/constants/adminCopy';
@@ -1540,26 +1539,6 @@ test.describe('a row menu and history', () => {
     await openByKeys(page, target);
     await page.goForward();
     await expect.poll(() => page.evaluate(() => location.hash)).toBe('#typed');
-    await expectClosedOn(page, target);
-  });
-
-  test("the mouse's Back button closes it too, and Forward with nowhere to go leaves it open with focus in it", async ({ page }) => {
-    const target = await register(page, 'menumouse');
-    await registerAdmin(page);
-    await gotoAdmin(page);
-    await page.evaluate(() => { location.hash = 'typed'; });
-    await page.mouse.move(5, 700);
-
-    // Opened by a click, on its first item.
-    await actionsButton(page, target).click();
-    await expect(menuItem(page, target, ADMIN_COPY.makeModerator)).toBeFocused();
-    await pressHistoryButton(page, 'forward', 200, 700);
-    await page.waitForTimeout(300);
-    await expect(actionsMenu(page, target), 'nowhere to go forward').toBeVisible();
-    await expect(menuItem(page, target, ADMIN_COPY.makeModerator)).toBeFocused();
-
-    await pressHistoryButton(page, 'back', 200, 700);
-    await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
     await expectClosedOn(page, target);
   });
 

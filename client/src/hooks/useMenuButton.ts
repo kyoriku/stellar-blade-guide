@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef } fr
 import type { FocusEvent, KeyboardEvent, MouseEvent } from 'react'
 import { setTo } from '../utils/setTo'
 import { giveUpFocus, showsBelowNavbar } from '../utils/focus'
-import { historyButton, holdFocusForHistoryButton, pressedByPointer } from '../utils/pointerPress'
+import { pressedByPointer } from '../utils/pointerPress'
 
 // The WAI-ARIA menu button pattern, for any menu: the admin page's row menus and the
 // navbar's account menu (whose items are mostly links). The consumer renders the
@@ -114,21 +114,16 @@ export function useMenuButton({ disabled = false }: MenuButtonOptions = {}) {
   }, [open])
 
   // A press anywhere outside closes the menu without taking focus anywhere: it goes
-  // where the press puts it. Capture, so nothing on the page can stop it first. The mouse's
-  // Back or Forward button leaves it to the popstate that follows, with focus held where it is.
+  // where the press puts it. Capture, so nothing on the page can stop it first.
   useEffect(() => {
     if (!open) return
     const onPointerDown = (e: PointerEvent) => {
       const node = e.target instanceof Node ? e.target : null
-      if (historyButton(e) || (node && [rootRef, triggerRef, menuRef].some(ref => ref.current?.contains(node)))) return
+      if (node && [rootRef, triggerRef, menuRef].some(ref => ref.current?.contains(node))) return
       setOpen(false)
     }
     document.addEventListener('pointerdown', onPointerDown, true)
-    document.addEventListener('mousedown', holdFocusForHistoryButton, true)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true)
-      document.removeEventListener('mousedown', holdFocusForHistoryButton, true)
-    }
+    return () => document.removeEventListener('pointerdown', onPointerDown, true)
   }, [open])
 
   // Back, Forward and a typed fragment close it, in the same task, after the page they land on
