@@ -22,7 +22,6 @@ import { useMenuButton } from '../hooks/useMenuButton'
 import { browserEntryKey } from '../utils/historyEntry'
 import { focusLeftNowhere } from '../utils/focus'
 import { inertOutside } from '../utils/inertOutside'
-import { pressedByPointer } from '../utils/pointerPress'
 
 // The account menu's items: the current page's in cyan, the others lit on hover and
 // on keyboard focus alike, as in the admin page's row menus (the arrows move focus
@@ -120,13 +119,10 @@ function Navbar() {
   const backdropRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   // A close that takes the reader nowhere gives focus back to the menu button, from the drawer or
-  // from nothing, with the ring as `focusVisible` asks, or as the browser chooses. Focus moved
-  // elsewhere meanwhile stays put.
-  const closeDrawer = useCallback((giveFocusBack: boolean, focusVisible?: boolean) => {
+  // from nothing. Focus moved elsewhere meanwhile stays put.
+  const closeDrawer = useCallback((giveFocusBack: boolean) => {
     setIsOpen(false);
-    if (giveFocusBack && focusLeftNowhere(drawerRef.current)) {
-      menuButtonRef.current?.focus(focusVisible === undefined ? undefined : { focusVisible });
-    }
+    if (giveFocusBack && focusLeftNowhere(drawerRef.current)) menuButtonRef.current?.focus();
   }, []);
   // A link in the drawer closes it. One to the address already open, which Link replaces, moves
   // nothing, so focus goes back to the menu button.
@@ -667,7 +663,7 @@ function Navbar() {
           // Dims the page while the drawer slides in, and takes a press there as the drawer's other
           // ways out do. Once slid in, the drawer (z-50, the same top, full width) covers it. It
           // starts at the nav's own height, inline so it beats inset-0.
-          onClick={e => closeDrawer(true, pressedByPointer(e) ? undefined : true)}
+          onClick={() => closeDrawer(true)}
           style={{
             top: 'var(--nav-height)',
             animation: 'fadeIn 0.2s ease-out'
@@ -779,7 +775,7 @@ function Navbar() {
                     error={mobileSearchErrorObj}
                     // The page you're on, where nothing moves, gives focus back to the menu button,
                     // with the ring after Enter or a screen reader's activation.
-                    onResultClick={(stay, byPointer) => (stay ? closeDrawer(true, byPointer ? undefined : true) : setIsOpen(false))}
+                    onResultClick={stay => (stay ? closeDrawer(true) : setIsOpen(false))}
                     activeIndex={drawerSearch.activeIndex}
                     warmBy={drawerSearch.warmBy}
                     listboxId={drawerSearch.listboxId}

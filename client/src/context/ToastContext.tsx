@@ -3,7 +3,6 @@ import type { MouseEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { focusLeftNowhere, giveUpFocus, showsBelowNavbar } from '../utils/focus'
-import { pressedByPointer } from '../utils/pointerPress'
 
 // Lightweight, app-wide toast for feedback that has no inline home: background and
 // optimistic failures (progress toggle and load, a guest checkmark the browser won't
@@ -21,8 +20,7 @@ import { pressedByPointer } from '../utils/pointerPress'
 
 interface ToastAction {
   label: string
-  // byPointer: a mouse, pen or finger pressed it, not a key or a screen reader.
-  onClick: (byPointer: boolean) => void
+  onClick: () => void
 }
 
 interface Toast {
@@ -93,15 +91,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   // Dismiss takes its toast away with focus on it, or with focus on nothing after Safari's press,
   // so focus goes on: to the next toast's Dismiss or the one before, else back to where it came
   // from if that still shows below the navbar, else nowhere, with the next Tab starting where the
-  // reader is. The ring shows after a key or a screen reader's press.
+  // reader is.
   const dismissByButton = useCallback((id: number, e: MouseEvent<HTMLButtonElement>) => {
     const button = e.currentTarget
     const toast = button.parentElement!
     const moveFocus = focusLeftNowhere(toast)
-    const focusVisible = !pressedByPointer(e)
     const takes = (el: HTMLElement | null | undefined) => {
       if (!el?.isConnected) return false
-      el.focus({ preventScroll: true, focusVisible })
+      el.focus({ preventScroll: true })
       return document.activeElement === el
     }
     if (moveFocus) {
@@ -164,7 +161,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                       {' '}
                       <button
                         type="button"
-                        onClick={e => { t.action!.onClick(pressedByPointer(e)); dismiss(t.id) }}
+                        onClick={() => { t.action!.onClick(); dismiss(t.id) }}
                         className="text-cyan-400 underline decoration-cyan-400/50 underline-offset-2 hover:decoration-cyan-400 cursor-pointer"
                       >
                         {t.action.label}

@@ -98,12 +98,8 @@ export default function BulkProgressSection({ stats }: { stats?: UserStatsRespon
   // navigation, not the mount, so a click while this page is already open still
   // lands, and spent at once, so Back, Forward or a reload doesn't arrive again.
   const arrival = (location.state as { manageProgress?: unknown } | null)?.manageProgress
-  // The tip's action pressed by a key or a screen reader: the toggle takes focus with the ring.
-  const arrivalRing = (location.state as { ring?: unknown } | null)?.ring === true
-  const ringOnArrival = useRef(false)
   useLayoutEffect(() => {
     if (typeof arrival !== 'string') return
-    ringOnArrival.current = arrivalRing
     setOpen(true)
     // A count in flight keeps its pick: that request is already frozen.
     if (counting === null) {
@@ -113,14 +109,14 @@ export default function BulkProgressSection({ stats }: { stats?: UserStatsRespon
     setArrivals(n => n + 1)
     // Refused, the arrival stays in the entry, and only a reload would arrive again.
     replaceRoute(navigate, `${location.pathname}${location.search}${location.hash}`, { state: null }, 'stay')
-  }, [arrival, arrivalRing, counting, navigate, location.pathname, location.search, location.hash])
+  }, [arrival, counting, navigate, location.pathname, location.search, location.hash])
 
   // After the opened card has rendered, so the scroll allows for its full height.
   // Focus follows, since the reader asked to come here.
   useLayoutEffect(() => {
     if (arrivals === 0 || !sectionRef.current) return
     scrollToElement(sectionRef.current)
-    toggleRef.current?.focus(ringOnArrival.current ? { preventScroll: true, focusVisible: true } : { preventScroll: true })
+    toggleRef.current?.focus({ preventScroll: true })
   }, [arrivals])
 
   // Disabling the pill under focus (stats arriving after a pick) drops focus to

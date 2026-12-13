@@ -419,12 +419,12 @@ export default function AdminPage() {
   // dialog's close gave it, and the next Tab starts where the reader is. Partly behind the
   // bar, it comes out from under it first. ring: Cancel, ✕ or the confirm was pressed by a key
   // or a screen reader, which browsers count as a mouse's press.
-  const onDialogClosed = useCallback((ring: boolean) => {
+  const onDialogClosed = useCallback(() => {
     const last = lastDialogRef.current
     if (!last) return
     const trigger = triggerFor(last.user.id)
     if (deletedId.current === last.user.id || !trigger) focusHeadingIfLost(last.user.id)
-    else if (showsBelowNavbar(trigger)) focusBelowNavbar(trigger, ring ? { focusVisible: true } : undefined)
+    else if (showsBelowNavbar(trigger)) focusBelowNavbar(trigger)
     else if (focusLeftNowhere(trigger)) giveUpFocus(trigger)
   }, [focusHeadingIfLost])
 
