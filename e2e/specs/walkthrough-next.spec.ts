@@ -80,8 +80,13 @@ test.describe('Previous and Next', () => {
     await page.goto(FIRST);
     await sectionsShow(page);
     const held = await holdRoute(page, SECOND_API);
-    await footerLink(page, 'Next').click();
+    const next = footerLink(page, 'Next');
+    const link = (await next.elementHandle())!;
+    await next.click();
     await held.seen;
+    // The skeleton, which has no h1 after a link, has taken the page and the link the click focused.
+    await expect(heading(page)).toHaveCount(0);
+    expect(await link.evaluate(a => a.isConnected), 'the link the click focused is gone').toBe(false);
     held.release();
     await expect(heading(page)).toHaveText('Scavenger Adam');
     await sectionsShow(page);

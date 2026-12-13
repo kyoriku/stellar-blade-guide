@@ -23,7 +23,7 @@ import { walkthroughTypeName } from '../utils/walkthroughTypeName'
 import { sectionAnchor, slugifySection } from '../utils/slugify'
 import { walkthroughPriorityIndex } from '../utils/pageAnchors'
 import { serverWalkthroughTitle } from '../utils/serverHead'
-import { focusInPlace, focusLeftNowhere, giveUpFocus, pressedByKey } from '../utils/focus'
+import { focusInPlace, focusLeftNowhere, giveUpFocus, pressedByKey, startTabHere } from '../utils/focus'
 import { WALKTHROUGH_IMAGES } from '../constants/categoryImages'
 import { walkthroughPageSeo } from '../constants/walkthroughSeo'
 import { SECTION_LABELS } from '../constants/sections'
@@ -78,11 +78,11 @@ function WalkthroughDetailPage() {
 
   // Previous or Next followed by a key gives the page it opens focus on its h1, once ready. A tap or a
   // click moves none (on iOS a tap focuses nothing); a link a click focused, which now leads further
-  // on, gives it up.
-  const footerTarget = useRef<{ to: string; byKey: boolean } | null>(null);
+  // on, gives it up, and one the skeleton took leaves the next Tab to start where the reader is.
+  const footerTarget = useRef<{ to: string; byKey: boolean; focused: boolean } | null>(null);
   const followFooter = (e: MouseEvent, to: string) => {
     if (e.button !== 0 || e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || e.defaultPrevented) return;
-    footerTarget.current = { to, byKey: pressedByKey(e) };
+    footerTarget.current = { to, byKey: pressedByKey(e), focused: document.activeElement === e.currentTarget };
   };
   useLayoutEffect(() => {
     const target = footerTarget.current;
@@ -97,6 +97,7 @@ function WalkthroughDetailPage() {
     const inFooter = active instanceof HTMLElement && !!footerRef.current?.contains(active);
     if (!target.byKey) {
       if (inFooter) giveUpFocus(active);
+      else if (target.focused && focusLeftNowhere()) startTabHere();
     } else if (focusLeftNowhere() || inFooter) {
       // Unless the reader moved focus on meanwhile.
       if (headingRef.current) focusInPlace(headingRef.current, { preventScroll: true });
