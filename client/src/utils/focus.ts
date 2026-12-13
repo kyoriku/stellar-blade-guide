@@ -1,5 +1,12 @@
 import { navbar, navbarBottom } from './navbar'
 
+// Whether a click came from a key: Enter or Space gives it no count, while a tap, a mouse click and a
+// screen reader's activation count one or more. On iOS a tap never focuses a control, so the phone's
+// floating controls and drawers move focus only after a key.
+export function pressedByKey(e: { detail: number }): boolean {
+  return e.detail === 0
+}
+
 // True when focus is on nothing, on the page itself, or in `leaving`, something about to
 // go (a control, or a whole row with its controls): moving it then costs no one their
 // place. Someone who moved on while a request was out keeps it.

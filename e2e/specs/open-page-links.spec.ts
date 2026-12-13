@@ -5,7 +5,8 @@ import { ringOn } from '../helpers/activation';
 import { cardsShow } from '../helpers/scroll';
 
 // A link to the address already open replaces its entry (React Router's Link), so it adds no Back
-// step. Focus then goes where the link leaves it: a phone menu link to the menu button, an account
+// step. Focus then goes where the link leaves it: a phone menu link followed by a key to the menu
+// button (by a tap or a click it moves none, and a link the click focused gives it up), an account
 // menu item to the Account menu button, a link with an anchor to what it lands on, the bell's link
 // to the comment, and the rest keep it. From a card's own address, a link to the bare page (in
 // text, a nav menu's item, a search result or a phone menu link) is a step to the top, where the
@@ -16,6 +17,7 @@ let fx: Fixtures;
 const historyLength = (page: Page) => page.evaluate(() => history.length);
 const menuButton = (page: Page) => page.getByRole('button', { name: 'Toggle menu', exact: true });
 const drawer = (page: Page) => page.locator('#mobile-menu');
+const focusOnNothing = (page: Page) => page.evaluate(() => document.activeElement === document.body);
 
 // Follows `press` on the page at `path` and checks it added no Back step and left the address as it was.
 async function noBackStep(page: Page, path: string, press: () => Promise<void>) {
@@ -156,7 +158,7 @@ test.describe('on a phone', () => {
   });
 
   for (const by of ['tap', 'key'] as const) {
-    test(`a menu link, by ${by}, closes the menu and gives focus to its button`, async ({ page }) => {
+    test(`a menu link, by ${by}, closes the menu and ${by === 'key' ? 'gives focus to its button' : 'moves no focus'}`, async ({ page }) => {
       await page.goto('/levels/eidos-7');
       await cardsShow(page);
       await openDrawer(page);
@@ -170,8 +172,12 @@ test.describe('on a phone', () => {
         }
       });
       await expect(menuButton(page)).toHaveAttribute('aria-expanded', 'false');
-      await expect(menuButton(page)).toBeFocused();
-      expect(await ringOn(menuButton(page)), 'the ring after a key only').toBe(by === 'key');
+      if (by === 'key') {
+        await expect(menuButton(page)).toBeFocused();
+        expect(await ringOn(menuButton(page)), 'the ring after a key').toBe(true);
+      } else {
+        expect(await focusOnNothing(page), 'focus on nothing').toBe(true);
+      }
     });
   }
 
@@ -188,12 +194,13 @@ test.describe('on a phone', () => {
     { what: "a section's View all", path: '/levels', open: 'Levels', link: 'View all Levels' },
     { what: 'Sign in', path: '/login', open: null, link: 'Sign in' },
   ]) {
-    test(`${what} closes the menu and gives focus to its button`, async ({ page }) => {
+    test(`${what} by tap closes the menu and moves no focus`, async ({ page }) => {
       await page.goto(path);
       await openDrawer(page);
       if (open) await openSection(page, open);
       await noBackStep(page, path, () => drawer(page).getByRole('link', { name: link, exact: true }).tap());
-      await expect(menuButton(page)).toBeFocused();
+      await expect(menuButton(page)).toHaveAttribute('aria-expanded', 'false');
+      expect(await focusOnNothing(page), 'focus on nothing').toBe(true);
     });
   }
 });
@@ -232,13 +239,14 @@ test.describe('signed in', () => {
     await expect(account).toBeFocused();
   });
 
-  test("the phone menu's Settings closes the menu and gives focus to its button", async ({ page }) => {
+  test("the phone menu's Settings by a click closes the menu and moves no focus", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/settings');
     await menuButton(page).click();
     await expect(drawer(page)).not.toHaveAttribute('inert');
     await noBackStep(page, '/settings', () => drawer(page).getByRole('link', { name: 'Settings', exact: true }).click());
-    await expect(menuButton(page)).toBeFocused();
+    await expect(menuButton(page)).toHaveAttribute('aria-expanded', 'false');
+    expect(await focusOnNothing(page), 'focus on nothing').toBe(true);
   });
 
   test("the bell's link to the comment already open lands on it again, the comment taking focus", async ({ page }) => {

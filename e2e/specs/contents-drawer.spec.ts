@@ -1,8 +1,8 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { ringOn } from '../helpers/activation';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { focusLastIn, inertInRoot, tabStops, underInert } from '../helpers/inert';
 import { pressAsSafari, tapAsSafari } from '../helpers/safari';
+import { tabStartsHere } from '../helpers/scroll';
 
 // The phone Contents drawer (FloatingTOC) slides out of view when it closes. Inert keeps
 // its links out of the tab order then, its close button has a name, and closing it from
@@ -10,9 +10,12 @@ import { pressAsSafari, tapAsSafari } from '../helpers/safari';
 // lightbox, it closes at once on any navigation (Back and Forward keep the page mounted when
 // the other entry's data is cached), unless it was opened for the page still rendering. While it
 // is open everything else is inert, as behind a modal dialog: its backdrop covers the navbar too.
-// Opening it puts focus on the entry for the section on screen, scrolled into the list's view, with
-// the ring after a key. Every way out gives focus back to the Contents button, from the drawer or
-// from nothing, with the ring as the browser shows it.
+// Opening it shows the entry for the section on screen, scrolled into the list's view, and opened by
+// a key puts focus on it, with the ring. A key's way out gives focus back to the Contents button,
+// from the drawer or from nothing, with the ring as the browser shows it. A tap or a click moves no
+// focus, opening or closing (on iOS a tap focuses nothing, and focus left on the fixed Contents button
+// made a pinch zoom likelier to kill the tab on a long page): a control in the drawer a click focused
+// gives it up, and the next Tab starts where the reader is.
 
 const LEVEL = '/levels/eidos-7';
 const SECTION = 'parking-tower';
@@ -42,12 +45,17 @@ const openByKeyboard = async (page: Page) => {
   await expect(drawer(page)).not.toHaveAttribute('inert');
 };
 
-// Opens the drawer with a click, which puts focus on an entry with no ring, and waits out the slide.
-const openByClick = async (page: Page) => {
-  await contents(page).click();
+// Opens the drawer with a press, by default a click, which moves no focus, and waits out the slide.
+const openByClick = async (page: Page, press: (x: Locator) => Promise<void> = x => x.click()) => {
+  await press(contents(page));
   await expect(drawer(page)).not.toHaveAttribute('inert');
   await drawer(page).evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
 };
+
+// Focus is on nothing: the page itself.
+const focusOnNothing = (page: Page) => page.evaluate(() => !document.activeElement || document.activeElement === document.body);
+// Whether focus is anywhere in the drawer.
+const focusInDrawer = (page: Page) => page.evaluate(selector => document.querySelector(selector)!.contains(document.activeElement), DRAWER);
 
 // Xion scrolled near its end, where a section far down the drawer's list is lit.
 const xionNearItsEnd = async (page: Page) => {
@@ -57,11 +65,11 @@ const xionNearItsEnd = async (page: Page) => {
   await expect(drawer(page).locator('[aria-current="location"]')).toHaveCount(1);
 };
 
-// The focused entry: whether it is lit, where it sits against the list's inside (a whole entry has
-// top >= 0 and bottom <= 0), how far the list has scrolled, whether it shows the ring, and the
-// page's offset.
-const focusedEntry = (page: Page) => page.evaluate(() => {
-  const entry = document.activeElement as HTMLElement;
+// The focused entry, or with lit the lit one: whether it is lit, where it sits against the list's
+// inside (a whole entry has top >= 0 and bottom <= 0), how far the list has scrolled, whether it shows
+// the ring, and the page's offset.
+const focusedEntry = (page: Page, lit = false) => page.evaluate(({ lit, selector }) => {
+  const entry = lit ? document.querySelector<HTMLElement>(`${selector} a[aria-current="location"]`)! : document.activeElement as HTMLElement;
   const list = entry.closest<HTMLElement>('.overflow-y-auto')!;
   const top = list.getBoundingClientRect().top + list.clientTop;
   const r = entry.getBoundingClientRect();
@@ -73,7 +81,7 @@ const focusedEntry = (page: Page) => page.evaluate(() => {
     ring: entry.matches(':focus-visible'),
     y: scrollY,
   };
-});
+}, { lit, selector: DRAWER });
 
 // A level page has rendered in full: its heading, then its cards. The address changes before
 // the page does, so a wait on the address alone would find the last page.
@@ -301,55 +309,89 @@ test.describe('the phone Contents drawer', () => {
     for (const [how, press] of [
       ['a click', (x: Locator) => x.click()],
       ['a tap', (x: Locator) => x.tap()],
+      ["Safari's tap", tapAsSafari],
     ] as const) {
-      test(`by ${how}, it puts focus on that entry with no ring, scrolled into view`, async ({ page }) => {
+      test(`by ${how}, it shows that entry, scrolled into view, and moves no focus`, async ({ page }) => {
         await xionNearItsEnd(page);
         const y = await page.evaluate(() => scrollY);
         await press(contents(page));
         await expect(drawer(page)).not.toHaveAttribute('inert');
-        const entry = await focusedEntry(page);
-        expect(entry, 'the lit entry, with no ring, the page unmoved').toMatchObject({ lit: 'location', ring: false, y });
+        const entry = await focusedEntry(page, true);
+        expect(entry, 'the lit entry, the page unmoved').toMatchObject({ lit: 'location', y });
         expect(entry.scrolled, 'the list scrolled to it').toBeGreaterThan(0);
         expect(entry.top, 'whole in view').toBeGreaterThanOrEqual(0);
         expect(Math.abs(entry.bottom), 'the list scrolled the least it could').toBeLessThanOrEqual(1);
+        expect(await focusInDrawer(page), 'no focus in the drawer').toBe(false);
+        if (press === tapAsSafari) expect(await focusOnNothing(page), 'focus on nothing, as on iOS').toBe(true);
       });
     }
   });
 
-  test('a press on the backdrop gives focus back to the Contents button', async ({ page }) => {
-    await openByClick(page);
+  test('a press on the backdrop moves no focus, even after a keyboard open', async ({ page }) => {
+    await openByKeyboard(page);
+    await expect(drawer(page).locator('a[href]').first(), 'the keyboard put focus in it').toBeFocused();
+    const focuses = await countFocus(page);
     // Above the drawer, where the press lands on the backdrop and moves focus to nothing.
     await backdrop(page).click({ position: { x: 195, y: 100 } });
     await expect(drawer(page)).toHaveAttribute('inert');
-    await expect(contents(page)).toBeFocused();
+    expect(await focusOnNothing(page), 'focus on nothing').toBe(true);
+    expect(await focuses(), 'the Contents button took no focus').toBe(0);
   });
 
   test.describe("Safari's press, which focuses nothing", () => {
     test.use({ hasTouch: true });
 
     for (const [how, press] of [['click', pressAsSafari], ['tap', tapAsSafari]] as const) {
-      test(`a ${how} on the close button gives focus back to the Contents button`, async ({ page }) => {
-        await openByClick(page);
+      test(`a ${how} on the close button moves no focus`, async ({ page }) => {
+        await openByClick(page, press);
+        const focuses = await countFocus(page);
         await press(closeButton(page));
         await expect(drawer(page)).toHaveAttribute('inert');
-        await expect(contents(page)).toBeFocused();
+        expect(await focusOnNothing(page), 'focus on nothing').toBe(true);
+        expect(await focuses(), 'the Contents button took no focus').toBe(0);
       });
 
-      test(`a ${how} on an entry jumps to it and gives focus back to the Contents button`, async ({ page }) => {
-        await openByClick(page);
+      test(`a ${how} on an entry jumps to it and moves no focus`, async ({ page }) => {
+        await openByClick(page, press);
+        const focuses = await countFocus(page);
         await press(drawerEntry(page));
-        await expect(contents(page)).toBeFocused();
+        await expect(drawer(page)).toHaveAttribute('inert');
         await expect.poll(() => page.evaluate((id) =>
           Math.round(document.getElementById(id)!.getBoundingClientRect().top), SECTION)).toBe(81);
+        expect(await focusOnNothing(page), 'focus on nothing').toBe(true);
+        expect(await focuses(), 'the Contents button took no focus').toBe(0);
       });
     }
   });
 
-  test('a real click on the close button gives focus back with no ring', async ({ page }) => {
+  test.describe("Chromium's press, which focuses the link pressed", () => {
+    test.use({ hasTouch: true });
+
+    for (const [how, press] of [
+      ['click', (x: Locator) => x.click()],
+      ['tap', (x: Locator) => x.tap()],
+    ] as const) {
+      test(`a real ${how} on an entry jumps to it, gives up the focus the ${how} gave it, and Tab starts there`, async ({ page }) => {
+        await openByClick(page, press);
+        const focuses = await countFocus(page);
+        await press(drawerEntry(page));
+        await expect(drawer(page)).toHaveAttribute('inert');
+        await expect.poll(() => page.evaluate((id) =>
+          Math.round(document.getElementById(id)!.getBoundingClientRect().top), SECTION)).toBe(81);
+        expect(await focusOnNothing(page), 'focus on nothing').toBe(true);
+        expect(await focuses(), 'the Contents button took no focus').toBe(0);
+        await tabStartsHere(page);
+      });
+    }
+  });
+
+  test('a real click on the close button after a keyboard open gives up the focus in the drawer', async ({ page }) => {
     await openByKeyboard(page);
+    const focuses = await countFocus(page);
     await closeButton(page).click();
-    await expect(contents(page)).toBeFocused();
-    expect(await ringOn(contents(page)), 'no ring').toBe(false);
+    await expect(drawer(page)).toHaveAttribute('inert');
+    expect(await focusOnNothing(page), 'focus on nothing').toBe(true);
+    expect(await focuses(), 'the Contents button took no focus').toBe(0);
   });
 
   test('Back and Forward between two levels put it away at once', async ({ page }) => {

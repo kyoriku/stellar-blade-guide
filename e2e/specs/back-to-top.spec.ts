@@ -1,11 +1,13 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
+import { tapAsSafari } from '../helpers/safari';
 import { cardsShow, sectionsShow } from '../helpers/scroll';
 
 // The desktop Back to top (BackToTop) only fades out near the top of the page. Inert keeps
-// it out of the tab order while it's hidden; it takes focus once it shows. Pressed, either
-// Back to top (the phone's, MobileBackToTop, goes once the page is at the top) gives focus to
-// the page's heading, so focus doesn't drop to the page.
+// it out of the tab order while it's hidden; it takes focus once it shows. Pressed, the desktop
+// one, or the phone's (MobileBackToTop, gone once the page is at the top) by a key, gives focus to
+// the page's heading, so focus doesn't drop to the page. A tap on the phone's moves no focus: on
+// iOS a tap focuses nothing, and a focus moved by one made a pinch zoom likelier to kill the tab.
 
 const LEVEL = '/levels/eidos-7';
 
@@ -44,9 +46,11 @@ const PAGES = [
   { what: 'a walkthrough', url: '/walkthroughs/main-story/eye-of-the-hurricane', shows: sectionsShow },
 ];
 
-for (const { name, width, button } of [
-  { name: 'the desktop Back to top', width: 1280, button: 'aside button[aria-label="Back to top"]' },
-  { name: "the phone's Back to top", width: 390, button: 'button.fixed[aria-label="Back to top"]' },
+const PHONE_BUTTON = 'button.fixed[aria-label="Back to top"]';
+
+for (const { name, width, button, press } of [
+  { name: 'the desktop Back to top', width: 1280, button: 'aside button[aria-label="Back to top"]', press: (x: Locator) => x.click() },
+  { name: "the phone's Back to top, by a key,", width: 390, button: PHONE_BUTTON, press: async (x: Locator) => { await x.focus(); await x.press('Enter'); } },
 ]) {
   test.describe(`${name} gives focus to the heading`, () => {
     test.use({ viewport: { width, height: 844 }, hasTouch: width < 1024 });
@@ -63,7 +67,7 @@ for (const { name, width, button } of [
         const backToTop = page.locator(button);
         await expect(backToTop).toBeVisible();
         await expect(backToTop).toHaveCSS('opacity', '1');
-        await backToTop.click();
+        await press(backToTop);
         await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
         const heading = page.getByRole('heading', { level: 1 });
         await expect(heading).toBeFocused();
@@ -76,3 +80,38 @@ for (const { name, width, button } of [
     }
   });
 }
+
+test.describe("the phone's Back to top, by a tap, moves no focus", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test.beforeEach(async ({ context }) => {
+    await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: nextTestIp() });
+  });
+
+  // Chromium's tap focuses the button, which goes at the top; Safari's focuses nothing.
+  for (const [how, press] of [
+    ['a tap', (x: Locator) => x.tap()],
+    ["Safari's tap", tapAsSafari],
+  ] as const) {
+    for (const { what, url, shows } of PAGES) {
+      test(`${how} on ${what}`, async ({ page }) => {
+        await page.goto(url);
+        await shows(page);
+        await page.evaluate(() => window.scrollTo(0, 1500));
+        const backToTop = page.locator(PHONE_BUTTON);
+        await expect(backToTop).toHaveCSS('opacity', '1');
+        const heading = page.getByRole('heading', { level: 1 });
+        await heading.evaluate(el => {
+          const w = window as unknown as { headingFocus: number };
+          w.headingFocus = 0;
+          el.addEventListener('focus', () => { w.headingFocus += 1; });
+        });
+        await press(backToTop);
+        await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+        await expect(backToTop, 'gone at the top').toHaveCount(0);
+        expect(await page.evaluate(() => document.activeElement === document.body), 'focus on nothing').toBe(true);
+        expect(await page.evaluate(() => (window as unknown as { headingFocus: number }).headingFocus), 'the heading took no focus').toBe(0);
+      });
+    }
+  }
+});

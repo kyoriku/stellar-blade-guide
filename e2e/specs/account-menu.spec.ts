@@ -722,11 +722,14 @@ test('in the drawer, Sign out shows the busy pattern, the drawer stays open unti
   await expectNoSecondSignOut(page, hold);
 });
 
-for (const [how, press] of [
-  ['a click', async (signOut: Locator) => { await signOut.click(); }],
-  ['the keyboard', async (signOut: Locator) => { await signOut.focus(); await signOut.press('Enter'); }],
+// Pressed by a key, the drawer's Sign out gives focus back to the menu button once it lands. By a
+// click or a tap it moves none, as the drawer's other ways out don't, and a Sign out the click
+// focused gives it up.
+for (const [how, press, byKey] of [
+  ['a click', async (signOut: Locator) => { await signOut.click(); }, false],
+  ['the keyboard', async (signOut: Locator) => { await signOut.focus(); await signOut.press('Enter'); }, true],
 ] as const) {
-  test(`in the drawer, Sign out by ${how} gives focus back to the menu button once it lands`, async ({ page }) => {
+  test(`in the drawer, Sign out by ${how} ${byKey ? 'gives focus back to the menu button' : 'moves no focus'} once it lands`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/');
     const toggle = page.getByRole('button', { name: 'Toggle menu' });
@@ -738,13 +741,21 @@ for (const [how, press] of [
     await press(signOut);
     await hold.seen;
     await expect(signOut, 'still in the drawer while it is out').toBeFocused();
+    const focuses = await countMenuButtonFocus(page);
     hold.release();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await expect(toggle).toBeFocused();
+    if (byKey) {
+      await expect(toggle).toBeFocused();
+    } else {
+      await expect(drawer.getByRole('link', { name: 'Sign in', exact: true })).toBeAttached();
+      await settle(page);
+      expect(await focusOnPage(page), 'focus on nothing').toBe(true);
+      expect(await focuses(), 'the menu button took no focus').toBe(0);
+    }
   });
 }
 
-test('in the drawer, Sign out pressed as Safari does gives focus back to the menu button once it lands', async ({ page }) => {
+test('in the drawer, Sign out pressed as Safari does moves no focus once it lands', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   const toggle = page.getByRole('button', { name: 'Toggle menu' });
@@ -756,9 +767,13 @@ test('in the drawer, Sign out pressed as Safari does gives focus back to the men
   await pressAsSafari(signOut);
   await hold.seen;
   expect(await focusOnPage(page), 'focus on nothing while it is out').toBe(true);
+  const focuses = await countMenuButtonFocus(page);
   hold.release();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(toggle).toBeFocused();
+  await expect(drawer.getByRole('link', { name: 'Sign in', exact: true })).toBeAttached();
+  await settle(page);
+  expect(await focusOnPage(page), 'focus still on nothing').toBe(true);
+  expect(await focuses(), 'the menu button took no focus').toBe(0);
 });
 
 test('in the drawer, a Sign out that lands after a drawer link has closed the drawer leaves focus on the page', async ({ page }) => {

@@ -5,10 +5,13 @@ import { focusLastIn, inertInRoot, tabStops, underInert } from '../helpers/inert
 import { buildSlugMap } from '../../client/src/utils/slugify';
 
 // The phone menu, the drawer under the menu button. When it closes without taking the reader
-// anywhere (the menu button, Escape, Back, Forward or a move the site makes with focus in it,
-// picking the page you're on), focus goes back to the menu button, unless it has moved on
-// meanwhile. A link or a pick that lands somewhere leaves focus to the page, and Clear search
-// keeps focus in the box. Back closes it even when it cancels a page still rendering, and the
+// anywhere by a key (Enter on the menu button, Escape, Enter on the page you're on), or by Back,
+// Forward or a move the site makes with focus in it, focus goes back to the menu button, unless it
+// has moved on meanwhile. Closed so by a tap or a click (the menu button, the backdrop, picking the
+// page you're on), it moves no focus, since on iOS a tap focuses nothing and focus left on a fixed
+// control made a pinch zoom likelier to kill the tab; a control in the drawer a click focused gives
+// it up. A link or a pick that lands somewhere leaves focus to the page, and Clear search keeps
+// focus in the box. Back closes it even when it cancels a page still rendering, and the
 // desktop layout closes it too. A click the browser takes, such as a Ctrl+click on a result,
 // leaves it open with its search. While it is open the page behind it is inert, as behind a modal
 // dialog, so Tab and a screen reader stay in the drawer and the bar above it. Its backdrop takes a
@@ -177,20 +180,23 @@ test.describe('the phone menu', () => {
     await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: nextTestIp() });
   });
 
-  // Focus starts in the box. Chromium's tap focuses the menu button; Safari's focuses nothing.
+  // Focus starts in the box. Chromium's tap focuses the menu button itself; Safari's focuses
+  // nothing, and the close leaves it so.
   for (const [how, press, safari] of [
     ['a tap', async (button: Locator) => { await button.tap(); }, false],
     ['a Safari-style tap', async (button: Locator) => { await tapAsSafari(button); }, true],
   ] as const) {
-    test(`the menu button closes it by ${how}, and focus goes to the menu button`, async ({ page }) => {
+    test(`the menu button closes it by ${how}, and focus stays where the tap left it`, async ({ page }) => {
       await page.goto('/privacy');
       await openDrawer(page);
       await field(page).focus();
       const tapped = await focusAtClick(page);
       await press(menuButton(page));
-      if (safari) await expect.poll(tapped, 'the tap left focus on nothing').toBe('nothing');
+      await expect.poll(tapped, 'where the tap left focus').toBe(safari ? 'nothing' : 'Toggle menu');
       await expectClosed(page);
-      await expect(menuButton(page)).toBeFocused();
+      await settle(page);
+      if (safari) expect(await focusOnPage(page), 'focus still on nothing').toBe(true);
+      else await expect(menuButton(page)).toBeFocused();
     });
   }
 
@@ -409,7 +415,7 @@ test.describe('the phone menu', () => {
     await expect(contents, 'still inert, out of the Tab order off screen').toHaveAttribute('inert', '');
   });
 
-  test('a tap on its backdrop while it slides in closes it and gives focus back to the menu button', async ({ page }) => {
+  test('a tap on its backdrop while it slides in closes it and moves no focus', async ({ page }) => {
     await page.goto(LEVEL);
     await showsLevel(page, 'Eidos 7');
     await holdTheSlide(page);
@@ -417,9 +423,12 @@ test.describe('the phone menu', () => {
     await tapAsSafari(menuButton(page));
     expect(await focusOnPage(page), 'focus on nothing').toBe(true);
     await expect(backdrop(page)).toBeVisible();
+    const focuses = await countMenuButtonFocus(page);
     await backdrop(page).tap({ position: { x: 195, y: 400 } });
     await expectClosed(page);
-    await expect(menuButton(page)).toBeFocused();
+    await settle(page);
+    expect(await focusOnPage(page), 'focus still on nothing').toBe(true);
+    expect(await focuses(), 'the menu button took no focus').toBe(0);
   });
 
   test('Escape while it is closed does nothing', async ({ page }) => {
@@ -455,12 +464,14 @@ test.describe('the phone menu', () => {
     });
   }
 
-  for (const [how, choose, safari] of [
-    ['a tap', async (link: Locator) => { await link.tap(); }, false],
-    ['a Safari-style tap', async (link: Locator) => { await tapAsSafari(link); }, true],
-    ['Enter', async (link: Locator) => { await link.focus(); await link.press('Enter'); }, false],
+  // Chromium's tap focuses the result, which gives it up; Safari's focuses nothing. Enter gives
+  // focus back to the menu button.
+  for (const [how, choose, tapAt] of [
+    ['a tap', async (link: Locator) => { await link.tap(); }, 'E2E page'],
+    ['a Safari-style tap', async (link: Locator) => { await tapAsSafari(link); }, 'nothing'],
+    ['Enter', async (link: Locator) => { await link.focus(); await link.press('Enter'); }, null],
   ] as const) {
-    test(`picking the page you're on by ${how} closes it with focus on the menu button, and adds no entry`, async ({ page }) => {
+    test(`picking the page you're on by ${how} closes it, ${tapAt ? 'moving no focus' : 'with focus on the menu button'}, and adds no entry`, async ({ page }) => {
       await stubSearch(page, [{ kind: 'level', title: 'E2E page', url: LEVEL }]);
       await page.goto(LEVEL);
       await showsLevel(page, 'Eidos 7');
@@ -471,16 +482,22 @@ test.describe('the phone menu', () => {
       const focuses = await countMenuButtonFocus(page);
       const tapped = await focusAtClick(page);
       await choose(result(page, 'E2E page'));
-      if (safari) await expect.poll(tapped, 'the tap left focus on nothing').toBe('nothing');
+      if (tapAt) await expect.poll(tapped, 'where the tap left focus').toBe(tapAt);
       await expectClosed(page);
-      await expect(menuButton(page)).toBeFocused();
-      expect(await focuses(), 'one move').toBe(1);
+      if (tapAt) {
+        await settle(page);
+        expect(await focusOnPage(page), 'focus on nothing').toBe(true);
+        expect(await focuses(), 'the menu button took no focus').toBe(0);
+      } else {
+        await expect(menuButton(page)).toBeFocused();
+        expect(await focuses(), 'one move').toBe(1);
+      }
       await expect.poll(async () => (await entry(page)).key, 'the pick navigated').not.toBe(before.key);
       expect((await entry(page)).length, 'no entry added').toBe(before.length);
     });
   }
 
-  test("picking the page you're on after arriving with a tracking query closes it with focus on the menu button, and adds no entry", async ({ page }) => {
+  test("picking the page you're on after arriving with a tracking query closes it, moving no focus, and adds no entry", async ({ page }) => {
     await stubSearch(page, [{ kind: 'level', title: 'E2E page', url: LEVEL }]);
     // Arrived from another page, on an address with a tracking query.
     await page.goto('/');
@@ -493,8 +510,9 @@ test.describe('the phone menu', () => {
     const focuses = await countMenuButtonFocus(page);
     await result(page, 'E2E page').tap();
     await expectClosed(page);
-    await expect(menuButton(page)).toBeFocused();
-    expect(await focuses(), 'one move').toBe(1);
+    await settle(page);
+    expect(await focusOnPage(page), 'focus on nothing').toBe(true);
+    expect(await focuses(), 'the menu button took no focus').toBe(0);
     await expect.poll(async () => (await entry(page)).key, 'the pick navigated').not.toBe(before.key);
     expect((await entry(page)).length, 'no entry added').toBe(before.length);
   });
