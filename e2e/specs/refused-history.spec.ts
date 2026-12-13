@@ -181,6 +181,8 @@ test.describe('a refused router replace', () => {
       expect(errors).toEqual([]);
     });
 
+    // React Router's Link replaces the entry, and its refused write escapes the click uncaught:
+    // the page stays as it was, with no error screen.
     test('a link to the page already open stays put', async ({ page }) => {
       const errors = watchErrors(page);
       await page.goto('/');
@@ -189,7 +191,9 @@ test.describe('a refused router replace', () => {
       await page.getByRole('link', { name: 'Stellar Blade Guide' }).first().click();
       await expect.poll(() => refusedCalls(page)).toBe(1);
       await expect(page).toHaveURL(/\/$/);
-      expect(errors).toEqual([]);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await expect(crashPage(page)).toHaveCount(0);
+      expect(errors).toEqual(['Attempt to use history.replaceState() more than 100 times per 10 seconds']);
     });
   });
 

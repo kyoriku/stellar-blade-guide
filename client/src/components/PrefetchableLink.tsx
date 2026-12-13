@@ -1,7 +1,6 @@
 import type { MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { usePrefetch } from '../hooks/usePrefetch'
-import { useOpenPageClick } from '../hooks/useOpenPageClick'
 
 // Keep in sync with the prefetch functions in hooks/usePrefetch.ts — each
 // entry here must map to an existing prefetchQuery call with a matching key.
@@ -36,7 +35,6 @@ interface Props {
 
 function PrefetchableLink({ to, className, children, onClick, onWarm }: Props) {
   const { prefetchCollectiblesByType, prefetchLevel, prefetchWalkthroughBySlug } = usePrefetch();
-  const openPageClick = useOpenPageClick();
 
   const handleIntent = () => {
     const target = parsePrefetchTarget(to);
@@ -51,10 +49,7 @@ function PrefetchableLink({ to, className, children, onClick, onWarm }: Props) {
     <Link
       to={to}
       className={className}
-      onClick={e => {
-        onClick?.(e);
-        openPageClick(e, to);
-      }}
+      onClick={onClick}
       onMouseEnter={handleIntent}
       onTouchStart={handleIntent}
       onFocus={handleIntent}

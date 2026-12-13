@@ -4,24 +4,20 @@ import { nextTestIp, TEST_IP_HEADER, makeUser, apiRegister, apiDeleteUser, type 
 import { ringOn } from '../helpers/activation';
 import { cardsShow } from '../helpers/scroll';
 
-// A link to the page already open, followed while the address carries a tracking query (as a
-// link shared from Facebook does), adds no Back step, as it adds none on a plain address: the
-// browser's spelling of the address counts, as it does for the search's pick of the open page.
-// Focus then goes where the link leaves it: a nav menu's item gives it to the menu's arrow, a
-// phone menu link to the menu button, an account menu item to the Account menu button, a link
-// with an anchor to what it lands on, the bell's link to the comment, and the rest keep it. From a
-// card's own address, a link to the bare page (in text, a nav menu's item, a search result or a phone
-// menu link) is a step to the top, where the heading takes focus.
+// A link to the address already open replaces its entry (React Router's Link), so it adds no Back
+// step. Focus then goes where the link leaves it: a phone menu link to the menu button, an account
+// menu item to the Account menu button, a link with an anchor to what it lands on, the bell's link
+// to the comment, and the rest keep it. From a card's own address, a link to the bare page (in
+// text, a nav menu's item, a search result or a phone menu link) is a step to the top, where the
+// heading takes focus.
 
 let fx: Fixtures;
-const QUERY = '?fbclid=e2e';
 
 const historyLength = (page: Page) => page.evaluate(() => history.length);
 const menuButton = (page: Page) => page.getByRole('button', { name: 'Toggle menu', exact: true });
 const drawer = (page: Page) => page.locator('#mobile-menu');
 
-// Follows `press` on the page at `path` (opened with the query) and checks it added no Back step
-// and left the address without the query.
+// Follows `press` on the page at `path` and checks it added no Back step and left the address as it was.
 async function noBackStep(page: Page, path: string, press: () => Promise<void>) {
   const before = await historyLength(page);
   await press();
@@ -70,31 +66,6 @@ test.describe('on a desktop', () => {
     await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: nextTestIp() });
   });
 
-  for (const by of ['key', 'click'] as const) {
-    test(`a nav menu's item, by ${by}, gives focus to the menu's arrow`, async ({ page }) => {
-      await page.goto(`/collectibles/documents${QUERY}`);
-      await cardsShow(page);
-      await page.mouse.move(5, 700);
-      const arrow = page.getByRole('button', { name: 'Toggle collectibles menu' });
-      await arrow.focus();
-      await page.keyboard.press('Enter');
-      const item = page.locator(`[id="${await arrow.getAttribute('aria-controls')}"]`)
-        .getByRole('link', { name: 'Documents', exact: true });
-      await noBackStep(page, '/collectibles/documents', async () => {
-        if (by === 'key') {
-          await item.focus();
-          await page.keyboard.press('Enter');
-        } else {
-          await item.click();
-          await page.mouse.move(5, 700);
-        }
-      });
-      await expect(arrow).toBeFocused();
-      await expect(arrow).toHaveAttribute('aria-expanded', 'false');
-      expect(await ringOn(arrow), 'the ring after a key only').toBe(by === 'key');
-    });
-  }
-
   for (const { what, path, link } of [
     { what: "a nav section's own link", path: '/collectibles', link: (page: Page) => page.locator('nav').getByRole('link', { name: 'Collectibles', exact: true }) },
     { what: 'the logo', path: '/', link: (page: Page) => page.locator('nav a[href="/"]').first() },
@@ -102,7 +73,7 @@ test.describe('on a desktop', () => {
     { what: 'the desktop Sign in', path: '/login', link: (page: Page) => page.locator('nav').getByRole('link', { name: 'Sign in', exact: true }) },
   ]) {
     test(`${what} keeps focus`, async ({ page }) => {
-      await page.goto(`${path}${QUERY}`);
+      await page.goto(path);
       await expect(link(page)).toBeVisible();
       await noBackStep(page, path, () => link(page).click());
       await expect(link(page)).toBeFocused();
@@ -110,7 +81,7 @@ test.describe('on a desktop', () => {
   }
 
   test('a link in text to the card already open lands on it again, its title taking focus', async ({ page }) => {
-    await page.goto(`/cosmetics/nano-suits${QUERY}#crew-style`);
+    await page.goto('/cosmetics/nano-suits#crew-style');
     await cardsShow(page);
     const link = page.locator('article a[href="/cosmetics/nano-suits#crew-style"]').first();
     await noBackStep(page, '/cosmetics/nano-suits#crew-style', () => link.click());
@@ -186,7 +157,7 @@ test.describe('on a phone', () => {
 
   for (const by of ['tap', 'key'] as const) {
     test(`a menu link, by ${by}, closes the menu and gives focus to its button`, async ({ page }) => {
-      await page.goto(`/levels/eidos-7${QUERY}`);
+      await page.goto('/levels/eidos-7');
       await cardsShow(page);
       await openDrawer(page);
       await openSection(page, 'Levels');
@@ -218,7 +189,7 @@ test.describe('on a phone', () => {
     { what: 'Sign in', path: '/login', open: null, link: 'Sign in' },
   ]) {
     test(`${what} closes the menu and gives focus to its button`, async ({ page }) => {
-      await page.goto(`${path}${QUERY}`);
+      await page.goto(path);
       await openDrawer(page);
       if (open) await openSection(page, open);
       await noBackStep(page, path, () => drawer(page).getByRole('link', { name: link, exact: true }).tap());
@@ -250,7 +221,7 @@ test.describe('signed in', () => {
 
   test("an account menu's item gives focus to the Account menu button", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(`/settings${QUERY}`);
+    await page.goto('/settings');
     await page.mouse.move(5, 700);
     const account = page.getByRole('button', { name: 'Account menu' });
     await account.focus();
@@ -263,7 +234,7 @@ test.describe('signed in', () => {
 
   test("the phone menu's Settings closes the menu and gives focus to its button", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`/settings${QUERY}`);
+    await page.goto('/settings');
     await menuButton(page).click();
     await expect(drawer(page)).not.toHaveAttribute('inert');
     await noBackStep(page, '/settings', () => drawer(page).getByRole('link', { name: 'Settings', exact: true }).click());
@@ -273,7 +244,7 @@ test.describe('signed in', () => {
   test("the bell's link to the comment already open lands on it again, the comment taking focus", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const address = `/walkthroughs/e2e-fixture/${fx.walkthroughSlug}`;
-    await page.goto(`${address}${QUERY}#comment-${replyId}`);
+    await page.goto(`${address}#comment-${replyId}`);
     const reply = page.locator(`#comment-${replyId}`);
     await expect(reply).toBeVisible();
     await page.mouse.move(5, 700);

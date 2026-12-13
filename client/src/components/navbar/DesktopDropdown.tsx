@@ -3,8 +3,6 @@ import { Link } from 'react-router-dom';
 import { ChevronDown } from 'lucide-react';
 import type { NavSection } from './navSections';
 import { focusLeftNowhere } from '../../utils/focus';
-import { pressedByPointer } from '../../utils/pointerPress';
-import { useOpenPageClick } from '../../hooks/useOpenPageClick';
 
 interface DesktopDropdownProps {
   section: NavSection;
@@ -42,7 +40,6 @@ function DesktopDropdown({ section, isOpen, isActiveCategory, pathname, onOpen, 
       document.removeEventListener('pointercancel', done, true);
     };
   }, []);
-  const openPageClick = useOpenPageClick();
 
   // An open menu closes on a press anywhere outside it, whatever the pointer. A tap doesn't
   // focus the arrow in every browser (iOS Safari), so focus leaving can't close it there,
@@ -124,7 +121,7 @@ function DesktopDropdown({ section, isOpen, isActiveCategory, pathname, onOpen, 
     >
       <div className={`flex items-center gap-1 px-4 py-2 rounded-lg hover:text-cyan-400 hover:bg-gray-800/50 ${isActiveCategory ? 'text-cyan-400' : 'text-gray-300'
         }`}>
-        <Link to={basePath} onClick={e => openPageClick(e, basePath)} className="hover:text-cyan-400 transition-colors">
+        <Link to={basePath} className="hover:text-cyan-400 transition-colors">
           {label}
         </Link>
         <button
@@ -158,14 +155,7 @@ function DesktopDropdown({ section, isOpen, isActiveCategory, pathname, onOpen, 
               <Link
                 key={item.slug}
                 to={`${basePath}/${item.slug}`}
-                onClick={e => {
-                  // The page already open moves nothing, so focus goes to the arrow rather than
-                  // staying in the fading menu.
-                  if (openPageClick(e, `${basePath}/${item.slug}`)) {
-                    toggleRef.current?.focus(pressedByPointer(e) ? undefined : { focusVisible: true });
-                  }
-                  onClose();
-                }}
+                onClick={onClose}
                 onMouseEnter={() => prefetchItem(item.slug)}
                 // Keyboard focus lights an item as hover does, and rings the current page's
                 // item inside its bar: the panel's overflow-hidden clips an outline drawn
