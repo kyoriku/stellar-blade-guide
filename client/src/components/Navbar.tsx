@@ -667,7 +667,8 @@ function Navbar() {
       {isOpen && (
         <div
           ref={backdropRef}
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden"
+          className="fixed inset-0 bg-black/60 z-40 lg:hidden"
+          // No backdrop blur: on iOS a full-screen backdrop-filter holds a 3x copy of the page.
           // Dims the page while the drawer slides in, and takes a press there as the drawer's other
           // ways out do. Once slid in, the drawer (z-50, the same top, full width) covers it. It
           // starts at the nav's own height, inline so it beats inset-0.

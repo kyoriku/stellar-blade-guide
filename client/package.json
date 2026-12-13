@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
+    "phone-preview": "npm run build && (grep -q -F 'max-h-\\[1000px\\]' dist/assets/index-*.css || (echo 'The build lost the navbar classes: run phone-preview again.' >&2 && exit 1)) && vite preview --host --port 3000 --strictPort",
     "test": "vitest run",
     "test:watch": "vitest"
   },

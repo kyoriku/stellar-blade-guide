@@ -50,7 +50,7 @@ const drawer = (page: Page) => page.locator('#mobile-menu');
 const field = (page: Page) => drawer(page).getByPlaceholder('Search collectibles, walkthroughs, levels…');
 const result = (page: Page, title: string) => drawer(page).getByRole('option', { name: title, exact: true });
 const clearSearch = (page: Page) => drawer(page).getByRole('button', { name: 'Clear search', exact: true });
-const backdrop = (page: Page) => page.locator('div.fixed.inset-0.backdrop-blur-sm.z-40');
+const backdrop = (page: Page) => page.locator('div.fixed.inset-0.bg-black\\/60.z-40');
 // The level page's own Next link, to the level after it.
 const nextLink = (page: Page) => page.locator('main a').filter({ hasText: /^Next/ });
 
@@ -423,6 +423,8 @@ test.describe('the phone menu', () => {
     await tapAsSafari(menuButton(page));
     expect(await focusOnPage(page), 'focus on nothing').toBe(true);
     await expect(backdrop(page)).toBeVisible();
+    // It dims with no blur: on iOS a full-screen backdrop-filter holds a 3x copy of the page.
+    await expect(backdrop(page)).toHaveCSS('backdrop-filter', 'none');
     const focuses = await countMenuButtonFocus(page);
     await backdrop(page).tap({ position: { x: 195, y: 400 } });
     await expectClosed(page);

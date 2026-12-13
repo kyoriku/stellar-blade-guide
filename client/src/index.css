@@ -57,6 +57,16 @@ html {
   }
 }
 
+/* A gallery image a touch screen has let go of far off screen (hooks/useImageRelease.ts)
+   would draw its alt text with no file, so it shows nothing until it takes the file back,
+   and drops out at once rather than fading. Opacity, not visibility, so the tile keeps the
+   alt as its name. Unlayered, so it beats the img's opacity utility. Pinned by
+   e2e/specs/image-release.spec.ts. */
+img[data-released] {
+  opacity: 0;
+  transition: none;
+}
+
 /* A refused (aria-disabled) control is grey in forced colours, as a natively disabled
    button is. Forced colours replace the tint it dims with, and the browser greys only
    :disabled, so this gives it GrayText for its text and border, in every state, hover

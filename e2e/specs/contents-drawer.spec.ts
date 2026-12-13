@@ -29,7 +29,7 @@ const drawerEntry = (page: Page) => page.locator(`a[href="#${SECTION}"]:not(asid
 // The drawer itself: the panel whose header holds the close button.
 const DRAWER = 'nav:has(> div > button[aria-label="Close table of contents"])';
 const drawer = (page: Page) => page.locator(DRAWER);
-const backdrop = (page: Page) => page.locator('div.inset-0.z-50.backdrop-blur-sm');
+const backdrop = (page: Page) => page.locator('div.inset-0.z-50.bg-black\\/60');
 // The level page's own Next link, to the level after it.
 const nextLink = (page: Page) => page.locator('main a').filter({ hasText: /^Next/ });
 
@@ -331,6 +331,8 @@ test.describe('the phone Contents drawer', () => {
     await openByKeyboard(page);
     await expect(drawer(page).locator('a[href]').first(), 'the keyboard put focus in it').toBeFocused();
     const focuses = await countFocus(page);
+    // It dims with no blur: on iOS a full-screen backdrop-filter holds a 3x copy of the page.
+    await expect(backdrop(page)).toHaveCSS('backdrop-filter', 'none');
     // Above the drawer, where the press lands on the backdrop and moves focus to nothing.
     await backdrop(page).click({ position: { x: 195, y: 100 } });
     await expect(drawer(page)).toHaveAttribute('inert');
