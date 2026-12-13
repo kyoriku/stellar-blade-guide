@@ -417,8 +417,7 @@ export default function AdminPage() {
   // Forward or a typed fragment can leave the button off screen or behind the navbar, where
   // it would take the reader's next Space: focus stays on the page then, even where the
   // dialog's close gave it, and the next Tab starts where the reader is. Partly behind the
-  // bar, it comes out from under it first. ring: Cancel, ✕ or the confirm was pressed by a key
-  // or a screen reader, which browsers count as a mouse's press.
+  // bar, it comes out from under it first.
   const onDialogClosed = useCallback(() => {
     const last = lastDialogRef.current
     if (!last) return

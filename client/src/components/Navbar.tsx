@@ -773,8 +773,7 @@ function Navbar() {
                     isLoading={mobileSearchPending}
                     isError={mobileSearchError}
                     error={mobileSearchErrorObj}
-                    // The page you're on, where nothing moves, gives focus back to the menu button,
-                    // with the ring after Enter or a screen reader's activation.
+                    // The page you're on, where nothing moves, gives focus back to the menu button.
                     onResultClick={stay => (stay ? closeDrawer(true) : setIsOpen(false))}
                     activeIndex={drawerSearch.activeIndex}
                     warmBy={drawerSearch.warmBy}
