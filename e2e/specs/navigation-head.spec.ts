@@ -62,22 +62,23 @@ test.describe('the head during a navigation', () => {
     const seen = await page.evaluate(async () => {
       document.querySelector<HTMLElement>('main a[href="/levels/xion"]')!.click();
       await Promise.resolve();
-      // A cycle pill re-renders Eidos 7 at once.
-      const pill = document.querySelector<HTMLElement>('main button[title="Show NG+ collectibles"]')!;
-      pill.click();
+      // A card's found toggle re-renders Eidos 7 at once. (A pill press is a navigation, which
+      // the page refuses once the address bar has moved.)
+      const toggle = document.querySelector<HTMLElement>('main button[aria-label="Mark as found"]')!;
+      toggle.click();
       for (let i = 0; i < 5; i++) await Promise.resolve();
       const schemas = Array.from(document.querySelectorAll('head script[type="application/ld+json"]'),
         s => JSON.parse(s.textContent ?? '{}') as { '@type'?: string; url?: string });
       return {
         path: location.pathname,
         heading: document.querySelector('h1')?.textContent,
-        pressed: pill.getAttribute('aria-pressed'),
+        found: toggle.getAttribute('aria-label'),
         url: schemas.find(schema => schema['@type'] === 'CollectionPage')?.url,
       };
     });
     expect(seen.path, 'the address bar has moved').toBe('/levels/xion');
     expect(seen.heading, 'Eidos 7 is still on screen').toBe('Eidos 7');
-    expect(seen.pressed, 'and has re-rendered').toBe('true');
+    expect(seen.found, 'and has re-rendered').toBe('Mark as not found');
     expect(seen.url).toBe(`${SITE}/levels/eidos-7`);
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Xion');
