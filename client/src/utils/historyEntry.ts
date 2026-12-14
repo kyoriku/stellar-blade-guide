@@ -109,6 +109,12 @@ export function replaceRoute(
   }
 }
 
+// The entry's own state (React Router's usr), which a page's rewrites of its own address keep.
+export function entryState(): unknown {
+  const state: unknown = window.history.state
+  return state !== null && typeof state === 'object' && 'usr' in state ? state.usr : undefined
+}
+
 // The entry the browser is on: React Router's key for it and the page's path.
 export interface EntryMark {
   key: string

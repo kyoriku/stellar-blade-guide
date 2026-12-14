@@ -17,7 +17,7 @@ import seo from '../constants/seo.json'
 import { adminErrorMessage, listStatus } from '../utils/adminUsers'
 import type { RowAction } from '../utils/adminUsers'
 import { adminSearchFor, parseAdminPage, readAdminSearch, rememberAdminSearch } from '../utils/adminView'
-import { replaceRoute } from '../utils/historyEntry'
+import { entryState, replaceRoute } from '../utils/historyEntry'
 import { setTo } from '../utils/setTo'
 import { focusBelowNavbar, focusLeftNowhere, giveUpFocus, showsBelowNavbar, startTabHere } from '../utils/focus'
 import { showIfDialogClosed } from '../utils/unseenResult'
@@ -61,12 +61,6 @@ const triggerFor = (id: number) => document.querySelector<HTMLElement>(`[data-ad
 const rowFor = (id: number) => document.querySelector<HTMLElement>(`[data-admin-row="${id}"]`)
 
 const SEARCH_DEBOUNCE_MS = 300
-
-// The entry's own state (React Router's usr), which the page's rewrites of its address keep.
-function entryState(): unknown {
-  const state: unknown = window.history.state
-  return state !== null && typeof state === 'object' && 'usr' in state ? state.usr : undefined
-}
 
 // Previous and Next: a 28px tap area, with a radius of its own, so the ring and the hover
 // background share it. On the first and last page each is greyed text, out of reach.

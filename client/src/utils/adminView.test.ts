@@ -65,7 +65,7 @@ describe('readAdminSearch', () => {
   it('reads nothing from no record, another path, another version or another shape', () => {
     for (const state of [undefined, null, 'kyo', 5, {}, { sbAdmin: null }, { sbAdmin: 'kyo' }, { sbAdmin: record('kyo', '/admin/') },
       { sbAdmin: { ...record('kyo'), v: 2 } }, { sbAdmin: { v: 1, path: PATH } }, { sbAdmin: { ...record('kyo'), q: 5 } },
-      { sbAdmin: { ...record('kyo'), q: null } }, { sbFilters: { v: 1, path: PATH, q: 'kyo' } }]) {
+      { sbAdmin: { ...record('kyo'), q: null } }, { sbOther: { v: 1, path: PATH, q: 'kyo' } }]) {
       expect(readAdminSearch(state, PATH), JSON.stringify(state)).toBe('')
     }
   })

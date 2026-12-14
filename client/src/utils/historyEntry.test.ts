@@ -114,8 +114,8 @@ describe('the start-up write', () => {
 describe("a write to the entry's state", () => {
   it('writes the state and keeps the address', () => {
     const { history, writes } = fakeHistory({ key: 'k1', idx: 3, usr: null })
-    writeEntryState(history, { key: 'k1', idx: 3, usr: { sbFilters: { v: 1 } } })
-    expect(writes).toEqual([[{ key: 'k1', idx: 3, usr: { sbFilters: { v: 1 } } }, '']])
+    writeEntryState(history, { key: 'k1', idx: 3, usr: { sbOther: { v: 1 } } })
+    expect(writes).toEqual([[{ key: 'k1', idx: 3, usr: { sbOther: { v: 1 } } }, '']])
   })
 
   it('never throws when the browser refuses the write', () => {

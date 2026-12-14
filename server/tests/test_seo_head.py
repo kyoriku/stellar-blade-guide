@@ -137,6 +137,18 @@ async def test_type_page_head(client):
     assert SEO['types']['collectibles']['passcodes']['description'] in r.text
 
 
+# The client keeps a page's filters in its query; the page stays one URL.
+@pytest.mark.parametrize('path, query', [
+    ('/levels/great-desert', '?cycle=ng-plus'),
+    ('/collectibles/documents', '?subtype=log-data&sort=a-z'),
+])
+async def test_filters_in_the_query_keep_the_bare_canonical(client, path, query):
+    r = await client.get(path + query)
+    assert r.status_code == 200
+    assert f'rel="canonical" href="https://stellarbladeguide.com{path}"' in r.text
+    assert f'property="og:url" content="https://stellarbladeguide.com{path}"' in r.text
+
+
 async def test_home_head(client):
     r = await client.get('/')
     assert r.status_code == 200

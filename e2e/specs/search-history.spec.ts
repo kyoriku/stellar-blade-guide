@@ -1,13 +1,13 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { buildSlugMap, sectionAnchor } from '../../client/src/utils/slugify';
-import { REVEAL_COPY } from '../../client/src/constants/revealCopy';
 
 // A search pick of the address already open replaces its entry, so one Back still leaves the
 // page: the page's own result, or the card or section the address names, by click, Enter or tap,
 // also after Contents or Back to top rewrote the address, and for a Greek anchor, which the router
 // holds encoded while the result holds it raw; the page itself stays where it is. A tracking query
-// the address arrived with changes none of this, and the page's own result drops it. Every other
+// the address arrived with changes none of this, and the page's own result drops it, as it drops
+// a level or type page's filters: a pick opens on All. Every other
 // pick adds an entry, as a link does, a card Contents or Back to top moved away from included. A
 // click the browser takes, with Ctrl, Cmd, Shift or Alt, or one another handler has already
 // prevented, leaves this tab's page, history and search as they are. Back is checked by where it
@@ -165,9 +165,6 @@ async function scrollDown(page: Page) {
 }
 
 const pill = (page: Page, label: string) => page.getByRole('button', { name: label, exact: true });
-const note = (page: Page) => page.locator('span.sr-only[aria-live="polite"]').filter({ hasText: / set to All to show / });
-const filterRecord = (page: Page) => page.evaluate(() =>
-  (history.state as { usr?: { sbFilters?: { cycle?: string } } | null } | null)?.usr?.sbFilters ?? null);
 
 test.describe('search history, desktop', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
@@ -337,25 +334,27 @@ test.describe('search history, desktop', () => {
   }
 
   for (const how of ['click', 'Enter'] as const) {
-    test(`with a filter on, the type page's own result by ${how} keeps the filter and the entry`, async ({ page }) => {
+    test(`with a filter on, the type page's own result by ${how} clears it, and keeps the entry and its place`, async ({ page }) => {
       await stubSearch(page, [{ kind: 'type', title: 'E2E page', url: SUITS }]);
       await arrive(page, 'E2E page', SUITS, CARDS);
       await pill(page, 'NG+').click();
-      await expect(pill(page, 'NG+')).toHaveAttribute('aria-pressed', 'true');
-      await expect.poll(async () => (await filterRecord(page))?.cycle).toBe('NG+');
+      await expect.poll(async () => (await entry(page)).address).toBe(`${SUITS}?cycle=ng-plus`);
+      const y = await scrollDown(page);
 
       const before = await entry(page);
       await pick[how](page, 'E2E page');
       await expectReplaced(page, before);
-      // Written once the page has rendered the new entry, so the pills are read after that render.
-      await expect.poll(async () => (await filterRecord(page))?.cycle, 'the entry keeps the filter').toBe('NG+');
-      await expect(pill(page, 'NG+')).toHaveAttribute('aria-pressed', 'true');
+      expect((await entry(page)).address, 'the address, without the filter').toBe(SUITS);
+      await expect(pill(page, 'All')).toHaveAttribute('aria-pressed', 'true');
+      await settle(page);
+      expect(await scrollY(page), 'still where it was').toBe(y);
       await expectBackTo(page, '/');
     });
   }
 
   for (const how of ['click', 'Enter'] as const) {
-    test(`a card the filter hides, picked again by ${how}, still shows, and its entry is replaced`, async ({ page }) => {
+    // The press took the card's fragment out of the address, so the pick names another address.
+    test(`a card the filter hides, picked again by ${how}, opens on All in a new entry, and Back returns to the filter`, async ({ page }) => {
       const cards = await typeCards(page, SUITS);
       const base = cards.filter(c => c.cycle === 'Base');
       const card = base[Math.floor(base.length / 2)];
@@ -365,15 +364,15 @@ test.describe('search history, desktop', () => {
       await expectJumpedTo(page, id);
       await pill(page, 'NG+').click();
       await expect(page.locator(`article[id="${id}"]`)).toHaveCount(0);
+      await expect.poll(async () => (await entry(page)).address).toBe(`${SUITS}?cycle=ng-plus`);
 
       const before = await entry(page);
       await pick[how](page, 'E2E card');
+      await expectPushed(page, before);
       await expect(pill(page, 'All')).toHaveAttribute('aria-pressed', 'true');
-      await expect(note(page)).toHaveText(REVEAL_COPY.shown(card.title));
       await expectJumpedTo(page, id);
-      await expectReplaced(page, before);
-      expect(await filterRecord(page), 'the entry keeps no filter').toBeNull();
-      await expectBackTo(page, '/');
+      await expectBackTo(page, `${SUITS}?cycle=ng-plus`);
+      await expect(pill(page, 'NG+')).toHaveAttribute('aria-pressed', 'true');
     });
   }
 

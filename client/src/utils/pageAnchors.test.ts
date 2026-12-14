@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  isCommentAnchor, isCommentId, levelAnchorName, levelCardId, levelLandingCards, levelPageAnchors,
+  isCommentAnchor, isCommentId, levelCardId, levelLandingCards, levelPageAnchors,
   levelPriorityId, levelSectionId, landingStart, typeCardIds, typeLandingCards, typeLevelId,
   typePageAnchors, typePlaceName, typePriorityId, typeSectionId, walkthroughLandingSections,
   walkthroughPageAnchors, walkthroughPriorityIndex,
@@ -93,23 +93,6 @@ describe('the cards a level link shows on landing', () => {
   it('shows nothing on a page with no cards', () => {
     expect(levelLandingCards([], undefined)).toEqual([])
     expect(levelLandingCards([], 'safehouse')).toEqual([])
-  })
-})
-
-describe('what a level link names', () => {
-  // A place whose id is also a card's: the card renders first, in Safehouse.
-  const TITLED = [
-    { location_name: 'Safehouse', collectibles: [{ id: 891, title: 'Safehouse Supply Camp' }] },
-    { location_name: 'Collectible 891', collectibles: [{ id: 5000, title: 'Clash' }] },
-  ]
-
-  it.each<[string, string | null, string | null]>([
-    ['a section, by its place', 'safehouse', 'Safehouse'],
-    ['a card, by its title, before a section with the same id', 'collectible-891', 'Safehouse Supply Camp'],
-    ['nothing the page renders', 'gwen-hair-salon', null],
-    ['no id', null, null],
-  ])('%s', (_, id, name) => {
-    expect(levelAnchorName(TITLED, id)).toBe(name)
   })
 })
 

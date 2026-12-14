@@ -1,5 +1,5 @@
-import { useEffect, useReducer, useRef, useState, useMemo, useCallback } from 'react'
-import { useParams, Link, NavigationType, useLocation, useNavigationType } from 'react-router-dom'
+import { useRef, useState, useMemo, useCallback } from 'react'
+import { useParams, Link } from 'react-router-dom'
 import { useLevelCollectibles } from '../hooks/useCollectibles'
 import QueryError from '../components/QueryError'
 import PageLightbox from '../components/PageLightbox'
@@ -22,8 +22,7 @@ import { usePageLightbox, levelPageGalleries } from '../hooks/usePageLightbox'
 import { usePageReady, useLateContent, PROGRESS_WAIT_MS } from '../hooks/useScrollMemory'
 import { ogImageUrl } from '../utils/image'
 import { scrollToCard } from '../utils/scrollToElement'
-import { hashTarget } from '../utils/hashTarget'
-import { levelAnchorName, levelPriorityId, levelSectionId } from '../utils/pageAnchors'
+import { levelPriorityId, levelSectionId } from '../utils/pageAnchors'
 import SEO from '../components/SEO';
 import StructuredData from '../components/StructuredData';
 import { SECTION_LABELS } from '../constants/sections'
@@ -33,9 +32,7 @@ import BackToTop from '../components/BackToTop'
 import MobileBackToTop from '../components/MobileBackToTop'
 import { descriptionPlainText } from '../utils/descriptionText'
 import { cycleLabel } from '../constants/cycleLabels'
-import { DEFAULT_FILTERS, offeredFilters, readFilters, rememberFilters } from '../utils/entryFilters'
-import { setTo } from '../utils/setTo'
-import { REVEAL_COPY } from '../constants/revealCopy'
+import { useAddressFilters } from '../hooks/useAddressFilters'
 import { awaitingData } from '../utils/queryState'
 
 // A selected pill or an on toggle. Forced colours replace its tint, so there it gets a
@@ -43,19 +40,16 @@ import { awaitingData } from '../utils/queryState'
 // Progress page's cycle pills do the same).
 const PILL_SELECTED = 'bg-cyan-500/20 border-cyan-500/50 text-cyan-400 forced-colors:border-2 forced-colors:border-[Highlight] forced-colors:px-2.75 forced-colors:py-1.25'
 
+const CYCLE_ORDER = ['Base', 'NG+', 'NG++', 'DLC'];
+
 function LevelDetailPage() {
   const { levelName } = useParams<{ levelName: string }>();
-  const location = useLocation();
-  const navigationType = useNavigationType();
 
   const allLevels = LEVELS.map(level => level.name);
 
   const levelQuery = useLevelCollectibles(levelName!, !!levelName && isLevelSlug(levelName));
   const { data: locationData = [], isError, error, refetch } = levelQuery;
 
-  // A reload, or Back or Forward from another page, opens on the filter this entry showed. A
-  // reducer, so a pill always applies (utils/setTo.ts).
-  const [cycleFilter, setCycleFilter] = useReducer(setTo<string>, location, l => readFilters(l.state, l.pathname).cycle);
   const { prefetchLevel } = usePrefetch()
   const { isCompleted, isToggling, toggle, completedIds, isLoading: progressLoading } = useProgress()
   // Manage progress names a level by its exact name, which only the nav holds.
@@ -94,13 +88,19 @@ function LevelDetailPage() {
     sum + loc.collectibles.reduce((s, c) => s + (c.quantity || 1), 0), 0);
 
   const availableCycles = useMemo(() => {
-    const cycleOrder = ['Base', 'NG+', 'NG++', 'DLC'];
     const cycles = new Set<string>();
     locationData.forEach(loc => loc.collectibles.forEach(c => cycles.add(c.cycle)));
-    return cycleOrder.filter(c => cycles.has(c));
+    return CYCLE_ORDER.filter(c => cycles.has(c));
   }, [locationData]);
 
   const showCycleFilter = availableCycles.length > 1;
+
+  // The cycle the address asks for, of those the level offers; while it loads, any cycle, for the
+  // placeholder.
+  const [{ cycle: cycleFilter }, showFilters] = useAddressFilters(
+    { cycles: locationData.length === 0 ? CYCLE_ORDER : showCycleFilter ? availableCycles : [], subtypes: [], sort: false },
+    locationData.length > 0,
+  );
 
   const filteredLocationData = useMemo(() => {
     if (cycleFilter === 'All') return locationData;
@@ -117,44 +117,13 @@ function LevelDetailPage() {
   // A Contents click keeps its entry lit until the page moves.
   const holdContents = useCallback((href: string) => holdLight(href.slice(1)), [holdLight]);
 
-  // Once per navigation, in render so its own commit (the jump included) shows the right list,
-  // and in state, not refs: React may set a render aside. A new level, Back or Forward takes
-  // the entry's filter. Chained, so each pass sees what the last one set.
-  const [navFor, setNavFor] = useState(location);
-  const [filtersFor, setFiltersFor] = useState(levelName);
-  const [revealNote, setRevealNote] = useState('');
-  if (location !== navFor) {
-    setNavFor(location);
-    if (levelName !== filtersFor) {
-      setFiltersFor(levelName);
-      setActiveSection('');
-    }
-    let note = '';
-    if (levelName !== filtersFor || navigationType === NavigationType.Pop) {
-      const { cycle } = readFilters(location.state, location.pathname);
-      if (cycle !== cycleFilter) setCycleFilter(cycle);
-    } else {
-      // A link within the level shows the section or card it names, though the filter hides it.
-      const id = hashTarget(location.hash);
-      const name = levelAnchorName(locationData, id);
-      if (name !== null && levelAnchorName(filteredLocationData, id) === null) {
-        setCycleFilter('All');
-        note = REVEAL_COPY.shown(name);
-      }
-    }
-    if (note !== revealNote) setRevealNote(note);
-  } else if (locationData.length > 0) {
-    // A cycle the loaded level doesn't offer goes back to All: one kept from before a
-    // content change.
-    const { cycle } = offeredFilters({ ...DEFAULT_FILTERS, cycle: cycleFilter }, showCycleFilter ? availableCycles : [], null);
-    if (cycle !== cycleFilter) setCycleFilter(cycle);
+  // A new level lights nothing in Contents, from its first commit. In state, not a ref: React may
+  // set a render aside.
+  const [pageFor, setPageFor] = useState(levelName);
+  if (levelName !== pageFor) {
+    setPageFor(levelName);
+    setActiveSection('');
   }
-
-  // The entry keeps what it shows, for Back, Forward and a reload. The router's copy of the
-  // entry's state goes stale here: never pass location.state on.
-  useEffect(() => {
-    rememberFilters(window.history, location, window.location.pathname, { ...DEFAULT_FILTERS, cycle: cycleFilter });
-  }, [location, cycleFilter]);
 
   // The lightbox holds the cards this page shows (after its cycle filter), in page order.
   const { onImageClick, lightbox } = usePageLightbox(filteredLocationData, levelPageGalleries);
@@ -263,7 +232,7 @@ function LevelDetailPage() {
 
                   {/* Reserves the cycle-filter row so sections don't shift when
                       the filter mounts; styled as the real "All" button will be (on,
-                      unless the entry kept another cycle) so it reads unchanged
+                      unless the address asks for another cycle) so it reads unchanged
                       once the real row replaces it. Altess
                       Levoire and Nest hold Base-cycle items only — no filter
                       appears on load, so reserving the row there would shift
@@ -303,8 +272,6 @@ function LevelDetailPage() {
 
   return (
     <div className="flex-1 bg-primary">
-      {/* Says when a link put the filter back to All, until the next navigation or pill press. */}
-      <span className="sr-only" aria-live="polite">{revealNote}</span>
       {seo}
       <StructuredData
         type="CollectionPage"
@@ -382,7 +349,7 @@ function LevelDetailPage() {
                     {['All', ...availableCycles].map(cycle => (
                       <button
                         key={cycle}
-                        onClick={() => { setCycleFilter(cycle); setRevealNote(''); }}
+                        onClick={() => showFilters({ cycle })}
                         // Says which pill is selected, which the tint alone can't.
                         aria-pressed={cycleFilter === cycle}
                         title={`Show ${cycle === 'All' ? 'all' : cycleLabel(cycle)} collectibles`}

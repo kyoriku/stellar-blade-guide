@@ -1,22 +1,26 @@
 import { test, expect, type Page } from '@playwright/test';
 import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 import { holdRoute } from '../helpers/route';
+import { filterParam } from '../../client/src/utils/addressFilters';
 
-// Each history entry keeps the filters its level or type page showed (utils/entryFilters.ts),
-// so Back, Forward and a reload put them back, and the browser's restored scroll offset meets
-// the layout it was saved under. A pushed entry, and a new tab, open on All. These check state:
-// the filters, the record, and the cards on screen, never a scroll offset.
+// A level or type page's filters live in its address's query (utils/addressFilters.ts), so Back,
+// Forward, a reload and a shared link put them back, and the browser's restored scroll offset
+// meets the layout it was saved under. A press rewrites the address in place, without the
+// #fragment; a link or a new tab opens on All. These check state: the filters, the address, and
+// the cards on screen, never a scroll offset, save where a press must move nothing.
 
 const TYPE = '/cosmetics/nano-suits';
 const DOCUMENTS = '/collectibles/documents';
 const CARDS = 'section[id] article[id]';
+const SITE = 'https://stellarbladeguide.com';
 
 const pill = (page: Page, label: string) => page.getByRole('button', { name: label, exact: true });
 const azToggle = (page: Page) => page.getByRole('button', { name: 'A–Z', exact: true });
-const recordOf = (page: Page) => page.evaluate(() =>
-  (history.state as { usr?: { sbFilters?: unknown } | null } | null)?.usr?.sbFilters ?? null);
+const subtypeSelect = (page: Page) => page.locator('select[title$="of a specific subtype"]');
 const cardIds = (page: Page) => page.evaluate((sel) => [...document.querySelectorAll(sel)].map(a => a.id), CARDS);
 const pressed = (page: Page, label: string) => expect(pill(page, label)).toHaveAttribute('aria-pressed', 'true');
+const query = (page: Page) => page.evaluate(() => location.search);
+const hash = (page: Page) => page.evaluate(() => location.hash);
 
 // A same-page wikilink on a card, to a card that stays on screen under All.
 async function samePageLink(page: Page): Promise<string> {
@@ -47,25 +51,27 @@ test.describe('filter memory', () => {
     await pill(page, 'NG+').click();
     await azToggle(page).click();
     await expect(azToggle(page)).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveURL(new RegExp(`${TYPE}\\?cycle=ng-plus&sort=a-z$`));
     const ids = await cardIds(page);
 
     await page.locator('a').filter({ hasText: /^Next/ }).click();
-    await expect(page).not.toHaveURL(new RegExp(`${TYPE}$`));
+    await expect(page).not.toHaveURL(new RegExp(TYPE));
     await page.locator(CARDS).first().waitFor();
     await pressed(page, 'All');
+    expect(await query(page), 'Next opens on All').toBe('');
 
     await page.goBack();
-    await expect(page).toHaveURL(new RegExp(`${TYPE}$`));
+    await expect(page).toHaveURL(new RegExp(`${TYPE}\\?cycle=ng-plus&sort=a-z$`));
     await pressed(page, 'NG+');
     await expect(azToggle(page)).toHaveAttribute('aria-pressed', 'true');
     expect(await cardIds(page)).toEqual(ids);
-    expect(await recordOf(page)).toEqual({ v: 1, path: TYPE, cycle: 'NG+', subtype: 'All', sort: 'alphabetical' });
   });
 
   test('Back from another page puts back the filter the level showed', async ({ page }) => {
     await page.goto('/levels/eidos-7');
     await page.locator(CARDS).first().waitFor();
     await pill(page, 'NG++').click();
+    await expect(page).toHaveURL(/\/levels\/eidos-7\?cycle=ng-plus-plus$/);
     const ids = await cardIds(page);
     await page.locator('footer a[href="/privacy"]').click();
     await expect(page).toHaveURL(/\/privacy$/);
@@ -88,9 +94,8 @@ test.describe('filter memory', () => {
     await pill(page, 'NG++').click();
 
     await page.goBack();
-    await expect(page).toHaveURL(/\/levels\/xion$/);
+    await expect(page).toHaveURL(/\/levels\/xion\?cycle=ng-plus$/);
     await pressed(page, 'NG+');
-    expect(await recordOf(page)).toEqual({ v: 1, path: '/levels/xion', cycle: 'NG+', subtype: 'All', sort: 'default' });
   });
 
   test("a reload keeps each page's filters, and a new tab opens on All", async ({ page, context }) => {
@@ -117,20 +122,86 @@ test.describe('filter memory', () => {
     await expect(azToggle(tab)).toHaveAttribute('aria-pressed', 'false');
   });
 
+  // A replace that kept the hash would land on its section again; this one leaves the reader at
+  // the top, where they went after the jump.
+  test("a press replaces the entry, drops the fragment, keeps another query and moves nothing", async ({ page }) => {
+    await page.goto('/');
+    await page.goto(`${TYPE}?ref=e2e`);
+    await page.locator(CARDS).first().waitFor();
+    await page.locator('aside nav a[href^="#"]').nth(1).click();
+    await expect.poll(() => hash(page)).not.toBe('');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+    const length = await page.evaluate(() => history.length);
+
+    await pill(page, 'NG+').evaluate(b => (b as HTMLElement).click());
+    await pressed(page, 'NG+');
+    await expect.poll(() => query(page)).toBe('?ref=e2e&cycle=ng-plus');
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => scrollY), 'still at the top').toBe(0);
+    expect(await hash(page), 'the fragment is gone').toBe('');
+    expect(await page.evaluate(() => history.length), 'no new entry').toBe(length);
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test('All and A–Z off take the filters back out of the address', async ({ page }) => {
+    await page.goto(TYPE);
+    await page.locator(CARDS).first().waitFor();
+    await pill(page, 'NG+').click();
+    await azToggle(page).click();
+    await expect.poll(() => query(page)).toBe('?cycle=ng-plus&sort=a-z');
+    await pill(page, 'All').click();
+    await expect.poll(() => query(page)).toBe('?sort=a-z');
+    await azToggle(page).click();
+    await expect.poll(() => query(page)).toBe('');
+    await expect(page).toHaveURL(new RegExp(`${TYPE}$`));
+  });
+
+  // The router renders a new address in a transition: a press before that render lands must build
+  // on the address the last press wrote, not on the filters still on screen.
+  test('two presses before the page renders the first both apply', async ({ page }) => {
+    await page.goto(`${TYPE}?cycle=ng-plus&sort=a-z`);
+    await page.locator(CARDS).first().waitFor();
+    await pressed(page, 'NG+');
+    await page.evaluate(() => {
+      const button = (name: string) => [...document.querySelectorAll('button')].find(b => b.textContent === name)!;
+      button('All').click();
+      button('A\u2013Z').click();
+    });
+    await expect.poll(() => query(page)).toBe('');
+    await pressed(page, 'All');
+    await expect(azToggle(page)).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('a shared address opens with its filters, and the canonical stays the bare path', async ({ page }) => {
+    await page.goto(`${TYPE}?cycle=ng-plus&sort=a-z`);
+    await page.locator(CARDS).first().waitFor();
+    await pressed(page, 'NG+');
+    await expect(azToggle(page)).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('head link[rel="canonical"]')).toHaveAttribute('href', `${SITE}${TYPE}`);
+    await expect(page.locator('head meta[property="og:url"]')).toHaveAttribute('content', `${SITE}${TYPE}`);
+
+    await page.goto('/levels/eidos-7?cycle=ng');
+    await page.locator(CARDS).first().waitFor();
+    await pressed(page, 'NG');
+    await expect(page.locator('head link[rel="canonical"]')).toHaveAttribute('href', `${SITE}/levels/eidos-7`);
+  });
+
   test("Back and Forward on one page put back each entry's filter", async ({ page }) => {
     await page.goto(TYPE);
     const href = await samePageLink(page);
     await followLink(page, href);
-    await expect.poll(() => page.evaluate(() => location.hash)).not.toBe('');
+    await expect.poll(() => hash(page)).not.toBe('');
     await pill(page, 'NG+').click();
-    await expect.poll(() => recordOf(page)).not.toBeNull();
+    await expect.poll(() => query(page)).toBe('?cycle=ng-plus');
 
     await page.goBack();
-    await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+    await expect(page).toHaveURL(new RegExp(`${TYPE}$`));
     await pressed(page, 'All');
-    expect(await recordOf(page)).toBeNull();
     await page.goForward();
-    await expect.poll(() => page.evaluate(() => location.hash)).not.toBe('');
+    await expect(page).toHaveURL(new RegExp(`${TYPE}\\?cycle=ng-plus$`));
     await pressed(page, 'NG+');
   });
 
@@ -141,9 +212,9 @@ test.describe('filter memory', () => {
     await page.goto(TYPE);
     const href = await samePageLink(page);
     await followLink(page, href);
-    await expect.poll(() => page.evaluate(() => location.hash)).not.toBe('');
+    await expect.poll(() => hash(page)).not.toBe('');
     await pill(page, 'NG+').click();
-    await expect.poll(() => recordOf(page)).not.toBeNull();
+    await expect.poll(() => query(page)).toBe('?cycle=ng-plus');
     await page.goBack();
     await pressed(page, 'All');
 
@@ -161,9 +232,10 @@ test.describe('filter memory', () => {
   test('a reload and Back from another page keep the Documents subtype', async ({ page }) => {
     await page.goto(DOCUMENTS);
     await page.locator(CARDS).first().waitFor();
-    const select = page.locator('select[title$="of a specific subtype"]');
+    const select = subtypeSelect(page);
     const subtype = (await select.locator('option:not([value="All"])').first().getAttribute('value'))!;
     await select.selectOption(subtype);
+    await expect.poll(() => query(page)).toBe(`?subtype=${filterParam(subtype)}`);
     await page.reload();
     await page.locator(CARDS).first().waitFor();
     await expect(select).toHaveValue(subtype);
@@ -174,54 +246,55 @@ test.describe('filter memory', () => {
     await expect(select).toHaveValue(subtype);
   });
 
-  test("Back and Forward on one level put back each entry's cycle", async ({ page }) => {
+  test("a search pick opens on All in its own entry, and Back and Forward put back each entry's cycle", async ({ page }) => {
     const res = await page.request.get('/api/levels/eidos-7');
     expect(res.status()).toBe(200);
     const ngPlus = ((await res.json()) as { collectibles: { id: number; cycle: string }[] }[])
       .flatMap(loc => loc.collectibles).find(c => c.cycle === 'NG+')!;
-    const hash = `#collectible-${ngPlus.id}`;
+    const fragment = `#collectible-${ngPlus.id}`;
     // A result for one of the level's NG+ cards: a second entry on the same page.
     await page.route('**/api/search/**', route => route.fulfill({
-      json: { query: 'e2e', total: 1, results: [{ kind: 'level', id: 1, title: 'E2E result', snippet: null, navigation_url: `/levels/eidos-7${hash}`, score: 4 }] },
+      json: { query: 'e2e', total: 1, results: [{ kind: 'level', id: 1, title: 'E2E result', snippet: null, navigation_url: `/levels/eidos-7${fragment}`, score: 4 }] },
     }));
     await page.goto('/levels/eidos-7');
     await page.locator(CARDS).first().waitFor();
     await pill(page, 'NG+').click();
     await page.keyboard.press('Control+k');
-    await page.getByPlaceholder('Search\u2026').fill('e2e');
+    await page.getByPlaceholder('Search…').fill('e2e');
     await page.locator('.animate-drop-in a').first().click();
-    await expect.poll(() => page.evaluate(() => location.hash)).toBe(hash);
-    await pressed(page, 'NG+');
+    await expect.poll(() => hash(page)).toBe(fragment);
+    expect(await query(page)).toBe('');
+    await pressed(page, 'All');
     await pill(page, 'NG++').click();
+    await expect.poll(() => query(page)).toBe('?cycle=ng-plus-plus');
 
     await page.goBack();
-    await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+    await expect.poll(() => query(page)).toBe('?cycle=ng-plus');
     await pressed(page, 'NG+');
     await page.goForward();
-    await expect.poll(() => page.evaluate(() => location.hash)).toBe(hash);
+    await expect.poll(() => query(page)).toBe('?cycle=ng-plus-plus');
     await pressed(page, 'NG++');
   });
 
-  test("a remembered filter the page doesn't offer goes back to All", async ({ page }) => {
-    const remember = (path: string, filters: Record<string, string>) => page.evaluate(({ path, filters }) => {
-      const state = (history.state ?? {}) as { usr?: Record<string, unknown> | null };
-      const record = { v: 1, path, cycle: 'All', subtype: 'All', sort: 'default', ...filters };
-      history.replaceState({ ...state, usr: { ...(state.usr ?? {}), sbFilters: record } }, '');
-    }, { path, filters });
+  test("a value the page doesn't offer is taken out of the address, and other names stay", async ({ page }) => {
+    for (const [address, kept, shown] of [
+      ['/levels/xion?cycle=ng-plus-plus', '', 'All'],
+      ['/levels/eidos-7?cycle=base', '', 'All'],
+      ['/levels/eidos-7?cycle=NG-Plus', '', 'All'],
+      ['/levels/eidos-7?cycle=ng-plus&cycle=ng-plus', '?cycle=ng-plus', 'NG+'],
+      ['/levels/eidos-7?sort=a-z&ref=e2e', '?ref=e2e', 'All'],
+      ['/levels/eidos-7?ref=e2e&cycle=bogus', '?ref=e2e', 'All'],
+    ]) {
+      await page.goto(address);
+      await page.locator(CARDS).first().waitFor();
+      await pressed(page, shown);
+      await expect.poll(() => query(page), address).toBe(kept);
+    }
 
-    await page.goto('/levels/xion');
+    await page.goto(`${DOCUMENTS}?subtype=no-such-subtype&sort=a-z`);
     await page.locator(CARDS).first().waitFor();
-    await remember('/levels/xion', { cycle: 'NG++' });
-    await page.reload();
-    await pressed(page, 'All');
-    await expect.poll(() => recordOf(page)).toBeNull();
-
-    await page.goto(DOCUMENTS);
-    await page.locator(CARDS).first().waitFor();
-    await remember(DOCUMENTS, { subtype: 'No Such Subtype' });
-    await page.reload();
-    await expect(page.locator('select[title$="of a specific subtype"]')).toHaveValue('All');
-    await expect.poll(() => recordOf(page)).toBeNull();
+    await expect(subtypeSelect(page)).toHaveValue('All');
+    await expect.poll(() => query(page)).toBe('?sort=a-z');
   });
 
   test('while a reload that keeps a filter loads, the placeholders show it', async ({ page }) => {
@@ -229,6 +302,7 @@ test.describe('filter memory', () => {
     await page.goto('/levels/eidos-7');
     await page.locator(CARDS).first().waitFor();
     await pill(page, 'NG+').click();
+    await expect.poll(() => query(page)).toBe('?cycle=ng-plus');
     const level = await holdRoute(page, '**/api/levels/eidos-7');
     await page.reload();
     await level.seen;
@@ -239,10 +313,11 @@ test.describe('filter memory', () => {
     await page.goto(TYPE);
     await page.locator(CARDS).first().waitFor();
     await azToggle(page).click();
+    await expect.poll(() => query(page)).toBe('?sort=a-z');
     const type = await holdRoute(page, `**/api${TYPE}`);
     await page.reload();
     await type.seen;
-    await expect(placeholder('A\u2013Z')).toHaveClass(/text-cyan-400/);
+    await expect(placeholder('A–Z')).toHaveClass(/text-cyan-400/);
     type.release();
     await expect(azToggle(page)).toHaveAttribute('aria-pressed', 'true');
   });
@@ -251,9 +326,10 @@ test.describe('filter memory', () => {
     await page.goto(TYPE);
     await page.locator(CARDS).first().waitFor();
     await pill(page, 'NG+').click();
-    await expect.poll(() => recordOf(page)).not.toBeNull();
+    await expect.poll(() => query(page)).toBe('?cycle=ng-plus');
     await page.locator('aside nav a[href^="#"]').first().click();
-    await expect.poll(() => page.evaluate(() => location.hash)).not.toBe('');
+    await expect.poll(() => hash(page)).not.toBe('');
+    expect(await query(page)).toBe('?cycle=ng-plus');
     await page.reload();
     await page.locator(CARDS).first().waitFor();
     await pressed(page, 'NG+');
@@ -263,18 +339,17 @@ test.describe('filter memory', () => {
     await page.goto(TYPE);
     const href = await samePageLink(page);
     await followLink(page, href);
-    await expect.poll(() => page.evaluate(() => location.hash)).not.toBe('');
+    await expect.poll(() => hash(page)).not.toBe('');
     await page.locator('article button[type="button"]').filter({ has: page.locator('img') }).first().click();
     await expect(page.locator('.yarl__portal')).toHaveCount(1);
     await page.goBack();
-    await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+    await expect.poll(() => hash(page)).toBe('');
     await expect(page.locator('.yarl__portal')).toHaveCount(0);
   });
 
-  // A page opening another level or type sets these filters, and clears the Contents light,
-  // during render. A Back that cancels that page while it still renders leaves the screen as it
-  // was, but React keeps the value that render set and takes a control setting the same value as
-  // no change: each control must still apply.
+  // A page opening another level or type clears the Contents light during render. A Back that
+  // cancels that page while it still renders leaves the screen as it was, though React may keep
+  // what that render set: the light must still clear, and a pill must still apply.
   test.describe('after a Back cancels a page still rendering', () => {
     const heading = (page: Page) => page.locator('main h1');
     const lit = (page: Page) => page.locator('aside [aria-current="location"]');
@@ -340,38 +415,6 @@ test.describe('filter memory', () => {
       await pressed(page, 'NG+');
       await pill(page, 'All').click();
       await pressed(page, 'All');
-    });
-
-    test('a type page keeps its cycle, and All still applies', async ({ page }) => {
-      await startByBack(page, '/cosmetics/glasses', 'cosmetics', TYPE, 'Glasses');
-      await pill(page, 'NG+').click();
-      await pressed(page, 'NG+');
-      await cancel(page, 'cosmetics', TYPE, 'Glasses');
-      await pressed(page, 'NG+');
-      await pill(page, 'All').click();
-      await pressed(page, 'All');
-    });
-
-    test('a type page keeps A–Z, and the toggle still turns it off', async ({ page }) => {
-      await startByBack(page, '/cosmetics/glasses', 'cosmetics', TYPE, 'Glasses');
-      await azToggle(page).click();
-      await expect(azToggle(page)).toHaveAttribute('aria-pressed', 'true');
-      await cancel(page, 'cosmetics', TYPE, 'Glasses');
-      await expect(azToggle(page)).toHaveAttribute('aria-pressed', 'true');
-      await azToggle(page).click();
-      await expect(azToggle(page)).toHaveAttribute('aria-pressed', 'false');
-    });
-
-    test('Documents keeps its subtype, and All still applies', async ({ page }) => {
-      await startByBack(page, DOCUMENTS, 'collectibles', '/collectibles/memorysticks', 'Documents');
-      const select = page.locator('select[title$="of a specific subtype"]');
-      const subtype = (await select.locator('option:not([value="All"])').first().getAttribute('value'))!;
-      await select.selectOption(subtype);
-      await expect(select).toHaveValue(subtype);
-      await cancel(page, 'collectibles', '/collectibles/memorysticks', 'Documents');
-      await expect(select).toHaveValue(subtype);
-      await select.selectOption('All');
-      await expect(select).toHaveValue('All');
     });
 
     test('Back to top still clears the Contents light', async ({ page }) => {
