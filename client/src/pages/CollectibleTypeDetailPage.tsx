@@ -1,5 +1,5 @@
-import { useEffect, useReducer, useRef, useState, useMemo, useCallback } from 'react'
-import { useParams, Link, NavigationType, useLocation, useNavigationType, type Location } from 'react-router-dom'
+import { useRef, useState, useMemo, useCallback } from 'react'
+import { useParams, Link } from 'react-router-dom'
 import { useCollectiblesByType } from '../hooks/useCollectibles'
 import QueryError from '../components/QueryError'
 import PageLightbox from '../components/PageLightbox'
@@ -13,10 +13,9 @@ import { COLLECTIBLE_IMAGES, UPGRADE_IMAGES, COSMETIC_IMAGES } from '../constant
 import { ArrowLeft, ChevronDown } from 'lucide-react'
 import { usePrefetch } from '../hooks/usePrefetch'
 import { slugifyTitle } from '../utils/slugify'
-import { typeCardIds, typeLevelId, typePlaceName, typePriorityId, typeSectionId } from '../utils/pageAnchors'
+import { typeCardIds, typeLevelId, typePriorityId, typeSectionId } from '../utils/pageAnchors'
 import { ogImageUrl } from '../utils/image'
 import { scrollToCard } from '../utils/scrollToElement'
-import { hashTarget } from '../utils/hashTarget'
 import { useProgress } from '../hooks/useProgress'
 import { useHandClearTip } from '../hooks/useHandClearTip'
 import { useActiveSection } from '../hooks/useActiveSection'
@@ -35,9 +34,7 @@ import { TYPE_DESCRIPTIONS } from '../constants/typeDescriptions'
 import { TYPE_SEO, isTypeSlug } from '../constants/typeSeo'
 import { descriptionPlainText } from '../utils/descriptionText'
 import { cycleLabel } from '../constants/cycleLabels'
-import { offeredFilters, readFilters, rememberFilters, revealFilters, revealPlace, type PageFilters, type SortMode } from '../utils/entryFilters'
-import { setTo } from '../utils/setTo'
-import { REVEAL_COPY } from '../constants/revealCopy'
+import { useAddressFilters } from '../hooks/useAddressFilters'
 import { awaitingData } from '../utils/queryState'
 
 // A selected pill or an on toggle. Forced colours replace its tint, so there it gets a
@@ -51,11 +48,11 @@ const SUBTYPE_ORDER = [
   'Log Data', 'Journal', 'Messages', 'Announcements', 'Series', 'Books', 'Information', 'Promotions', 'Prayers', 
 ] as const;
 
+const CYCLE_ORDER = ['Base', 'NG+', 'NG++', 'DLC'];
+
 // The category comes from the route (App.tsx), never the address, whose spelling can differ.
 function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'upgrades' | 'cosmetics' }) {
   const { typeName } = useParams<{ typeName: string }>();
-  const location = useLocation();
-  const navigationType = useNavigationType();
 
   // Validate type exists
   const collectibleTypes = COLLECTIBLES.map(c => c.slug);
@@ -74,11 +71,6 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
   const typeQuery = useCollectiblesByType(typeName!, category, isValidType);
   const { data: levelData = [], isError, error, refetch } = typeQuery;
 
-  // A reload, or Back or Forward from another page, opens on the filters this entry showed.
-  // Reducers, so a control always applies (utils/setTo.ts).
-  const [cycleFilter, setCycleFilter] = useReducer(setTo<string>, location, l => readFilters(l.state, l.pathname).cycle);
-  const [subtypeFilter, setSubtypeFilter] = useReducer(setTo<string>, location, l => readFilters(l.state, l.pathname).subtype);
-  const [sortMode, setSortMode] = useReducer(setTo<SortMode>, location, l => readFilters(l.state, l.pathname).sort);
   const { prefetchCollectiblesByType } = usePrefetch()
   const { isCompleted, isToggling, toggle, completedIds, isLoading: progressLoading } = useProgress()
   // Manage progress names a type by its slug, which this page's URL already is.
@@ -106,14 +98,13 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
 
   // Get unique cycles from the data
   const availableCycles = useMemo(() => {
-    const cycleOrder = ['Base', 'NG+', 'NG++', 'DLC'];
     const cycles = new Set<string>();
     levelData.forEach(level =>
       level.locations.forEach(loc =>
         loc.collectibles.forEach(c => cycles.add(c.cycle))
       )
     );
-    return cycleOrder.filter(c => cycles.has(c));
+    return CYCLE_ORDER.filter(c => cycles.has(c));
   }, [levelData]);
 
   const showCycleFilter = availableCycles.length > 1;
@@ -124,6 +115,15 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
     const held = new Set(levelData.flatMap(level => level.locations.flatMap(loc => loc.collectibles.map(c => c.subtype))));
     return SUBTYPE_ORDER.filter(s => held.has(s));
   }, [levelData]);
+
+  // The filters the address asks for, of those the page offers (the subtype select only where the
+  // cycle pills don't take its place); while it loads, any cycle and A-Z, for the placeholders.
+  const loaded = levelData.length > 0;
+  const [{ cycle: cycleFilter, subtype: subtypeFilter, sort: sortMode }, showFilters] = useAddressFilters({
+    cycles: !loaded ? CYCLE_ORDER : showCycleFilter ? availableCycles : [],
+    subtypes: loaded && showSubtypeFilter && !showCycleFilter ? pageSubtypes : [],
+    sort: true,
+  }, loaded);
 
   // Filter data by cycle
   const filteredLevelData = useMemo(() => {
@@ -180,9 +180,6 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
   // Duplicate titles are numbered over the whole page, as search and usePrefetch number
   // them, so a card keeps its id under every filter.
   const slugMap = useMemo(() => typeCardIds(levelData), [levelData]);
-  const cardsBySlug = useMemo(() => new Map(
-    levelData.flatMap(level => level.locations.flatMap(loc => loc.collectibles)).map(c => [slugMap.get(c.id)!, c])
-  ), [levelData, slugMap]);
 
   // Sort data alphabetically (wraps filtered data in a fake single-level structure)
   const sortedLevelData = useMemo(() => {
@@ -248,67 +245,13 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
   // The h1 Back to top, and a link to the bare page from a card, give focus to.
   const headingRef = useRef<HTMLHeadingElement>(null);
 
-  const view: PageFilters = { cycle: cycleFilter, subtype: subtypeFilter, sort: sortMode };
-  const setFilters = (next: PageFilters) => {
-    if (next.cycle !== cycleFilter) setCycleFilter(next.cycle);
-    if (next.subtype !== subtypeFilter) setSubtypeFilter(next.subtype);
-    if (next.sort !== sortMode) setSortMode(next.sort);
-  };
-
-  // Once per navigation, in render so its own commit (the jump included) shows the right list,
-  // and in state, not refs: React may set a render aside. A new type, Back or Forward takes the
-  // entry's filters. Chained, so each pass sees what the last one set.
-  const [navFor, setNavFor] = useState(location);
-  // The link or search result whose card, level or section waits for the data to be shown.
-  const [revealFor, setRevealFor] = useState<Location | null>(null);
-  const [revealNote, setRevealNote] = useState('');
-  const [filtersFor, setFiltersFor] = useState(typeName);
-  if (location !== navFor) {
-    setNavFor(location);
-    if (typeName !== filtersFor) {
-      setFiltersFor(typeName);
-      setActiveSection('');
-    }
-    if (typeName !== filtersFor || navigationType === NavigationType.Pop) {
-      setFilters(readFilters(location.state, location.pathname));
-    }
-    // A link or search result shows the card, level or section it names, though a filter or
-    // A-Z hides it; Back and Forward put back what the entry showed instead.
-    const reveal = navigationType !== NavigationType.Pop && location.hash ? location : null;
-    if (reveal !== revealFor) setRevealFor(reveal);
-    if (revealNote) setRevealNote('');
-  } else if (revealFor === location && levelData.length > 0) {
-    setRevealFor(null);
-    const id = hashTarget(location.hash);
-    const card = id === null ? undefined : cardsBySlug.get(id);
-    // Else a level or section: A-Z shows none, and the filters may hide it.
-    const place = card ? null : typePlaceName(levelData, id);
-    const shown = card ? revealFilters(view, card, showSubtypeFilter)
-      : place !== null ? revealPlace(view, typePlaceName(filteredBySubtype, id) !== null)
-      : view;
-    const name = card?.title ?? place;
-    if (name !== null && shown !== view) {
-      setFilters(shown);
-      const filterAll = shown.cycle !== view.cycle || shown.subtype !== view.subtype;
-      setRevealNote(shown.sort === view.sort ? REVEAL_COPY.shown(name)
-        : filterAll ? REVEAL_COPY.azOffAndShown(name) : REVEAL_COPY.azOff(name));
-    }
-  } else if (levelData.length > 0) {
-    // A filter the loaded page doesn't offer goes back to All: one kept from before a content
-    // change, or a subtype whose select the cycle pills have taken the place of.
-    setFilters(offeredFilters(view, showCycleFilter ? availableCycles : [],
-      showSubtypeFilter && !showCycleFilter ? pageSubtypes : null));
+  // A new type lights nothing in Contents, from its first commit. In state, not a ref: React may
+  // set a render aside.
+  const [pageFor, setPageFor] = useState(typeName);
+  if (typeName !== pageFor) {
+    setPageFor(typeName);
+    setActiveSection('');
   }
-
-  // The entry keeps what it shows, for Back, Forward and a reload. The router's copy of the
-  // entry's state goes stale here: never pass location.state on.
-  useEffect(() => {
-    // Not while a reveal waits for the data, or the entry keeps what hides its card, level or
-    // section.
-    if (revealFor === location) return;
-    rememberFilters(window.history, location, window.location.pathname,
-      { cycle: cycleFilter, subtype: subtypeFilter, sort: sortMode });
-  }, [location, cycleFilter, subtypeFilter, sortMode, revealFor]);
 
   // Once per navigation, when the cards are on screen.
   const ready = levelData.length > 0 && !isError;
@@ -449,16 +392,10 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
     />
   );
 
-  // Says when a link or search result put a filter back to All or turned A-Z off. First in the
-  // page in its loading and loaded forms alike, so it is in place before a reveal that waited
-  // for the data.
-  const revealRegion = <span className="sr-only" aria-live="polite">{revealNote}</span>;
-
   // Loading state
   if (awaitingData(typeQuery)) {
     return (
       <div className="flex-1 bg-primary">
-        {revealRegion}
         {seo}
         <div className="container mx-auto px-3 py-8">
           <div className="flex gap-8">
@@ -479,7 +416,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
                   </div>
 
                   <div className="flex justify-end sm:justify-start order-3 sm:order-none">
-                    {/* On when the entry kept A-Z, as the real button will be. */}
+                    {/* On when the address asks for A-Z, as the real button will be. */}
                     <div className={`px-3 py-1.5 text-sm rounded-lg border ${sortMode === 'alphabetical' ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-400' : 'bg-gray-800/50 border-gray-700 text-gray-400'}`}>
                       A–Z
                     </div>
@@ -514,7 +451,6 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
 
   return (
     <div className="flex-1 bg-primary">
-      {revealRegion}
       {seo}
       <StructuredData
         type="CollectionPage"
@@ -583,7 +519,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
                       {['All', ...availableCycles].map(cycle => (
                         <button
                           key={cycle}
-                          onClick={() => { setCycleFilter(cycle); setRevealNote(''); }}
+                          onClick={() => showFilters({ cycle })}
                           // Says which pill is selected, which the tint alone can't.
                           aria-pressed={cycleFilter === cycle}
                           title={`Show ${cycle === 'All' ? 'all' : cycleLabel(cycle)} ${displayTypeName}`}
@@ -601,7 +537,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
 
                     {/* shrink-0: short of room, the pills wrap rather than the label. */}
                     <button
-                      onClick={() => { setSortMode(sortMode === 'alphabetical' ? 'default' : 'alphabetical'); setRevealNote(''); }}
+                      onClick={() => showFilters(now => ({ sort: now.sort === 'alphabetical' ? 'default' : 'alphabetical' }))}
                       aria-pressed={sortMode === 'alphabetical'}
                       title="Sort alphabetically"
                       className={`shrink-0 px-3 py-1.5 text-sm rounded-lg border transition-colors cursor-pointer ${sortMode === 'alphabetical'
@@ -623,7 +559,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
                         <div className="relative">
                           <select
                             value={subtypeFilter}
-                            onChange={(e) => { setSubtypeFilter(e.target.value); setRevealNote(''); }}
+                            onChange={(e) => showFilters({ subtype: e.target.value })}
                             title={`Show ${displayTypeName} of a specific subtype`}
                             className="appearance-none bg-gray-800/50 border border-gray-700 text-gray-300 text-sm rounded-lg pl-3 pr-10 py-1.5 cursor-pointer scheme-dark focus:outline-hidden focus:ring-1 focus:ring-cyan-500/50 focus:border-cyan-500/50"
                           >
@@ -643,7 +579,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
                       </>
                     )}
                     <button
-                      onClick={() => { setSortMode(sortMode === 'alphabetical' ? 'default' : 'alphabetical'); setRevealNote(''); }}
+                      onClick={() => showFilters(now => ({ sort: now.sort === 'alphabetical' ? 'default' : 'alphabetical' }))}
                       aria-pressed={sortMode === 'alphabetical'}
                       title="Sort alphabetically"
                       className={`px-3 py-1.5 text-sm rounded-lg border transition-colors cursor-pointer ${sortMode === 'alphabetical'
