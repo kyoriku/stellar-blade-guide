@@ -16,6 +16,7 @@ import hashlib
 import itertools
 import random
 import re
+import unicodedata
 from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,9 +26,9 @@ import pytest
 
 from app.services import search_text
 from app.services.search_text import (
-    BASE_CYCLES, COLLECTIBLE_VECTOR, COLUMN_STATE_SQL, MAX_DEPTH, NESTED_DENY, RETIRED_SEARCH_INDEXES,
-    SEARCH_COLUMNS, SECTION_DENY, SECTION_PATHS, WALKTHROUGH_VECTOR, column_tag, plan_search_columns,
-    section_strings, too_deep,
+    BASE_CYCLES, COLLECTIBLE_VECTOR, COLUMN_STATE_SQL, FOLDED_TITLE, MAX_DEPTH, NESTED_DENY,
+    RETIRED_SEARCH_INDEXES, SEARCH_COLUMNS, SECTION_DENY, SECTION_PATHS, WALKTHROUGH_VECTOR, both_configs,
+    column_tag, plan_search_columns, section_strings, too_deep,
 )
 from scripts.db import seed_db
 
@@ -48,6 +49,31 @@ def test_the_cycle_part_leaves_out_both_base_cycle_spellings():
     assert {value.strip().strip("'") for value in part.group(1).split(",")} == set(BASE_CYCLES)
     # The cycle is read nowhere else in the expression.
     assert len(re.findall(r"\bcycle\b", COLLECTIBLE_VECTOR)) == 2
+
+
+def test_a_collectible_title_is_indexed_again_without_accents_only_where_it_has_some():
+    # The guard keeps every other row's vector byte for byte; walkthrough titles aren't folded.
+    assert COLLECTIBLE_VECTOR.endswith(
+        f" || CASE WHEN {FOLDED_TITLE} <> title THEN {both_configs(FOLDED_TITLE, 'A')} ELSE ''::tsvector END")
+    assert FOLDED_TITLE not in WALKTHROUGH_VECTOR
+
+
+def test_the_folded_title_takes_accents_off_latin_letters_only():
+    # The expression's pattern run through Python's re, which reads its escapes as Postgres does.
+    pattern, replacement = re.fullmatch(
+        r"normalize\(regexp_replace\(normalize\(title, NFD\), '([^']+)', '([^']+)', 'g'\), NFC\)",
+        FOLDED_TITLE).groups()
+
+    def fold(text):
+        return unicodedata.normalize("NFC", re.sub(pattern, replacement, unicodedata.normalize("NFD", text)))
+
+    assert fold("Cryo Caf\u00e9 Mocha") == "Cryo Cafe Mocha"
+    assert fold("CRYO CAF\u00c9") == "CRYO CAFE"
+    assert fold("Cryo Cafe\u0301 Mocha") == "Cryo Cafe Mocha"
+    assert fold("Ni\u1ec7m") == "Niem"
+    assert fold("\u03ac\u03b2") == "\u03ac\u03b2"
+    assert fold("Sm\u00f8rrebr\u00f8d") == "Sm\u00f8rrebr\u00f8d"
+    assert fold("Gear \u2605\u2605") == "Gear \u2605\u2605"
 
 
 _DENIED = re.compile(r'@\.key != "([^"]+)"')

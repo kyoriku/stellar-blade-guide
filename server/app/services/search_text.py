@@ -116,11 +116,18 @@ WALKTHROUGH_VECTOR = " || ".join([
     both_configs(f"regexp_replace(coalesce(available_after, ''), {WIKILINK_TEXT})", "D"),
     both_configs(_WALKTHROUGH_TEXT, "D"),
 ])
-# Title A, description D, a cycle other than the base one C.
+# A title with the accents taken off its Latin letters (Café becomes Cafe): decompose, drop
+# the marks after A-Z or a-z, recompose. Built-in and immutable, as a stored column needs.
+FOLDED_TITLE = r"normalize(regexp_replace(normalize(title, NFD), '([A-Za-z])[\u0300-\u036f]+', '\1', 'g'), NFC)"
+
+# Title A, description D, a cycle other than the base one C, and the title again without its
+# accents (A) where it has any, so "cafe" finds Cryo Café Mocha while every other row's vector
+# stays as it was.
 COLLECTIBLE_VECTOR = " || ".join([
     both_configs("title", "A"),
     both_configs(_DESCRIPTION_TEXT, "D"),
     f"setweight(to_tsvector('simple', {_CYCLE}), 'C')",
+    f"CASE WHEN {FOLDED_TITLE} <> title THEN {both_configs(FOLDED_TITLE, 'A')} ELSE ''::tsvector END",
 ])
 
 SEARCH_COLUMNS = {"collectibles": COLLECTIBLE_VECTOR, "walkthroughs": WALKTHROUGH_VECTOR}

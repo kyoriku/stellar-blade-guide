@@ -183,6 +183,8 @@ EXTRA = [
     "eidos 7 guide", "xion guide", "fishing guide", "the guide", "prayer meeting guide", "arowanna",
     "small shirmp", "lily", "camps", "memorystick", "overview", "starting the quest", "the plant",
     "drone upgrade",
+    # An accented title typed with and without its accent.
+    "cryo cafe", "cryo caf\u00e9",
 ]
 # What the plan promises leads (plan section 5); None means no results at all.
 EXPECT_FIRST = {
@@ -210,6 +212,7 @@ EXPECT_FIRST = {
     "fishing guide": "Fishing", "drone upgrade": "Drone Upgrade Modules",
     "crater supply camp": "/collectibles/camps#crater-supply-camp", "lily": "Lily Outfits",
     "memorystick": "Memorysticks",
+    "cryo cafe": "/collectibles/cans#cryo-cafe-mocha", "cryo caf\u00e9": "/collectibles/cans#cryo-cafe-mocha",
 }
 # Queries a walkthrough section must lead, as a result of its own: the link it must have.
 # (Before sections were results, the page's row could carry the same link.)
