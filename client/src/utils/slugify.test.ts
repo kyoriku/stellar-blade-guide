@@ -45,9 +45,31 @@ describe('slugifyTitle', () => {
     expect(slugifyTitle('Aaron\u2018s Journal')).toBe('aaron-s-journal')
   })
 
-  it('drops an accented letter, composed or not', () => {
-    expect(slugifyTitle('Cryo Caf\u00e9')).toBe('cryo-caf')
-    expect(slugifyTitle('Cryo Cafe\u0301')).toBe('cryo-cafe')
+  it('takes the accent off a Latin letter, composed or not', () => {
+    expect(slugifyTitle('Cryo Caf\u00e9 Vanilla')).toBe('cryo-cafe-vanilla')
+    expect(slugifyTitle('Cryo Cafe\u0301 Vanilla')).toBe('cryo-cafe-vanilla')
+    expect(slugifyTitle('CRYO CAF\u00c9')).toBe('cryo-cafe')
+  })
+
+  it('takes every accent off a letter', () => {
+    expect(slugifyTitle('Ni\u1ec7m')).toBe('niem')
+    expect(slugifyTitle('Caf\u00e9\u0301')).toBe('cafe')
+  })
+
+  it('keeps a Greek letter with its tonos', () => {
+    expect(slugifyTitle('\u03ac\u03b2')).toBe('\u03ac\u03b2')
+    expect(slugifyTitle('\u03b1\u0301\u03b2')).toBe('\u03b1-\u03b2')
+  })
+
+  it('still turns a letter with no accent to take off into a hyphen', () => {
+    expect(slugifyTitle('Sm\u00f8rrebr\u00f8d')).toBe('sm-rrebr-d')
+    expect(slugifyTitle('Stra\u00dfe')).toBe('stra-e')
+  })
+
+  it('takes accents off before the star and apostrophe steps', () => {
+    expect(slugifyTitle('Caf\u00e9 \u2605')).toBe('cafe-1')
+    expect(slugifyTitle("Caf\u00e9's Can")).toBe('cafes-can')
+    expect(slugifyTitle('Caf\u00e9\u2019s Can')).toBe('cafe-s-can')
   })
 })
 
@@ -103,6 +125,15 @@ describe('buildSlugMap', () => {
     expect(m.get(1)).toBe('constructor-1')
     expect(m.get(2)).toBe('constructor-2')
     expect(m.get(3)).toBe('tostring')
+  })
+
+  it('numbers titles that differ only by an accent', () => {
+    const m = buildSlugMap([
+      { id: 1, title: 'Cafe Mocha' },
+      { id: 2, title: 'Caf\u00e9 Mocha' },
+    ])
+    expect(m.get(1)).toBe('cafe-mocha-1')
+    expect(m.get(2)).toBe('cafe-mocha-2')
   })
 })
 

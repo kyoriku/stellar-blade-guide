@@ -386,13 +386,14 @@ RULE = "\n".join([
     "and no parentheses or apostrophes (Gwen Hair Salon: #gwen-hair-salon); a card is "
     "#collectible-<id>.",
     "  - a type page's level and section are #<level> and #<level>-<location> "
-    "(#xion-gwen-hair-salon); a card is its title in lowercase, with straight apostrophes "
-    "dropped, stars as their count, Greek kept, and a hyphen for each run of anything else "
+    "(#xion-gwen-hair-salon); a card is its title in lowercase, with accents taken off Latin "
+    "letters (\u00e9 becomes e), straight apostrophes dropped, stars as their count, Greek "
+    "kept, and a hyphen for each run of anything else "
     "(#aarons-journal, #attention-citizens-1), numbered -1, -2 when the page shows the title "
     "more than once (#supply-box-2).",
-    "  - a walkthrough's section is its title the same way, except that Greek letters and "
-    "stars become hyphens too (#fish-slice); #section-<order> when it has none; or "
-    "#objectives and #objective-<n>.",
+    "  - a walkthrough's section is its title the same way, except that accented letters, "
+    "Greek letters and stars become hyphens too (#fish-slice); #section-<order> when it has "
+    "none; or #objectives and #objective-<n>.",
 ])
 
 

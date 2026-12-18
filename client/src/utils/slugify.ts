@@ -1,6 +1,16 @@
+// Accents come off Latin letters (é becomes e) and nothing else changes, so a Greek letter
+// keeps its tonos. _strip_latin_accents in server/app/services/search.py is its twin.
+function stripLatinAccents(text: string): string {
+  return text
+    .replace(/\P{ASCII}/gu, (ch) => {
+      const parts = ch.normalize('NFD')
+      return /^[a-z][\u0300-\u036f]+$/.test(parts) ? parts[0] : ch
+    })
+    .replace(/([a-z])[\u0300-\u036f]+/g, '$1')
+}
+
 export function slugifyTitle(title: string): string {
-  return title
-    .toLowerCase()
+  return stripLatinAccents(title.toLowerCase())
     .replace(/★+/g, (m) => ` ${m.length} `)
     .replace(/'/g, "")
     .replace(/[^a-z0-9\u0370-\u03ff]+/g, "-")
