@@ -38,9 +38,31 @@ def test_curly_apostrophe_becomes_a_hyphen_as_any_other_mark():
     assert _slugify_title("Aaron\u2018s Journal") == "aaron-s-journal"
 
 
-def test_accented_letter_dropped_composed_or_not():
-    assert _slugify_title("Cryo Caf\u00e9") == "cryo-caf"
-    assert _slugify_title("Cryo Cafe\u0301") == "cryo-cafe"
+def test_accent_comes_off_a_latin_letter_composed_or_not():
+    assert _slugify_title("Cryo Caf\u00e9 Vanilla") == "cryo-cafe-vanilla"
+    assert _slugify_title("Cryo Cafe\u0301 Vanilla") == "cryo-cafe-vanilla"
+    assert _slugify_title("CRYO CAF\u00c9") == "cryo-cafe"
+
+
+def test_every_accent_on_a_letter_comes_off():
+    assert _slugify_title("Ni\u1ec7m") == "niem"
+    assert _slugify_title("Caf\u00e9\u0301") == "cafe"
+
+
+def test_a_greek_letter_keeps_its_tonos():
+    assert _slugify_title("\u03ac\u03b2") == "\u03ac\u03b2"
+    assert _slugify_title("\u03b1\u0301\u03b2") == "\u03b1-\u03b2"
+
+
+def test_a_letter_with_no_accent_to_take_off_is_still_a_hyphen():
+    assert _slugify_title("Sm\u00f8rrebr\u00f8d") == "sm-rrebr-d"
+    assert _slugify_title("Stra\u00dfe") == "stra-e"
+
+
+def test_accents_come_off_before_stars_and_apostrophes():
+    assert _slugify_title("Caf\u00e9 \u2605") == "cafe-1"
+    assert _slugify_title("Caf\u00e9's Can") == "cafes-can"
+    assert _slugify_title("Caf\u00e9\u2019s Can") == "cafe-s-can"
 
 
 def test_build_slug_map_suffixes_duplicates_in_order():
@@ -78,6 +100,11 @@ def test_build_slug_map_star_variants_stay_distinct_and_bare():
 def test_build_slug_map_numbers_a_built_in_name_like_any_other_title():
     m = _build_slug_map([(1, "Constructor"), (2, "Constructor"), (3, "toString")])
     assert m == {1: "constructor-1", 2: "constructor-2", 3: "tostring"}
+
+
+def test_build_slug_map_numbers_titles_that_differ_only_by_an_accent():
+    m = _build_slug_map([(1, "Cafe Mocha"), (2, "Caf\u00e9 Mocha")])
+    assert m == {1: "cafe-mocha-1", 2: "cafe-mocha-2"}
 
 
 # Walkthrough section ids. Search links straight to a section, so _section_anchor

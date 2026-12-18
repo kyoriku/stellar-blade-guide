@@ -437,11 +437,31 @@ async def _correct(db: AsyncSession, q: str) -> str | None:
 # Links and snippets
 # ---------------------------------------------------------------------------
 
+# A Latin letter and its accents, decomposed (e and U+0301 for an accented e).
+_LATIN_ACCENTED = re.compile(r"[a-z][\u0300-\u036f]+")
+_MARKS_AFTER_LATIN = re.compile(r"([a-z])[\u0300-\u036f]+")
+
+
+def _latin_base(ch: str) -> str:
+    """A character whose NFD form is a-z plus combining marks gives that letter; anything
+    else stays as it is, so a Greek letter keeps its tonos."""
+    parts = unicodedata.normalize("NFD", ch)
+    return parts[0] if _LATIN_ACCENTED.fullmatch(parts) else ch
+
+
+def _strip_latin_accents(text: str) -> str:
+    """stripLatinAccents in client/src/utils/slugify.ts: accents come off Latin letters
+    (é becomes e) and nothing else changes."""
+    if text.isascii():
+        return text
+    return _MARKS_AFTER_LATIN.sub(r"\1", "".join(_latin_base(ch) for ch in text))
+
+
 def _slugify_title(title: str) -> str:
     # Byte-for-byte mirror of slugifyTitle in client/src/utils/slugify.ts: anchors
     # built here must match client DOM ids. The Greek range Ͱ-Ͽ is load-bearing
     # for titles with Greek characters — not dead code.
-    title = title.lower()
+    title = _strip_latin_accents(title.lower())
     title = re.sub(r"★+", lambda m: f" {len(m.group())} ", title)
     title = re.sub(r"'", "", title)
     title = re.sub(r"[^a-z0-9Ͱ-Ͽ]+", "-", title)
