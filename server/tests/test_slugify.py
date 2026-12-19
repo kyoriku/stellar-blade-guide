@@ -25,6 +25,18 @@ def test_star_variants_produce_distinct_slugs():
     assert len(slugs) == 3
 
 
+def test_a_tiers_hollow_stars_drop_and_its_filled_ones_count():
+    assert _slugify_title("Gold Gear \u2605\u2606\u2606") == "gold-gear-1"
+    assert _slugify_title("Gold Gear \u2605\u2605\u2606") == "gold-gear-2"
+    assert _slugify_title("Gold Gear \u2605\u2605\u2605") == "gold-gear-3"
+    assert _slugify_title("Ranged Enhancement Gear \u2605\u2606\u2606 / Supply Box") == "ranged-enhancement-gear-1-supply-box"
+
+
+def test_a_hollow_star_drops_where_it_stands():
+    assert _slugify_title("Gear \u2605\u2606\u2605") == "gear-2"
+    assert _slugify_title("Gear\u2606s") == "gears"
+
+
 def test_no_stars_unchanged():
     assert _slugify_title("Supply Camp") == "supply-camp"
 
@@ -95,6 +107,11 @@ def test_build_slug_map_star_variants_stay_distinct_and_bare():
         2: "ranged-enhancement-gear-2-supply-box",
         3: "ranged-enhancement-gear-3",
     }
+
+
+def test_build_slug_map_keeps_three_slot_tiers_distinct_and_bare():
+    m = _build_slug_map([(1, "Gear \u2605\u2606\u2606"), (2, "Gear \u2605\u2605\u2606"), (3, "Gear \u2605\u2605\u2605")])
+    assert m == {1: "gear-1", 2: "gear-2", 3: "gear-3"}
 
 
 def test_build_slug_map_numbers_a_built_in_name_like_any_other_title():

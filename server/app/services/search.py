@@ -31,6 +31,9 @@ from app.services.search_text import (
 
 _strip_links = strip_links
 
+# A Gear tier's hollow slot (U+2606): a Gear title ends in three slots, filled then hollow.
+HOLLOW_STAR = "\u2606"
+
 
 # ---------------------------------------------------------------------------
 # The query text
@@ -462,6 +465,8 @@ def _slugify_title(title: str) -> str:
     # built here must match client DOM ids. The Greek range Ͱ-Ͽ is load-bearing
     # for titles with Greek characters — not dead code.
     title = _strip_latin_accents(title.lower())
+    # A tier's hollow slots go, so a one-star gear keeps the id it had: gold-gear-1.
+    title = title.replace(HOLLOW_STAR, "")
     title = re.sub(r"★+", lambda m: f" {len(m.group())} ", title)
     title = re.sub(r"'", "", title)
     title = re.sub(r"[^a-z0-9Ͱ-Ͽ]+", "-", title)
