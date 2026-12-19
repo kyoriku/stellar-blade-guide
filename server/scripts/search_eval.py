@@ -1203,13 +1203,20 @@ async def check():
                     violations["body hit without a visible query word"].append(
                         f"{q!r}: {r['title']!r}, snippet {(r['snippet'] or '')[:VISIBLE]!r}")
 
+    # A query added to BRIEF or EXTRA after the snapshot is asked from the next snapshot on.
     print(f"\n{CYAN}Brief queries{RESET} (count: top 5, before -> after)")
     for q in BRIEF:
+        if q not in queries:
+            print(f"  {q:<22} not in this snapshot")
+            continue
         b, (a, corrected) = queries[q]["before"], after[q]
         fix = f" (typo fallback: {corrected!r})" if corrected else ""
         print(f"  {q:<22} {len(b):>2}: {fmt(b)}\n  {'':<22} {len(a):>2}{fix}: {fmt(a)}")
     print(f"\n{CYAN}Other queries{RESET} (count: top 3, before -> after)")
     for q in EXTRA:
+        if q not in queries:
+            print(f"  {q:<28} not in this snapshot")
+            continue
         b, (a, corrected) = queries[q]["before"], after[q]
         print(f"  {q:<28} {len(b):>2}: {fmt(b, 3)}  ->  {len(a):>2}: {fmt(a, 3)}")
 
