@@ -1,4 +1,5 @@
-// A Gear tier as the game's equipment screen shows it: three slots, filled (U+2605) then hollow (U+2606).
+// A Gear tier: the game's equipment screen shows three slots with the unearned ones muted, and a title
+// writes each muted slot as U+2606 after the filled U+2605 ones, so the tier is carried in the text.
 const TIER = /(\u2605*)(\u2606*)$/
 
 /** The title before its tier, then the tier's filled stars and its hollow ones ('' where there are none). */
