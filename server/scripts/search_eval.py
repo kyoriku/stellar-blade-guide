@@ -154,6 +154,7 @@ if ARGS.prod:
 # ---------------------------------------------------------------------------
 
 STAR = "\u2605"
+HOLLOW = "\u2606"   # a Gear tier's hollow slot: titles end in three slots, filled then hollow
 # The brief's queries, from the prod logs.
 BRIEF = [
     "nano", "outfits", "adam", "adam outfits", "adam skin", "new game plus", "ng+", "omnibolt",
@@ -185,6 +186,8 @@ EXTRA = [
     "drone upgrade",
     # An accented title typed with and without its accent.
     "cryo cafe", "cryo caf\u00e9",
+    # A Gear tier typed with its filled stars alone, and in the three-slot form the titles use.
+    f"gold gear {STAR}", f"gold gear {STAR}{HOLLOW * 2}", f"gold gear {STAR * 2}{HOLLOW}",
 ]
 # What the plan promises leads (plan section 5); None means no results at all.
 EXPECT_FIRST = {
@@ -213,6 +216,8 @@ EXPECT_FIRST = {
     "crater supply camp": "/collectibles/camps#crater-supply-camp", "lily": "Lily Outfits",
     "memorystick": "Memorysticks",
     "cryo cafe": "/collectibles/cans#cryo-cafe-mocha", "cryo caf\u00e9": "/collectibles/cans#cryo-cafe-mocha",
+    f"gold gear {STAR}": "/upgrades/gear#gold-gear-1", f"gold gear {STAR}{HOLLOW * 2}": "/upgrades/gear#gold-gear-1",
+    f"gold gear {STAR * 2}{HOLLOW}": "/upgrades/gear#gold-gear-2",
 }
 # Queries a walkthrough section must lead, as a result of its own: the link it must have.
 # (Before sections were results, the page's row could carry the same link.)
@@ -374,7 +379,7 @@ async def build_queries(s):
               "collectibles", "cosmetics", "upgrades"]:
         add(q, "mix")
     candidates = [t for t in all_titles if len(re.sub(r"[^a-z]", "", t.lower())) >= 5
-                  and re.fullmatch("[A-Za-z0-9 '\u2019:,!?.\\-&/()\u2605]+", t)]
+                  and re.fullmatch("[A-Za-z0-9 '\u2019:,!?.\\-&/()\u2605\u2606]+", t)]
     rt = random.Random(42)
     for t in rt.sample(candidates, 60):
         low = t.lower()
@@ -402,7 +407,7 @@ async def build_queries(s):
         if len(first) >= 3 and first.lower() not in type_name.lower():
             add(f"{type_name} {first}", "type+word", target(None, title))
     worded = [t for t in all_titles if re.search(r"\b(gear|camp|earrings|glasses|exospine|pack)\b", t.lower())
-              and re.fullmatch("[A-Za-z0-9 '\\-\u2605]+", t)]
+              and re.fullmatch("[A-Za-z0-9 '\\-\u2605\u2606]+", t)]
     rw = random.Random(5)
     for t in rw.sample(worded, 50):
         low = t.lower()

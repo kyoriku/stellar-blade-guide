@@ -487,5 +487,19 @@ def test_each_trigram_and_rank_measure_is_computed_once():
     assert sql.count("ts_rank(") == base0.count("ts_rank(") == 2
 
 
+def test_an_exact_title_is_compared_without_hollow_stars():
+    """A Gear title ends in its tier's three slots, filled then hollow, and a query typed with
+    the filled stars alone is still that title's exact match: both exact compares set hollow
+    stars aside on both sides. The statement needs Postgres, so this pins its text."""
+    sql = search._SEARCH_SQL.text
+    base0 = sql[sql.index("base0 AS MATERIALIZED ("):sql.index("\nbase AS (")]
+    section_hits = sql[sql.index("section_hits AS MATERIALIZED ("):sql.index("\nhits AS (")]
+    hollow = search.HOLLOW_STAR
+    assert f"replace(q, '{hollow}', '') AS q_no_hollow" in sql
+    assert f"(replace(lower(d.title), '{hollow}', '') = qq.q_no_hollow OR" in base0
+    assert section_hits.count(f"replace(lower(s.title), '{hollow}', '') = qq.q_no_hollow") == 2
+    assert "lower(d.title) = qq.q" not in sql and "lower(s.title) = qq.q" not in sql
+
+
 def test_search_and_search_text_share_one_strip_links():
     assert search._strip_links is search_text.strip_links
