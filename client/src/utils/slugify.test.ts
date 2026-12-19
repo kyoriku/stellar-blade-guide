@@ -32,6 +32,20 @@ describe('slugifyTitle', () => {
     expect(slugs.size).toBe(3)
   })
 
+  it("drops a tier's hollow stars and counts its filled ones", () => {
+    expect(slugifyTitle('Gold Gear \u2605\u2606\u2606')).toBe('gold-gear-1')
+    expect(slugifyTitle('Gold Gear \u2605\u2605\u2606')).toBe('gold-gear-2')
+    expect(slugifyTitle('Gold Gear \u2605\u2605\u2605')).toBe('gold-gear-3')
+    expect(slugifyTitle('Ranged Enhancement Gear \u2605\u2606\u2606 / Supply Box')).toBe(
+      'ranged-enhancement-gear-1-supply-box',
+    )
+  })
+
+  it('drops a hollow star where it stands, as it does an apostrophe', () => {
+    expect(slugifyTitle('Gear \u2605\u2606\u2605')).toBe('gear-2')
+    expect(slugifyTitle('Gear\u2606s')).toBe('gears')
+  })
+
   it('leaves star-free titles unchanged', () => {
     expect(slugifyTitle('Supply Camp')).toBe('supply-camp')
   })
@@ -110,6 +124,17 @@ describe('buildSlugMap', () => {
       { id: 1, title: 'Gear ★' },
       { id: 2, title: 'Gear ★★' },
       { id: 3, title: 'Gear ★★★' },
+    ])
+    expect(m.get(1)).toBe('gear-1')
+    expect(m.get(2)).toBe('gear-2')
+    expect(m.get(3)).toBe('gear-3')
+  })
+
+  it('keeps three-slot tiers distinct and bare', () => {
+    const m = buildSlugMap([
+      { id: 1, title: 'Gear \u2605\u2606\u2606' },
+      { id: 2, title: 'Gear \u2605\u2605\u2606' },
+      { id: 3, title: 'Gear \u2605\u2605\u2605' },
     ])
     expect(m.get(1)).toBe('gear-1')
     expect(m.get(2)).toBe('gear-2')

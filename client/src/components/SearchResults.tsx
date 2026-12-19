@@ -7,6 +7,7 @@ import { usePrefetch } from '../hooks/usePrefetch'
 import { optionId, SEARCH_UNAVAILABLE } from '../hooks/useSearchCombobox'
 import { inPlace, isOpenAddress } from '../utils/openAddress'
 import { replaceRoute } from '../utils/historyEntry'
+import TieredTitle from './TieredTitle'
 
 type Result = SearchResponse['results'][number]
 
@@ -211,7 +212,7 @@ export function SearchResults({
               </span>
             )}
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-gray-100 truncate">{result.title}</p>
+              <p className="text-sm font-medium text-gray-100 truncate"><TieredTitle text={result.title} /></p>
               {result.snippet && (
                 <p className="text-xs text-gray-300 truncate mt-0.5">{result.snippet}</p>
               )}

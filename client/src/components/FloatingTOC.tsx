@@ -10,6 +10,7 @@ import { setTo } from '../utils/setTo'
 import { DESKTOP_LAYOUT } from '../constants/layout'
 import { useFloatingControl } from '../hooks/useFloatingControl'
 import { noteJump } from '../hooks/useScrollMemory'
+import TieredTitle from './TieredTitle'
 
 interface FloatingTOCProps {
   links: TocLink[]
@@ -304,7 +305,7 @@ export default function FloatingTOC({ links, currentLevel, activeSection, onNavi
                             >
                               <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 transition-colors ${isActive ? 'bg-cyan-400' : 'bg-gray-600'
                                 }`} />
-                              <span className="flex-1">{subLink.title}</span>
+                              <span className="flex-1"><TieredTitle text={subLink.title} /></span>
                             </a>
                           </li>
                         )

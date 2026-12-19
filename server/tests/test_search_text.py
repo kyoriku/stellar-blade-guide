@@ -74,6 +74,7 @@ def test_the_folded_title_takes_accents_off_latin_letters_only():
     assert fold("\u03ac\u03b2") == "\u03ac\u03b2"
     assert fold("Sm\u00f8rrebr\u00f8d") == "Sm\u00f8rrebr\u00f8d"
     assert fold("Gear \u2605\u2605") == "Gear \u2605\u2605"
+    assert fold("Gear \u2605\u2606\u2606") == "Gear \u2605\u2606\u2606"
 
 
 _DENIED = re.compile(r'@\.key != "([^"]+)"')

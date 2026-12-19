@@ -601,7 +601,8 @@ for (const { name, width, height, button } of [
 // jump short of its line and would otherwise light the last section. That happens only where the
 // sections after the entry fit in the window, so each page here ends on the shortest sections of
 // its kind, in a window tall enough for them. Each thread is answered empty, so the page's end is
-// the same on every run.
+// the same on every run. A level page's last sections grow as its texts are rewritten, so its
+// window is measured from the page (windowShortOfLine) rather than fixed.
 test.describe('a Contents click', () => {
   test.beforeEach(async ({ page, context }) => {
     await context.setExtraHTTPHeaders({ [TEST_IP_HEADER]: nextTestIp() });
@@ -624,19 +625,38 @@ test.describe('a Contents click', () => {
     return all.slice(0, -1).filter((el) => el.getBoundingClientRect().top + window.scrollY - padding
       - parseFloat(getComputedStyle(el).scrollMarginTop) > end + 1).at(-1)?.id ?? null;
   }, { selector, entries: ENTRIES });
+  // The window in which the page's end stops SHORT_BY px short of the line of the second-to-last
+  // element with an entry, capped at MAX_WINDOW: past the cap the page's end reaches every line,
+  // and the precondition below fails.
+  const SHORT_BY = 100;
+  const MAX_WINDOW = 8000;
+  const windowShortOfLine = (page: Page, selector: string) => page.evaluate(({ selector, entries, shortBy, max }) => {
+    const root = document.documentElement;
+    const padding = parseFloat(getComputedStyle(root).scrollPaddingTop);
+    const linked = new Set([...document.querySelectorAll(entries)].map((a) => a.getAttribute('href')!.slice(1)));
+    const el = [...document.querySelectorAll(selector)].filter((e) => linked.has(e.id)).at(-2)!;
+    const line = el.getBoundingClientRect().top + window.scrollY - padding - parseFloat(getComputedStyle(el).scrollMarginTop);
+    return Math.min(max, Math.ceil(root.scrollHeight - line + shortBy));
+  }, { selector, entries: ENTRIES, shortBy: SHORT_BY, max: MAX_WINDOW });
 
   const SECTIONS = 'section[id]:has(article[id])';
   // A type page lists a level's sections only while one of them is lit, so that test starts at the
   // page's end, in the last level, where the click moves nothing.
   for (const { what, path, selector, height, fromEnd } of [
-    { what: 'a level page', path: '/levels/altess-levoire', selector: SECTIONS, height: 5800, fromEnd: false },
+    { what: 'a level page', path: '/levels/altess-levoire', selector: SECTIONS, height: null, fromEnd: false },
     { what: 'a type page', path: '/collectibles/passcodes', selector: SECTIONS, height: 2000, fromEnd: true },
     { what: 'a walkthrough page', path: '/walkthroughs/fishing/all-fish', selector: 'section > .walkthrough-content[id]', height: 1700, fromEnd: false },
   ]) {
     test(`on ${what}, an entry the page's end stops short stays lit until the page moves`, async ({ page }) => {
-      await page.setViewportSize({ width: 1280, height });
+      await page.setViewportSize({ width: 1280, height: height ?? 2000 });
       await page.goto(path);
       await expect(page.getByText('No comments yet')).toBeVisible();
+      if (height === null) {
+        // Measured, then loaded again in the window the measure gives, as the other pages load in theirs.
+        await page.setViewportSize({ width: 1280, height: await windowShortOfLine(page, selector) });
+        await page.goto(path);
+        await expect(page.getByText('No comments yet')).toBeVisible();
+      }
       const last = (await page.locator(selector).last().getAttribute('id'))!;
       if (fromEnd) {
         await toEnd(page);

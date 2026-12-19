@@ -11,6 +11,8 @@ function stripLatinAccents(text: string): string {
 
 export function slugifyTitle(title: string): string {
   return stripLatinAccents(title.toLowerCase())
+    // A tier's hollow slots go, so a one-star gear keeps the id it had: gold-gear-1.
+    .replace(/\u2606/g, "")
     .replace(/★+/g, (m) => ` ${m.length} `)
     .replace(/'/g, "")
     .replace(/[^a-z0-9\u0370-\u03ff]+/g, "-")

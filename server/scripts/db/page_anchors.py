@@ -387,8 +387,9 @@ RULE = "\n".join([
     "#collectible-<id>.",
     "  - a type page's level and section are #<level> and #<level>-<location> "
     "(#xion-gwen-hair-salon); a card is its title in lowercase, with accents taken off Latin "
-    "letters (\u00e9 becomes e), straight apostrophes dropped, stars as their count, Greek "
-    "kept, and a hyphen for each run of anything else "
+    "letters (\u00e9 becomes e), straight apostrophes and hollow stars (\u2606) dropped, "
+    "filled stars (\u2605) as their count, Greek kept, and a hyphen for each run of anything "
+    "else "
     "(#aarons-journal, #attention-citizens-1), numbered -1, -2 when the page shows the title "
     "more than once (#supply-box-2).",
     "  - a walkthrough's section is its title the same way, except that accented letters, "

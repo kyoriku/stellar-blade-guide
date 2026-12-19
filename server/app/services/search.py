@@ -31,6 +31,9 @@ from app.services.search_text import (
 
 _strip_links = strip_links
 
+# A Gear tier's hollow slot (U+2606): a Gear title ends in three slots, filled then hollow.
+HOLLOW_STAR = "\u2606"
+
 
 # ---------------------------------------------------------------------------
 # The query text
@@ -201,7 +204,7 @@ i AS MATERIALIZED (
          && (to_tsquery('english', quote_literal(p.joined) || ':*') || to_tsquery('simple', quote_literal(p.joined) || ':*')) END AS jq
   FROM p),
 qq AS MATERIALIZED (
-  SELECT q, n_terms, CASE WHEN stop_base IS NOT NULL THEN stop_base && last_title ELSE base_q && last_title END AS tq_title, lit_q && last_title AS tq_lit, base_q && last_body AS tq_body,
+  SELECT q, replace(q, '{HOLLOW_STAR}', '') AS q_no_hollow, n_terms, CASE WHEN stop_base IS NOT NULL THEN stop_base && last_title ELSE base_q && last_title END AS tq_title, lit_q && last_title AS tq_lit, base_q && last_body AS tq_body,
          any_q || last_title AS tq_any, CASE WHEN numnode(phrase_q) > 1 THEN phrase_q ELSE ''::tsquery END AS tq_phrase,
          plainto_tsquery('english', q) AS tq_plain, length(q) - length(replace(q, '★', '')) AS stars, jq FROM i),
 primary_type AS (
@@ -249,7 +252,8 @@ base0 AS MATERIALIZED (       -- every per-document measure, computed once
          greatest(ts_rank(d.v, qq.tq_body), coalesce(ts_rank(d.v, qq.jq), 0)) AS rk, d.v @@ qq.tq_body OR coalesce(d.v @@ qq.jq, false) AS body_hit, d.v @@ qq.tq_phrase AS phrase,
          -- the query parsed as the page text was: "s2rv1c2-001" finds a page whose parser read "-001"
          d.kind = 'walkthrough' AND d.v @@ qq.tq_plain AS plain_hit,
-         (lower(d.title) = qq.q OR lower(coalesce(d.singular, '')) = qq.q) AS exact,
+         -- hollow stars set aside on both sides, so a query typed with one star is still a one-star gear's exact title
+         (replace(lower(d.title), '{HOLLOW_STAR}', '') = qq.q_no_hollow OR lower(coalesce(d.singular, '')) = qq.q) AS exact,
          (qq.stars > 0 AND length(d.title) - length(replace(d.title, '★', '')) = qq.stars) AS star_match,
          -- the item's own words (title, type, place, cycle) hold every query word; tested only on body hits
          d.kind = 'item' AND (d.v @@ qq.tq_body OR coalesce(d.v @@ qq.jq, false))
@@ -275,11 +279,11 @@ sections AS MATERIALIZED (   -- the titled sections of walkthroughs found in the
     AND e.pos < 1000 AND {_TITLED}),
 section_hits AS MATERIALIZED (   -- those whose title holds every word, by the rule the page's text met (so no
   -- section shows below four letters of one word, and none shows for a word its page holds only elsewhere)
-  SELECT s.*, lower(s.title) = qq.q AS exact, s.v @@ qq.tq_lit AS literal, similarity(s.title, qq.q) AS sim,
+  SELECT s.*, replace(lower(s.title), '{HOLLOW_STAR}', '') = qq.q_no_hollow AS exact, s.v @@ qq.tq_lit AS literal, similarity(s.title, qq.q) AS sim,
          (qq.stars > 0 AND length(s.title) - length(replace(s.title, '★', '')) = qq.stars) AS star_match,
          to_tsvector('english', s.page_title) @@ qq.tq_any AS page_names
   FROM sections s, qq
-  WHERE lower(s.title) = qq.q OR s.v @@ qq.tq_body OR s.v @@ qq.tq_plain OR coalesce(s.v @@ qq.jq, false)),
+  WHERE replace(lower(s.title), '{HOLLOW_STAR}', '') = qq.q_no_hollow OR s.v @@ qq.tq_body OR s.v @@ qq.tq_plain OR coalesce(s.v @@ qq.jq, false)),
 hits AS (SELECT coalesce(bool_or(title_all OR fold_all OR t2), false) OR EXISTS (SELECT 1 FROM section_hits) AS strict,
                 bool_or(t3) AS near FROM base),
 tiered AS (
@@ -462,6 +466,8 @@ def _slugify_title(title: str) -> str:
     # built here must match client DOM ids. The Greek range Ͱ-Ͽ is load-bearing
     # for titles with Greek characters — not dead code.
     title = _strip_latin_accents(title.lower())
+    # A tier's hollow slots go, so a one-star gear keeps the id it had: gold-gear-1.
+    title = title.replace(HOLLOW_STAR, "")
     title = re.sub(r"★+", lambda m: f" {len(m.group())} ", title)
     title = re.sub(r"'", "", title)
     title = re.sub(r"[^a-z0-9Ͱ-Ͽ]+", "-", title)

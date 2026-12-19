@@ -1,6 +1,7 @@
 import { memo } from 'react'
 import { type Collectible } from '../services/api'
 import ImageGallery from './ImageGallery'
+import TieredTitle from './TieredTitle'
 import TypeBadge from './TypeBadge';
 import { FileText, List } from 'lucide-react'
 import { parseDescription } from '../utils/parseDescription'
@@ -120,11 +121,11 @@ function CollectibleSection({
                       {collectible.title.includes(' / ') ? (
                         collectible.title.split(' / ').map((part, i, arr) => (
                           <span key={i}>
-                            {part}
+                            <TieredTitle text={part} />
                             {i < arr.length - 1 && <span className="text-gray-400 font-normal mx-1"> / </span>}
                           </span>
                         ))
-                      ) : collectible.title}
+                      ) : <TieredTitle text={collectible.title} />}
                       {/* Read from its own copy, which carries the space the margin shows: inline, the
                           name ran together ("Drone Upgrade Modulex2"). */}
                       {collectible.quantity > 1 && (<>
