@@ -5,6 +5,7 @@ import { loadedUrlCache } from '../utils/imageCache'
 import { thumbnailUrl, buildSrcSet, predictRenderedWidth, gallerySizes, isValidGalleryImage } from '../utils/image'
 import type { ImageClickHandler } from '../hooks/usePageLightbox'
 import { useImageRelease } from '../hooks/useImageRelease'
+import TieredTitle from './TieredTitle'
 
 interface ImageGalleryProps {
   images: CollectibleImage[];
@@ -147,7 +148,7 @@ function ImageGallery({ images = [], galleryKey, onImageClick, priority = false 
                   </div>
                   <div className={`absolute bottom-0 left-0 right-0 p-4 transition-opacity duration-200 ${hoveredImage === image.id ? 'opacity-100' : 'opacity-0'}`}>
                     <p className="text-gray-100 text-sm font-medium drop-shadow-lg">
-                      {image.alt}
+                      <TieredTitle text={image.alt} />
                     </p>
                   </div>
                 </div>

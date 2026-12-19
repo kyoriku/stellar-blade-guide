@@ -2,6 +2,7 @@ import { useId } from 'react'
 import { List, ChevronRight } from 'lucide-react'
 import { scrollToSection, type TocLink } from '../utils/toc'
 import { noteJump } from '../hooks/useScrollMemory'
+import TieredTitle from './TieredTitle'
 
 interface TableOfContentsProps {
   links: TocLink[];
@@ -84,7 +85,7 @@ function TableOfContents({ links, currentLevel, activeSection, onNavigate }: Tab
                         >
                           <div className={`w-1.5 h-1.5 rounded-full transition-colors ${isActiveSubLink ? 'bg-cyan-400' : 'bg-gray-600 group-hover/sub:bg-cyan-400'
                             }`}></div>
-                          <span className="flex-1">{subLink.title}</span>
+                          <span className="flex-1"><TieredTitle text={subLink.title} /></span>
                           <ChevronRight className={`w-3 h-3 transition-all duration-200 ${isActiveSubLink
                             ? 'opacity-100 translate-x-0'
                             : 'opacity-0 -translate-x-2 group-hover/sub:opacity-100 group-hover/sub:translate-x-0'
