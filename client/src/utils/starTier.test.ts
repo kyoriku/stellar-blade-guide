@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { splitTier } from './starTier'
+import { splitTier, tierSortKey } from './starTier'
 
 describe('splitTier', () => {
   it('splits a three-slot tier off the end of a title', () => {
@@ -23,5 +23,15 @@ describe('splitTier', () => {
 
   it('splits a title that is all stars', () => {
     expect(splitTier('\u2605\u2606\u2606')).toEqual(['', '\u2605\u2606\u2606'])
+  })
+})
+
+describe('tierSortKey', () => {
+  it("sorts a gear's tiers from one star to three, between the titles around them", () => {
+    const titles = ['Gold Gear A', 'Gold Gear \u2605\u2605\u2605', 'Gold Gear', 'Gold Gear \u2605\u2606\u2606', 'Gold Gear \u2605\u2605\u2606']
+    const sorted = [...titles].sort((a, b) => tierSortKey(a).localeCompare(tierSortKey(b)))
+    expect(sorted).toEqual([
+      'Gold Gear', 'Gold Gear \u2605\u2606\u2606', 'Gold Gear \u2605\u2605\u2606', 'Gold Gear \u2605\u2605\u2605', 'Gold Gear A',
+    ])
   })
 })

@@ -13,6 +13,7 @@ import { COLLECTIBLE_IMAGES, UPGRADE_IMAGES, COSMETIC_IMAGES } from '../constant
 import { ArrowLeft, ChevronDown } from 'lucide-react'
 import { usePrefetch } from '../hooks/usePrefetch'
 import { slugifyTitle } from '../utils/slugify'
+import { tierSortKey } from '../utils/starTier'
 import { typeCardIds, typeLevelId, typePriorityId, typeSectionId } from '../utils/pageAnchors'
 import { ogImageUrl } from '../utils/image'
 import { scrollToCard } from '../utils/scrollToElement'
@@ -206,7 +207,7 @@ function CollectibleTypeDetailPage({ category }: { category: 'collectibles' | 'u
           }))
         )
       )
-      .sort((a, b) => a.title.localeCompare(b.title));
+      .sort((a, b) => tierSortKey(a.title).localeCompare(tierSortKey(b.title)));
 
     if (sorted.length === 0) return [];
 
