@@ -133,7 +133,7 @@ async def seed_database():
                 Location(level_id=levels['Eidos 7'].id, name='Flooded Commercial Sector', display_order=4),
                 Location(level_id=levels['Eidos 7'].id, name='Memory Tower', display_order=5),
                 Location(level_id=levels['Eidos 7'].id, name='Construction Zone', display_order=6),
-                Location(level_id=levels['Eidos 7'].id, name='City Underground', display_order=7),
+                Location(level_id=levels['Eidos 7'].id, name='City Underground Sector', display_order=7),
                 Location(level_id=levels['Eidos 7'].id, name='Crater', display_order=8),
                 
                 # Xion
@@ -168,7 +168,7 @@ async def seed_database():
                 Location(level_id=levels['Altess Levoire'].id, name='Security Center', display_order=3),
                 Location(level_id=levels['Altess Levoire'].id, name='Sector A07', display_order=4),
                 Location(level_id=levels['Altess Levoire'].id, name='Specimen Preservation Lab', display_order=5),
-                Location(level_id=levels['Altess Levoire'].id, name='Top Secret Research Complex', display_order=6),
+                Location(level_id=levels['Altess Levoire'].id, name='Top-Secret Research Complex', display_order=6),
                 Location(level_id=levels['Altess Levoire'].id, name='Deteriorated Lobby', display_order=7),
                 Location(level_id=levels['Altess Levoire'].id, name='Air Vent', display_order=8),
                 Location(level_id=levels['Altess Levoire'].id, name='Heart of the Infection', display_order=9),
