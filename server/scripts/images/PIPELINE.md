@@ -29,7 +29,14 @@ R2 object keys are deterministic from local file paths:
 Path segments are the local path lowercased, with underscores and spaces turned
 into hyphens. The file name also turns `&` into `and`, but folder names keep it,
 so keep `&` out of folder names (see `derive_key` in `generate_variants.py`,
-mirrored in `update_r2_urls.py`).
+mirrored in `update_r2_urls.py`). Apostrophes are kept too, so keep them out of
+folder names as well.
+
+A collectible's images live in its own entry's folder: the entry's `level` and
+`location`, with apostrophes dropped and spaces as underscores. Lyle's General
+Store's images are in `Xion/Lyles_General_Store/`, keyed
+`xion/lyles-general-store/`. An image shared by entries in two locations is
+kept once, under the location most of those entries belong to.
 
 Per source image, the staged/uploaded files are:
 
@@ -98,7 +105,8 @@ captures).
 
 1. Curate the keepers into the right masters folder under
    `client/public/assets/images/<Level>/<Location>/` (or `Walkthroughs/...`).
-   Remember: presence in the masters tree IS the publication decision.
+   For a collectible, that's its entry's own level and location (see "URL
+   scheme"). Remember: presence in the masters tree IS the publication decision.
 2. Write the seed JSON entries referencing the local staged paths:
    `"url": "/assets/images/<Level>/<Location>/<file>.jpg"`. Copy-paste
    authoring is fine: an absolute host path (macOS `/Users/...` or the
