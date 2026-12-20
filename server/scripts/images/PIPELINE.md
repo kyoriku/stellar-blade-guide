@@ -233,7 +233,8 @@ tunnels only for the run, and don't run a Claude Code task while they're open.
    from server/ (a local, untracked script). Its Ids and Locations lines must
    both read `none · none`: the seed deletes every collectible only the database
    has, and that cascades to users' progress. A new entry is the one exception:
-   the Ids line lists its id under `JSON only`, which is fine when that is
+   the Ids line counts it under `JSON only` and the diff lists its id after
+   `a seed would add N rows:` without failing, which is fine when those are
    exactly your new ids and the Ids line's `DB only` reads `none`.
 4. In the devcontainer, from server/: `uv run python scripts/prod_seed.py`.
    `--purge-all` purges every API URL instead of only the changed ones;
