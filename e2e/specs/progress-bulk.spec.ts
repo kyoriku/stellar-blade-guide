@@ -143,11 +143,11 @@ const previewRequest = (page: Page) => page.waitForRequest(r => r.url().endsWith
 const statsResponse = (page: Page) =>
   page.waitForResponse(r => r.url().endsWith('/api/users/me/stats') && r.status() === 200);
 
-// Altess Levoire, from the live catalog: the single-cycle level these checks use.
+// Nest, from the live catalog: the single-cycle level these checks use.
 async function singleCycleLevel(page: Page) {
-  const items = await levelItems(page, 'altess-levoire');
+  const items = await levelItems(page, 'nest');
   const held = [...new Set(items.map(c => c.cycle))];
-  expect(held, 'Altess Levoire now spans several cycles; pick a single-cycle level').toHaveLength(1);
+  expect(held, 'Nest now spans several cycles; pick a single-cycle level').toHaveLength(1);
   return { items, sole: held[0], other: CYCLES.find(c => c !== held[0])! };
 }
 
@@ -327,11 +327,11 @@ test.describe('bulk progress, signed in', () => {
   });
 
   test('a single-cycle scope shows its cycle with every pill locked, and leaving it goes back to All', async ({ page }) => {
-    const { items: altess, sole } = await singleCycleLevel(page);
+    const { items: nest, sole } = await singleCycleLevel(page);
     const eidosCycles = new Set((await levelItems(page, 'eidos-7')).map(c => c.cycle));
     const other = CYCLES.find(c => c !== sole && eidosCycles.has(c));
     expect(eidosCycles.has(sole) && other !== undefined, 'Eidos 7 must hold the sole cycle and another').toBe(true);
-    const quantity = altess.reduce((sum, c) => sum + c.quantity, 0);
+    const quantity = nest.reduce((sum, c) => sum + c.quantity, 0);
 
     await gotoProgress(page);
     await openManage(page);
@@ -346,7 +346,7 @@ test.describe('bulk progress, signed in', () => {
       await scope.selectOption('level:Eidos 7');
       await radio(page, start).check();
       const cardSize = size(await card.boundingBox());
-      await scope.selectOption('level:Altess Levoire');
+      await scope.selectOption('level:Nest');
       await expect(radio(page, sole)).toBeChecked();
       for (const name of [BULK_COPY.cycleAll, ...CYCLES]) await expect(radio(page, name)).toBeDisabled();
       // The shown cycle reads as selected, the rest as unavailable.
@@ -360,9 +360,9 @@ test.describe('bulk progress, signed in', () => {
       // Shown only: the request names no cycle, so the copy gains no "(Base)".
       const previewSent = previewRequest(page);
       await page.getByRole('button', { name: BULK_COPY.markButton }).click();
-      expect((await previewSent).postDataJSON()).toEqual({ scope: 'level', level: 'Altess Levoire', action: 'mark_found' });
+      expect((await previewSent).postDataJSON()).toEqual({ scope: 'level', level: 'Nest', action: 'mark_found' });
       await expect(dialog).toHaveAccessibleDescription(
-        BULK_COPY.dialogBodyMarkFound(quantity, fmt(quantity), { label: 'Altess Levoire', everything: false }, false));
+        BULK_COPY.dialogBodyMarkFound(quantity, fmt(quantity), { label: 'Nest', everything: false }, false));
       await dialog.getByRole('button', { name: BULK_COPY.cancel }).click();
       await expect(dialog).toHaveCount(0);
 
@@ -402,7 +402,7 @@ test.describe('bulk progress, signed in', () => {
     await page.goto('/progress');
     await openManage(page);
     const scope = page.getByLabel(BULK_COPY.scopeLabel);
-    await scope.selectOption('level:Altess Levoire');
+    await scope.selectOption('level:Nest');
     // Nothing is known yet, so nothing is off; the click leaves focus on the pill.
     await radio(page, other).check();
     await expect(radio(page, other)).toBeFocused();
@@ -416,7 +416,7 @@ test.describe('bulk progress, signed in', () => {
     // The pick is gone, not just hidden: the request names no cycle.
     const previewSent = previewRequest(page);
     await page.getByRole('button', { name: BULK_COPY.markButton }).click();
-    expect((await previewSent).postDataJSON()).toEqual({ scope: 'level', level: 'Altess Levoire', action: 'mark_found' });
+    expect((await previewSent).postDataJSON()).toEqual({ scope: 'level', level: 'Nest', action: 'mark_found' });
     await page.getByRole('alertdialog').getByRole('button', { name: BULK_COPY.cancel }).click();
     await scope.selectOption('level:Eidos 7');
     await expect(radio(page, BULK_COPY.cycleAll)).toBeChecked();
@@ -432,7 +432,7 @@ test.describe('bulk progress, signed in', () => {
     await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; }' });
     const scope = page.getByLabel(BULK_COPY.scopeLabel);
     const clear = page.getByRole('button', { name: BULK_COPY.clearButton });
-    await scope.selectOption('level:Altess Levoire');
+    await scope.selectOption('level:Nest');
     await radio(page, other).check();
     // The press waits for the token, which the held stats do not.
     await expect(clear).not.toHaveAttribute('aria-disabled', 'true');
@@ -452,7 +452,7 @@ test.describe('bulk progress, signed in', () => {
     expect(await colours()).toBe(resting);
 
     count.release();
-    await expect(toast(page, BULK_COPY.emptyScope({ label: 'Altess Levoire', everything: false, cycle: cycleLabel(other) }))).toBeVisible();
+    await expect(toast(page, BULK_COPY.emptyScope({ label: 'Nest', everything: false, cycle: cycleLabel(other) }))).toBeVisible();
     // Once the count lands, the reset runs: the sole cycle, locked.
     await expect(radio(page, sole)).toBeChecked();
     for (const name of [BULK_COPY.cycleAll, ...CYCLES]) await expect(radio(page, name)).toBeDisabled();

@@ -9,8 +9,8 @@ import { chromeTree } from '../helpers/accessibility';
 // and a fifth of the way down the window. It lights the last section to have reached its line,
 // nothing above the first, and the last section at the page's end. Below the first section, a
 // filter or a sort rebuilds the list under the light, which has to follow: the elements a filter
-// brings back are measured, and the light moves to the section at the line. On Eidos 7, NG+
-// keeps 3 of the 8 sections: All, NG+, All keeps Flooded Commercial Sector's element and gives
+// brings back are measured, and the light moves to the section at the line. On Eidos 7, NG++
+// keeps 3 of the 8 sections: All, NG++, All keeps Flooded Commercial Sector's element and gives
 // Memory Tower a new one. A Contents click keeps its entry lit until the page moves.
 
 const LEVEL = '/levels/eidos-7';
@@ -77,7 +77,7 @@ test.describe('scroll-spy', () => {
     await page.goto(LEVEL);
     await expect(page.locator(`section#${BROUGHT_BACK} article[id]`).first()).toBeVisible();
 
-    await pill(page, 'NG+').click();
+    await pill(page, 'NG++').click();
     await expect(page.locator(`section#${BROUGHT_BACK}`)).toHaveCount(0);
     await expect(page.locator(`section#${KEPT} article[id]`).first()).toBeVisible();
     await pill(page, 'All').click();
@@ -97,11 +97,11 @@ test.describe('scroll-spy', () => {
     await expect(sections(page).first()).toBeVisible();
     await expectNothingLit(page);
 
-    await pill(page, 'NG+').click();
+    await pill(page, 'NG++').click();
     await expect(page.locator(`section#${BROUGHT_BACK}`)).toHaveCount(0);
     await expectNothingLit(page);
 
-    // Into the first NG+ section, then back up to the filters.
+    // Into the first NG++ section, then back up to the filters.
     await reachLine(page, `#${KEPT}`);
     await expect.poll(() => lit(page)).toEqual([KEPT]);
     await toTop(page);
@@ -119,7 +119,7 @@ test.describe('scroll-spy', () => {
     await expect.poll(() => lit(page)).toEqual(['parking-tower']);
 
     // A press on a pill already on screen: dispatched, so nothing scrolls to it first.
-    await pill(page, 'NG+').dispatchEvent('click');
+    await pill(page, 'NG++').dispatchEvent('click');
     await expect(page.locator('section#parking-tower')).toHaveCount(0);
 
     // The last section whose top has reached its line, or the last section at the page's end (the
