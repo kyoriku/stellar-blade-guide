@@ -6,12 +6,14 @@ import { nextTestIp, TEST_IP_HEADER } from '../helpers/auth';
 // unearned ones muted, and the site writes a muted slot as a hollow star, so the tier is carried in
 // the text. Wherever a title shows, its tier sits in normal weight after the name: the filled stars in
 // the title's own colour, the hollow ones in the muted text colour (text-gray-400), and the title still
-// reads as the whole title. A–Z lists a gear's tiers from one filled star to three.
+// reads as the whole title. A–Z lists a gear's tiers from one filled star to three, then its Mk2's.
 
 const FILLED = '\u2605';
 const HOLLOW = '\u2606';
 const TIERS = [FILLED + HOLLOW + HOLLOW, FILLED + FILLED + HOLLOW, FILLED + FILLED + FILLED];
 const GOLD = TIERS.map((tier) => `Gold Gear ${tier}`);
+// NG+'s Mk2 cards, which A–Z lists straight after the base gear.
+const GOLD_MK2 = TIERS.map((tier) => `Gold Gear Mk2 ${tier}`);
 const GEAR = '/upgrades/gear';
 
 type Look = { text: string; weight: string; colour: string; stars: { text: string; weight: string; colour: string }[] };
@@ -83,7 +85,7 @@ test("A–Z lists a gear's tiers from one filled star to three, and Contents sho
   await page.getByRole('button', { name: 'A–Z', exact: true }).filter({ visible: true }).first().click();
   await expect(page.locator('[data-location-heading]')).toHaveCount(0);
   const names = await chromeNames(page, 'article[id] h2');
-  expect(names.filter((name) => name.startsWith('Gold Gear '))).toEqual(GOLD);
+  expect(names.filter((name) => name.startsWith('Gold Gear '))).toEqual([...GOLD, ...GOLD_MK2]);
   const muted = await mutedColour(page);
   for (const [i, title] of GOLD.entries()) {
     const link = page.locator(`a[href="#gold-gear-${i + 1}"]`).filter({ visible: true }).first();
