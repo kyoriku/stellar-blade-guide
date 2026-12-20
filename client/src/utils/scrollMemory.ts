@@ -94,13 +94,14 @@ export function placeFor(places: Places, key: string, path: string): Place | nul
 /**
  * Names a history entry: React Router's key for the entries it makes; for one it leaves without
  * a key (a visit's first entry, a typed #fragment), the id startEntry stamps at the next load, or
- * before then what that id will be: the Navigation API's key, else the address.
+ * before then what that id will be: the Navigation API's key. Without the API, a typed #fragment
+ * has no name until its next load (null), and no place is kept for it.
  */
-export function entryKey(routerKey: string, state: unknown, navigationKey: string | null, pathname: string, hash: string): string {
+export function entryKey(routerKey: string, state: unknown, navigationKey: string | null): string | null {
   if (routerKey !== 'default') return `r:${routerKey}`
   const id = isObject(state) ? state[ENTRY_ID] : undefined
   if (typeof id === 'string' && id !== '') return `e:${id}`
-  return `e:${navigationKey || pathname + hash}`
+  return navigationKey ? `e:${navigationKey}` : null
 }
 
 // What the restore (hooks/useScrollMemory.ts) reads of an input event, as tests build it.

@@ -152,25 +152,6 @@ test.describe('the entry a place is filed under', () => {
     expect(patched).toEqual({ assignments: [], prototype: true, onHistory: [] });
   });
 
-  test('with no Navigation API, a typed fragment is filed under its address, which a reload keeps', async ({ page }) => {
-    // As in Safari before 26.
-    await page.addInitScript(() => {
-      Object.defineProperty(window, 'navigation', { configurable: true, value: undefined });
-    });
-    await openLevel(page);
-    await page.evaluate(() => { location.hash = 'parking-tower'; });
-    await settle(page);
-    const key = await entryKeyHere(page);
-    expect(key).toBe(`e:${LEVEL}#parking-tower`);
-    await scrollAndWait(page, 1800);
-    await expect.poll(() => savedY(page, key)).toBe(1800);
-
-    await page.reload();
-    await cardsShow(page);
-    expect(await page.evaluate(() => (history.state as { sbEntry?: unknown }).sbEntry)).toBe(`${LEVEL}#parking-tower`);
-    expect(await entryKeyHere(page)).toBe(key);
-  });
-
   test('an address with capitals takes its lowercase path in that same call', async ({ page }) => {
     const calls = await recordHistoryCalls(page);
     await page.goto('/Levels/Eidos-7');
@@ -1097,22 +1078,6 @@ test.describe('a saved place and the hash', () => {
     await staysAt(page, 0);
   });
 
-  test("with no Navigation API, a new visit to the address never takes an older visit's place", async ({ page }) => {
-    // As in Safari before 26.
-    await page.addInitScript(() => {
-      Object.defineProperty(window, 'navigation', { configurable: true, value: undefined });
-    });
-    await page.goto(`${LEVEL}#parking-tower`);
-    await expect.poll(() => sectionTop(page)).toBe(OFFSET);
-    await settle(page);
-    await leaveAt(page, 6000);
-    await page.goto('about:blank');
-    await page.goto(`${LEVEL}#parking-tower`);
-    await expect.poll(() => sectionTop(page)).toBe(OFFSET);
-    await page.waitForTimeout(700);
-    expect(await sectionTop(page)).toBe(OFFSET);
-  });
-
   test('a rebuilt Back to a #hash entry with no saved place lands on the anchor', async ({ page }) => {
     await page.goto(`${LEVEL}#parking-tower`);
     await expect.poll(() => sectionTop(page)).toBe(OFFSET);
@@ -1261,31 +1226,6 @@ test.describe("Chrome's landing on the anchor", () => {
     await expect.poll(() => sectionTop(page)).toBe(97);
     await page.waitForTimeout(600);
     expect(await sectionTop(page)).toBe(97);
-  });
-
-  test('with no Navigation API, a fragment link an earlier entry shares lands on its section', async ({ page }) => {
-    // As in Safari before 26.2: a fragment link's entry has no state, so it is filed under its
-    // address, which the same link followed earlier in the tab shares.
-    await page.addInitScript(() => {
-      Object.defineProperty(window, 'navigation', { configurable: true, value: undefined });
-    });
-    await page.goto('/privacy');
-    await settle(page);
-    const cookies = () => page.evaluate(() => Math.round(document.getElementById('cookies')!.getBoundingClientRect().top));
-    // The privacy policy's On this page links are plain fragment links.
-    const follow = () => page.evaluate(() => (document.querySelector('a[href="#cookies"]') as HTMLAnchorElement).click());
-    await follow();
-    await expect.poll(cookies).toBe(97);
-    await settle(page);
-    expect(await entryKeyHere(page)).toBe('e:/privacy#cookies');
-    await leaveAt(page, 1500);
-    await page.locator('footer').getByRole('link', { name: 'Privacy', exact: true }).click();
-    await expect(page).toHaveURL(/\/privacy$/);
-    await settle(page);
-    await follow();
-    await expect.poll(cookies).toBe(97);
-    await page.waitForTimeout(600);
-    expect(await cookies()).toBe(97);
   });
 
   test('after a later Back, which Chromium restores itself, a scroll onto the anchor stays there', async ({ page }) => {
