@@ -124,7 +124,7 @@ async def seed_walkthrough(factory, *, slug, title, mission_type="main-story",
 async def test_level_page_head(client):
     r = await client.get('/levels/great-desert')
     assert r.status_code == 200
-    assert f'<title data-seo="server">All 188 Great Desert Collectibles{SUFFIX}</title>' in r.text
+    assert f'<title data-seo="server">All 198 Great Desert Collectibles{SUFFIX}</title>' in r.text
     expected = SEO['levels']['great-desert']['description'].replace('&', '&amp;').replace("'", '&#x27;')
     assert f'name="description" content="{expected}"' in r.text
     assert 'href="https://stellarbladeguide.com/levels/great-desert"' in r.text
@@ -253,7 +253,7 @@ async def test_a_trailing_slash_alone_keeps_the_page_and_its_head(client):
     # Never redirected: a trailing slash alone isn't another spelling of a page path.
     r = await client.get('/levels/great-desert/')
     assert r.status_code == 200
-    assert f'<title data-seo="server">All 188 Great Desert Collectibles{SUFFIX}</title>' in r.text
+    assert f'<title data-seo="server">All 198 Great Desert Collectibles{SUFFIX}</title>' in r.text
     assert 'href="https://stellarbladeguide.com/levels/great-desert"' in r.text
 
 
