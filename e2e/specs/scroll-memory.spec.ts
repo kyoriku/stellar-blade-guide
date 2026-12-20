@@ -2107,8 +2107,23 @@ test.describe("a signed-in reader's restore", () => {
     }
   }
 
-  // Leaves Eidos 7 with its place filed at 3300 and rebuilds it with progress held, timing the
-  // first card, the found line and the landing in the page. Gives the held route once the cards show.
+  // Times the next rebuild in the page: the first card, the found line and the landing at 3300,
+  // read by timings() from the first card, the moment the progress wait counts from.
+  const timeTheRebuild = (page: Page) => page.addInitScript(() => {
+    const w = window as unknown as { cardsAt?: number; foundAt?: number; landedAt?: number };
+    new MutationObserver(() => {
+      if (w.cardsAt === undefined && document.querySelector('section[id] article[id]')) w.cardsAt = performance.now();
+      if (w.foundAt === undefined && [...document.querySelectorAll('main span, main p')].some(el => /found$/.test(el.textContent ?? ''))) {
+        w.foundAt = performance.now();
+      }
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+    addEventListener('scroll', () => {
+      if (w.landedAt === undefined && Math.abs(window.scrollY - 3300) <= 1) w.landedAt = performance.now();
+    });
+  });
+
+  // Leaves Eidos 7 with its place filed at 3300 and rebuilds it with progress held, timed in the
+  // page. Gives the held route once the cards show.
   async function rebuildHeld(page: Page) {
     await tickTwo(page);
     await page.goto(LEVEL);
@@ -2116,18 +2131,7 @@ test.describe("a signed-in reader's restore", () => {
     await expect(page.getByText(/^· (all )?\d+ found$/)).toBeVisible();
     await settle(page);
     await fileInstead(page, await leaveAt(page, 3000), 3300);
-    await page.addInitScript(() => {
-      const w = window as unknown as { cardsAt?: number; foundAt?: number; landedAt?: number };
-      new MutationObserver(() => {
-        if (w.cardsAt === undefined && document.querySelector('section[id] article[id]')) w.cardsAt = performance.now();
-        if (w.foundAt === undefined && [...document.querySelectorAll('main span, main p')].some(el => /found$/.test(el.textContent ?? ''))) {
-          w.foundAt = performance.now();
-        }
-      }).observe(document, { childList: true, subtree: true, characterData: true });
-      addEventListener('scroll', () => {
-        if (w.landedAt === undefined && Math.abs(window.scrollY - 3300) <= 1) w.landedAt = performance.now();
-      });
-    });
+    await timeTheRebuild(page);
     await page.goto('about:blank');
     const progress = await holdRoute(page, '**/api/progress');
     await page.goBack();
@@ -2292,12 +2296,13 @@ test.describe("a signed-in reader's restore", () => {
     await cardsShow(page);
     await settle(page);
     await fileInstead(page, await leaveAt(page, 3000), 3300);
+    await timeTheRebuild(page);
     await page.goto('about:blank');
     await page.route('**/api/progress', route => route.fulfill({ status: 403, json: { detail: 'Not allowed' } }));
-    const shown = Date.now();
     await page.goBack();
     await landsAt(page, 3300);
-    expect(Date.now() - shown, 'well inside the 1.5 s the wait allows').toBeLessThan(1400);
+    // From the first card, not from Back: the page's load time and landsAt's poll ticks aren't the wait.
+    expect((await timings(page)).landed, 'well inside the 1.5 s the wait allows').toBeLessThan(1400);
   });
 
   test('progress on time: the restore lands once it is in', async ({ page }) => {

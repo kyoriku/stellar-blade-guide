@@ -72,6 +72,8 @@ test.describe('filter memory', () => {
     await page.locator(CARDS).first().waitFor();
     await pill(page, 'NG++').click();
     await expect(page).toHaveURL(/\/levels\/eidos-7\?cycle=ng-plus-plus$/);
+    // The address changes at the press; the cards change in the router's later render, with the pill.
+    await pressed(page, 'NG++');
     const ids = await cardIds(page);
     await page.locator('footer a[href="/privacy"]').click();
     await expect(page).toHaveURL(/\/privacy$/);
