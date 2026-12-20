@@ -16,7 +16,7 @@ const HERO_SRCSET = [640, 960, 1200, 1600, 1920, 2560]
 
 const SITE_STATS = {
   collectibles: 1000,
-  screenshots: 2000,
+  screenshots: 3000,
 } as const;
 
 function HomePage() {
