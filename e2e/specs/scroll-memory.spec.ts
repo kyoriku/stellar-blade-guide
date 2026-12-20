@@ -184,7 +184,9 @@ test.describe('the entry a place is filed under', () => {
 
   test('a typed fragment is filed under the Navigation API key, which a reload keeps', async ({ page }) => {
     await openLevel(page);
-    await page.evaluate(() => { location.hash = 'parking-tower'; });
+    // Typed as a reader types it, in the address bar. Set from a script, the hash fires popstate
+    // inside that script, which React renders late instead of inside the event.
+    await page.goto(`${LEVEL}#parking-tower`);
     await settle(page);
     const navigationKey = await page.evaluate(() =>
       (window as unknown as { navigation: { currentEntry: { key: string } } }).navigation.currentEntry.key);
