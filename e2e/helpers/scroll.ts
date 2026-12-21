@@ -7,15 +7,16 @@ const SCROLL_KEY = 'sb_scroll';
 export interface SavedPlace { p: string; y: number; a?: { id: string; dy: number }; t: number }
 
 // The current entry's name: React Router's key; the id the first entry gets at load (sbEntry),
-// or the Navigation API's key for a typed fragment, which that id is where there is one; else the
-// address (utils/scrollMemory.ts).
+// or the Navigation API's key for a typed fragment, which that id is where there is one
+// (utils/scrollMemory.ts). Chromium always gives one of the three.
 export const entryKeyHere = (page: Page) => page.evaluate(() => {
   const state = history.state as { key?: unknown; sbEntry?: unknown } | null;
   if (typeof state?.key === 'string') return `r:${state.key}`;
   if (typeof state?.sbEntry === 'string' && state.sbEntry) return `e:${state.sbEntry}`;
   const nav = (window as unknown as { navigation?: { currentEntry?: { key?: string } | null } }).navigation;
   const key = nav?.currentEntry?.key;
-  return `e:${key || location.pathname + location.hash}`;
+  if (!key) throw new Error('this entry has no name the scroll memory keeps');
+  return `e:${key}`;
 });
 
 export const savedPlaces = (page: Page) => page.evaluate((storageKey) => {

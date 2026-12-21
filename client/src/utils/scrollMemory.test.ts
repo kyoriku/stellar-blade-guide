@@ -150,29 +150,28 @@ describe('the place for an entry', () => {
 
 describe('naming a history entry', () => {
   it("uses React Router's key for an entry it made", () => {
-    expect(entryKey('k3j2x9', { key: 'k3j2x9', idx: 4, sbEntry: 'old' }, 'nav-1', '/a', '#b')).toBe('r:k3j2x9')
+    expect(entryKey('k3j2x9', { key: 'k3j2x9', idx: 4, sbEntry: 'old' }, 'nav-1')).toBe('r:k3j2x9')
   })
 
   it("uses the id startEntry gave a visit's first entry", () => {
-    expect(entryKey('default', { idx: 0, sbEntry: 'f1rst' }, 'nav-1', '/a', '')).toBe('e:f1rst')
+    expect(entryKey('default', { idx: 0, sbEntry: 'f1rst' }, 'nav-1')).toBe('e:f1rst')
   })
 
   it("uses the Navigation API's key for an entry with no id (a typed fragment)", () => {
-    expect(entryKey('default', null, 'nav-1', '/a', '#b')).toBe('e:nav-1')
-    expect(entryKey('default', { idx: 0 }, 'nav-1', '/a', '')).toBe('e:nav-1')
-    expect(entryKey('default', { idx: 0, sbEntry: '' }, 'nav-1', '/a', '')).toBe('e:nav-1')
-    expect(entryKey('default', { idx: 0, sbEntry: 7 }, 'nav-1', '/a', '')).toBe('e:nav-1')
+    expect(entryKey('default', null, 'nav-1')).toBe('e:nav-1')
+    expect(entryKey('default', { idx: 0 }, 'nav-1')).toBe('e:nav-1')
+    expect(entryKey('default', { idx: 0, sbEntry: '' }, 'nav-1')).toBe('e:nav-1')
+    expect(entryKey('default', { idx: 0, sbEntry: 7 }, 'nav-1')).toBe('e:nav-1')
   })
 
   it('names a typed fragment the same before and after a reload stamps it with that key', () => {
-    expect(entryKey('default', { idx: 0, sbEntry: 'nav-1' }, 'nav-1', '/a', '#b')).toBe(entryKey('default', null, 'nav-1', '/a', '#b'))
+    expect(entryKey('default', { idx: 0, sbEntry: 'nav-1' }, 'nav-1')).toBe(entryKey('default', null, 'nav-1'))
   })
 
-  it('falls back to the address with no Navigation API key, which startEntry stamps there too', () => {
-    expect(entryKey('default', null, null, '/levels/eidos-7', '#parking-tower')).toBe('e:/levels/eidos-7#parking-tower')
-    expect(entryKey('default', 'text', '', '/levels/eidos-7', '')).toBe('e:/levels/eidos-7')
-    expect(entryKey('default', { idx: 0, sbEntry: '/levels/eidos-7#parking-tower' }, null, '/levels/eidos-7', '#parking-tower'))
-      .toBe(entryKey('default', null, null, '/levels/eidos-7', '#parking-tower'))
+  it('gives an entry with no key, no id and no Navigation API key no name', () => {
+    expect(entryKey('default', null, null)).toBeNull()
+    expect(entryKey('default', 'text', '')).toBeNull()
+    expect(entryKey('default', { idx: 0, sbEntry: '' }, null)).toBeNull()
   })
 })
 

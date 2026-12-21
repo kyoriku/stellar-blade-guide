@@ -42,7 +42,8 @@ export const PROGRESS_WAIT_MS = 1500
 export const LATE_WAIT_MS = 5000
 
 interface Entry {
-  key: string
+  // null: a typed #fragment before its next load, without the Navigation API. It keeps no place.
+  key: string | null
   path: string
   location: Location
 }
@@ -207,7 +208,7 @@ function fragmentY(): number | null {
 }
 
 function counts(): boolean {
-  return onScreen !== null && document.visibilityState === 'visible' && crashedFor !== onScreen.location
+  return onScreen !== null && onScreen.key !== null && document.visibilityState === 'visible' && crashedFor !== onScreen.location
     && !waitsForReady && isReady() && performance.now() >= quietUntil
     && restore === null && guard === null && !silentUntilInput
 }
@@ -231,14 +232,14 @@ function anchorHere(): Anchor | null {
 
 function entryFor(location: Location): Entry {
   const navigation = (window as { navigation?: { currentEntry?: { key?: string } | null } }).navigation
-  const key = entryKey(location.key, window.history.state, navigation?.currentEntry?.key ?? null, location.pathname, location.hash)
+  const key = entryKey(location.key, window.history.state, navigation?.currentEntry?.key ?? null)
   return { key, path: location.pathname, location }
 }
 
 // The entry the browser is on: already the next one while a navigation renders, before arrive.
-function browserEntry(): string {
+function browserEntry(): string | null {
   const navigation = (window as { navigation?: { currentEntry?: { key?: string } | null } }).navigation
-  return entryKey(browserEntryKey(), window.history.state, navigation?.currentEntry?.key ?? null, window.location.pathname, window.location.hash)
+  return entryKey(browserEntryKey(), window.history.state, navigation?.currentEntry?.key ?? null)
 }
 
 function stored(): Places {
@@ -246,6 +247,7 @@ function stored(): Places {
 }
 
 function store(entry: Entry, at: At): void {
+  if (entry.key === null) return
   const record: Place = { p: entry.path, y: at.y, t: Date.now() }
   if (at.a) record.a = at.a
   memory = withPlace(memory, entry.key, record)
@@ -255,11 +257,13 @@ function store(entry: Entry, at: At): void {
 
 // The place saved for an entry: this page load's, else storage's.
 function savedAt(entry: Entry): At | null {
+  if (entry.key === null) return null
   const saved = placeFor(memory, entry.key, entry.path) ?? placeFor(stored(), entry.key, entry.path)
   return saved ? { y: saved.y, a: saved.a ?? null } : null
 }
 
-function forget(key: string): void {
+function forget(key: string | null): void {
+  if (key === null) return
   const drop = (places: Places) => Object.fromEntries(Object.entries(places).filter(([k]) => k !== key))
   memory = drop(memory)
   const kept = stored()
